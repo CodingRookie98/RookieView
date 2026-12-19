@@ -12,6 +12,8 @@ log = { workspace = true }
 fluent-bundle = { workspace = true }
 unic-langid = { workspace = true }
 sys-locale = { workspace = true }
+serde_json = { workspace = true }
+serde = { workspace = true }
 
 [lints]
 workspace = true

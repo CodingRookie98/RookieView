@@ -1,0 +1,46 @@
+{
+  "version": "0.1.2",
+  "published_at": "2026-12-19T00:00:00Z",
+  "en": {
+    "added": [
+      "Redesigned Settings dialog with a category sidebar, instant-apply options, and reserved extension slots.",
+      "Signed in-app updates: Ed25519 signature verification of channels.json, HTTPS host allow-listing on every redirect hop, exact size and SHA-256 checks.",
+      "Responsive update dialog with bilingual release highlights, download progress, cancel, and Restart & Update.",
+      "Portable builds can download, verify, and apply updates in place through rookieview-updater.exe with automatic rollback.",
+      "Non-blocking What's New after an upgrade, available offline in English and Simplified Chinese."
+    ],
+    "changed": [
+      "Update automation is now a single UpdateMode with four levels (Manual, CheckOnly, AutoDownload, AutoApplyOnExit); UI exposes three linked checkboxes.",
+      "About is now a compact information dialog with Open Settings and View Current Release Notes shortcuts.",
+      "Automatic update checks back off 1h -> 6h -> 24h after consecutive network or manifest failures.",
+      "Installer registers an AppMutex so updates can close and restart RookieView cleanly.",
+      "Config saves preserve unknown fields for forward and backward compatibility."
+    ],
+    "fixed": [
+      "Release workflow distinguishes missing manifest assets from download failures and serializes publish jobs.",
+      "Copy fallback now preserves source file permissions and read-only attributes when hard links are unavailable.",
+      "Photo folder configuration can be managed visually with a 20-slot cap and automatic de-duplication."
+    ]
+  },
+  "zh-CN": {
+    "added": [
+      "全新设置弹窗：左侧分类导航 + 右侧表单，选项即时生效，并预留后续扩展槽位。",
+      "签名应用内更新：Ed25519 校验 channels.json、逐跳校验 HTTPS 域名白名单、下载大小精确校验与 SHA-256 核验。",
+      "更新详情弹窗提供中英双语更新亮点、下载进度、取消与“重启并更新”。",
+      "便携版可通过 rookieview-updater.exe 原地下载、校验并替换程序文件，失败自动回滚。",
+      "升级后仅提示一次的双语 What's New，离线亦可查看。"
+    ],
+    "changed": [
+      "更新自动化收敛为单一 UpdateMode 四档（手动、仅检查、自动下载、退出时自动应用），界面以 3 级联动勾选呈现。",
+      "关于弹窗瘦身为纯信息展示，仅保留“打开设置”与“查看当前版本变更”入口。",
+      "自动检查更新连续失败后按 1 小时 → 6 小时 → 24 小时退避。",
+      "安装器新增 AppMutex，更新时可平滑关闭并重启 RookieView。",
+      "保存 config.json 时保留未知字段，兼容新旧版本回退。"
+    ],
+    "fixed": [
+      "发布流水线区分清单资产缺失与下载失败，并为发布任务增加互斥锁。",
+      "跨卷复制回退路径保留源文件权限与只读属性位。",
+      "照片文件夹支持可视化增删，上限 20 个并自动去重。"
+    ]
+  }
+}
