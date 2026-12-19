@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::command::{Command, Effect};
 use crate::metadata::ImageMetadata;
 use crate::navigation::NavOutcome;
+use crate::ports::DateTakenProvider;
 use crate::reading::{BookmarkEntry, OsdHint, ReadingMode, SortOrder};
 use crate::settings::{AppConfig, NavBoundaryPolicy};
 pub use crate::snapshot::{
@@ -68,6 +69,7 @@ pub struct ViewerSession {
     emit_metadata_on_load: bool,
     reading_mode: ReadingMode,
     sort_order: SortOrder,
+    date_taken_provider: Option<Arc<dyn DateTakenProvider>>,
     chrome: ChromeFlags,
     aux: SessionAux,
 }
@@ -96,6 +98,7 @@ impl ViewerSession {
             emit_metadata_on_load: false,
             reading_mode: ReadingMode::default(),
             sort_order: SortOrder::default(),
+            date_taken_provider: None,
             chrome: ChromeFlags::default(),
             aux: SessionAux::default(),
         }
@@ -166,6 +169,11 @@ impl ViewerSession {
         self.aux.osd_hint = None;
     }
 
+    /// Install the capture-time provider used by `Taken*` sort orders.
+    pub fn set_date_taken_provider(&mut self, provider: Arc<dyn DateTakenProvider>) {
+        self.date_taken_provider = Some(provider);
+    }
+
     /// Drain any asynchronous effects queued by callbacks such as [`Self::on_decoded`].
     pub fn drain_effects(&mut self) -> Vec<Effect> {
         std::mem::take(&mut self.aux.pending_effects)
@@ -177,7 +185,7 @@ impl ViewerSession {
         self.stop_slideshow_silently();
         self.stop_animation();
         if self.sort_order != SortOrder::NameAsc {
-            list.sort_by(self.sort_order);
+            list.sort_by_with_provider(self.sort_order, self.date_taken_provider.as_deref());
         }
         let has_current = list.current().is_some();
         self.list = Some(list);
@@ -293,7 +301,8 @@ impl ViewerSession {
             Command::AddBookmark
             | Command::JumpBookmark(_)
             | Command::RemoveBookmark(_)
-            | Command::CopyToPhotoFolder(_) => self.dispatch_bookmarks_and_folders(cmd),
+            | Command::CopyToPhotoFolder(_)
+            | Command::MoveToPhotoFolder(_) => self.dispatch_bookmarks_and_folders(cmd),
             Command::CheckForUpdates { manual } => {
                 self.aux.update_state = UpdateState::Checking;
                 self.aux.update_notice_dismissed = false;
@@ -707,7 +716,7 @@ impl ViewerSession {
         self.sort_order = order;
         let prev_spread = self.resolve_spread_paths();
         if let Some(list) = self.list.as_mut() {
-            list.sort_by(order);
+            list.sort_by_with_provider(order, self.date_taken_provider.as_deref());
         }
         if self.reading_mode != ReadingMode::Single && prev_spread != self.resolve_spread_paths() {
             self.begin_spread_load()
@@ -733,8 +742,14 @@ impl ViewerSession {
     fn dispatch_viewport(&mut self, cmd: Command) {
         let mut zoomed = false;
         match cmd {
-            Command::ViewFit => self.viewport.fit(),
-            Command::ViewActualSize => self.viewport.actual_size(),
+            Command::ViewFit => {
+                self.viewport.fit();
+                self.clear_zoom_percent_osd();
+            }
+            Command::ViewActualSize => {
+                self.viewport.actual_size();
+                self.clear_zoom_percent_osd();
+            }
             Command::ViewZoomAt {
                 notches,
                 cursor_x: cx,
@@ -762,6 +777,12 @@ impl ViewerSession {
         if zoomed {
             let pct = (self.viewport.zoom() * 100.0).round() as u32;
             self.aux.osd_hint = Some(OsdHint::ZoomPercent(pct));
+        }
+    }
+
+    fn clear_zoom_percent_osd(&mut self) {
+        if matches!(self.aux.osd_hint, Some(OsdHint::ZoomPercent(_))) {
+            self.aux.osd_hint = None;
         }
     }
 
@@ -942,6 +963,21 @@ impl ViewerSession {
                 };
                 self.aux.osd_hint = Some(OsdHint::CopiedToFolder(dest.clone()));
                 vec![Effect::CopyFileToFolder {
+                    src,
+                    dest_dir: dest,
+                }]
+            }
+            Command::MoveToPhotoFolder(slot) if (1..=20).contains(&slot) => {
+                let (Some(dest), Some(src)) = (
+                    self.config
+                        .photo_folders
+                        .get(usize::from(slot - 1))
+                        .cloned(),
+                    self.current_path(),
+                ) else {
+                    return Vec::new();
+                };
+                vec![Effect::MoveFileToFolder {
                     src,
                     dest_dir: dest,
                 }]

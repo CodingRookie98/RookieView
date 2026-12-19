@@ -11,9 +11,9 @@ use std::io;
 use std::iter::Peekable;
 use std::path::{Path, PathBuf};
 use std::str::Chars;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::reading::{ReadingMode, SortOrder};
+use crate::ports::DateTakenProvider;
+use crate::reading::{ReadingMode, SortEntry, SortOrder, compare_sort_entries};
 use crate::settings::NavBoundaryPolicy;
 use crate::{FormatKind, ImageError};
 
@@ -393,33 +393,28 @@ impl DocumentList {
 
     /// Re-sort the list deterministically by `order`, preserving the current image selection.
     pub fn sort_by(&mut self, order: SortOrder) {
+        self.sort_by_with_provider(order, None);
+    }
+
+    /// Re-sort by `order`, using `provider` for `Taken*` keys, preserving the current image.
+    pub fn sort_by_with_provider(
+        &mut self,
+        order: SortOrder,
+        provider: Option<&dyn DateTakenProvider>,
+    ) {
         if self.files.len() <= 1 {
             return;
         }
         let selected_path = self.current.and_then(|idx| self.files.get(idx).cloned());
-        let needs_metadata = matches!(
-            order,
-            SortOrder::ModifiedAsc
-                | SortOrder::ModifiedDesc
-                | SortOrder::SizeAsc
-                | SortOrder::SizeDesc
-        );
 
-        let mut entries: Vec<(PathBuf, u64, SystemTime)> = self
+        let mut entries: Vec<SortEntry> = self
             .files
             .drain(..)
-            .map(|path| {
-                let (size, modified) = if needs_metadata {
-                    read_sort_metadata(&path)
-                } else {
-                    (0, UNIX_EPOCH)
-                };
-                (path, size, modified)
-            })
+            .map(|path| SortEntry::load(path, order, provider))
             .collect();
 
         entries.sort_by(|left, right| compare_sort_entries(left, right, order));
-        self.files = entries.into_iter().map(|(path, _, _)| path).collect();
+        self.files = entries.into_iter().map(|entry| entry.path).collect();
 
         self.current = selected_path
             .and_then(|path| self.files.iter().position(|candidate| candidate == &path))
@@ -616,64 +611,6 @@ fn spread_group_info(
                 (pair, total_groups, first, second)
             }
         }
-    }
-}
-
-fn read_sort_metadata(path: &Path) -> (u64, SystemTime) {
-    match fs::metadata(path) {
-        Ok(meta) => (meta.len(), meta.modified().unwrap_or(UNIX_EPOCH)),
-        Err(_) => (0, UNIX_EPOCH),
-    }
-}
-
-fn compare_path_names(left: &Path, right: &Path) -> Ordering {
-    let left_name = left
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let right_name = right
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    natural_cmp(&left_name, &right_name).then_with(|| left.cmp(right))
-}
-
-fn lower_extension(path: &Path) -> String {
-    path.extension()
-        .map(|ext| ext.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default()
-}
-
-fn compare_sort_entries(
-    left: &(PathBuf, u64, SystemTime),
-    right: &(PathBuf, u64, SystemTime),
-    order: SortOrder,
-) -> Ordering {
-    match order {
-        SortOrder::NameAsc => compare_path_names(&left.0, &right.0),
-        SortOrder::NameDesc => compare_path_names(&right.0, &left.0),
-        SortOrder::ModifiedAsc => left
-            .2
-            .cmp(&right.2)
-            .then_with(|| compare_path_names(&left.0, &right.0)),
-        SortOrder::ModifiedDesc => right
-            .2
-            .cmp(&left.2)
-            .then_with(|| compare_path_names(&left.0, &right.0)),
-        SortOrder::SizeAsc => left
-            .1
-            .cmp(&right.1)
-            .then_with(|| compare_path_names(&left.0, &right.0)),
-        SortOrder::SizeDesc => right
-            .1
-            .cmp(&left.1)
-            .then_with(|| compare_path_names(&left.0, &right.0)),
-        SortOrder::TypeAsc => lower_extension(&left.0)
-            .cmp(&lower_extension(&right.0))
-            .then_with(|| compare_path_names(&left.0, &right.0)),
-        SortOrder::TypeDesc => lower_extension(&right.0)
-            .cmp(&lower_extension(&left.0))
-            .then_with(|| compare_path_names(&left.0, &right.0)),
     }
 }
 

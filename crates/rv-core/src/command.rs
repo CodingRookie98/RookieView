@@ -123,6 +123,8 @@ pub enum Command {
     RemoveBookmark(usize),
     /// Copy the current image into configured photo folder `1..=20`.
     CopyToPhotoFolder(u8),
+    /// Move the current image into configured photo folder `1..=20`.
+    MoveToPhotoFolder(u8),
     /// Trigger an update manifest check.
     CheckForUpdates { manual: bool },
     /// Dismiss the currently visible update notice.
@@ -170,6 +172,8 @@ pub enum Effect {
     PersistBookmarks,
     /// Copy `src` into `dest_dir`.
     CopyFileToFolder { src: PathBuf, dest_dir: PathBuf },
+    /// Move `src` into `dest_dir`.
+    MoveFileToFolder { src: PathBuf, dest_dir: PathBuf },
     /// Prefetch neighboring image paths in priority order.
     PrefetchNeighbors(Vec<PathBuf>),
     /// Fetch the release update manifest over HTTPS.

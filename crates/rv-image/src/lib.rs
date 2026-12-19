@@ -14,6 +14,7 @@
 //!   contained and returned as [`ImageError::Decode`].
 
 pub mod animation;
+pub mod date_taken;
 pub mod metadata;
 pub mod prefetch;
 pub mod transform;
@@ -27,6 +28,7 @@ use image::ImageDecoder as _;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
 
 pub use animation::DefaultAnimationOpener;
+pub use date_taken::ExifDateTakenProvider;
 pub use metadata::ExifMetadataExtractor;
 pub use prefetch::PrefetchPool;
 pub use rv_core::{

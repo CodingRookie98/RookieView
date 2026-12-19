@@ -42,6 +42,12 @@ pub trait MetadataExtractor: Send + Sync {
     fn extract(&self, path: &Path) -> Result<ImageMetadata, ImageError>;
 }
 
+/// Object-safe source of comparable capture timestamps for date-taken sorting.
+pub trait DateTakenProvider: std::fmt::Debug + Send + Sync {
+    /// Return the capture time of `path` in Unix seconds, or `None` when unavailable.
+    fn taken_key(&self, path: &Path) -> Option<i64>;
+}
+
 /// Object-safe streaming decoder for animated images (GIF, animated WebP).
 pub trait AnimatedImageStream: Send {
     /// Best-effort hint of total frame count, if known up front.

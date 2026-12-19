@@ -113,6 +113,10 @@ fn reading_and_update_defaults_and_variants_are_locked() {
         SortOrder::SizeDesc,
         SortOrder::TypeAsc,
         SortOrder::TypeDesc,
+        SortOrder::TakenAsc,
+        SortOrder::TakenDesc,
+        SortOrder::CreatedAsc,
+        SortOrder::CreatedDesc,
     ];
     let _hints = [
         OsdHint::BoundaryFirst,

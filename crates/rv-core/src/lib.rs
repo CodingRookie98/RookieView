@@ -16,7 +16,9 @@ pub mod viewport;
 pub use command::{Command, Effect};
 pub use metadata::{AnimationFrame, ImageMetadata};
 pub use navigation::{DocumentList, NavOutcome, collect_images, natural_cmp};
-pub use ports::{AnimatedImageStream, AnimationOpener, ImageDecoder, MetadataExtractor};
+pub use ports::{
+    AnimatedImageStream, AnimationOpener, DateTakenProvider, ImageDecoder, MetadataExtractor,
+};
 pub use reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
 pub use session::ViewerSession;
 pub use settings::{

@@ -25,7 +25,10 @@ use rv_core::{
     AppConfig, BookmarkEntry, DecodedImage, DocumentList, Effect, EscAction, ImageDecoder,
     ImageError, InputProfile, LoadId, NavBoundaryPolicy, ReadingMode, UpdateState, ViewerSession,
 };
-use rv_image::{DefaultAnimationOpener, DefaultDecoder, ExifMetadataExtractor, PrefetchPool};
+use rv_image::{
+    DefaultAnimationOpener, DefaultDecoder, ExifDateTakenProvider, ExifMetadataExtractor,
+    PrefetchPool,
+};
 use rv_render::RenderBudget;
 use rv_render::tile_cache::{TileRect, ViewportRect, split_dual_page_rects_for_pages};
 use rv_render::wgpu_engine::{
@@ -161,28 +164,30 @@ fn build_session_for_path(
     cfg: &AppConfig,
     debug_log: bool,
 ) -> (ViewerSession, Vec<Effect>) {
-    let Some(path) = target_path else {
-        return (ViewerSession::with_config(cfg.clone()), Vec::new());
+    let (mut session, effects) = match target_path {
+        None => (ViewerSession::with_config(cfg.clone()), Vec::new()),
+        Some(path) => match open_document_list(path) {
+            Ok(list) => {
+                log::info!(
+                    "opening startup target path={}",
+                    redact_path_for_log(path, debug_log)
+                );
+                ViewerSession::from_document_list_with_config(list, cfg.clone())
+            }
+            Err(error) => {
+                log::warn!(
+                    "cannot open startup path={}: {}",
+                    redact_path_for_log(path, debug_log),
+                    format_image_error_for_log(&error, debug_log)
+                );
+                let mut failed = ViewerSession::from_startup_error(error);
+                failed.apply_config(cfg.clone());
+                (failed, Vec::new())
+            }
+        },
     };
-    match open_document_list(path) {
-        Ok(list) => {
-            log::info!(
-                "opening startup target path={}",
-                redact_path_for_log(path, debug_log)
-            );
-            ViewerSession::from_document_list_with_config(list, cfg.clone())
-        }
-        Err(error) => {
-            log::warn!(
-                "cannot open startup path={}: {}",
-                redact_path_for_log(path, debug_log),
-                format_image_error_for_log(&error, debug_log)
-            );
-            let mut session = ViewerSession::from_startup_error(error);
-            session.apply_config(cfg.clone());
-            (session, Vec::new())
-        }
-    }
+    session.set_date_taken_provider(Arc::new(ExifDateTakenProvider));
+    (session, effects)
 }
 
 fn spawn_initial_prefetch(
@@ -632,6 +637,8 @@ fn open_viewer_window(
         },
         move |window, cx| {
             let (cfg, sess, eff) = config_slot.take().unwrap_or_else(|| {
+                let mut fallback = ViewerSession::empty();
+                fallback.set_date_taken_provider(Arc::new(ExifDateTakenProvider));
                 (
                     ShellConfig::minimal(
                         Arc::new(DefaultDecoder),
@@ -639,7 +646,7 @@ fn open_viewer_window(
                         Rc::new(rv_ui::shell::NoopTelemetry),
                         env!("CARGO_PKG_VERSION"),
                     ),
-                    ViewerSession::empty(),
+                    fallback,
                     Vec::new(),
                 )
             });

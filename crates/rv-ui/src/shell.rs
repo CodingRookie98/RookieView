@@ -517,6 +517,7 @@ impl ViewerShell {
                 Effect::CopyFileToFolder { src, dest_dir } => {
                     self.copy_file_to_dest_dir(&src, &dest_dir, cx);
                 }
+                Effect::MoveFileToFolder { .. } => {}
                 Effect::PersistConfig => {
                     if let Some(persist) = &self.persist_config {
                         persist(self.session.config());
