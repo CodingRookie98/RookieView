@@ -1,0 +1,226 @@
+# RookieView — English (Source of Truth)
+# SPDX-License-Identifier: Apache-2.0
+
+## Empty & Window Title
+empty-open-prompt = RookieView v{ $version } — open an image path or folder
+empty-no-supported-images = No supported images in this folder
+
+## Menubar
+menu-file = File
+menu-exif = ⓘ EXIF
+menu-bookmarks = Bookmarks
+menu-group = Group
+menu-zoom = Zoom
+menu-hdr-checked = [✓] HDR
+menu-hdr-unchecked = [ ] HDR
+menu-image = Image
+menu-slideshow = Slideshow
+menu-copy-to = Copy to
+menu-pin = 📌 Pin
+menu-open = Open…
+menu-open-logs = Open Logs Folder
+menu-check-updates = Check for Updates
+menu-settings = Settings…
+
+## Top Panels (Titles, Sections & Controls)
+panel-title-bookmarks = Bookmarks
+panel-title-copy-to = Copy to Photo Folder
+panel-title-image = Image & Display
+panel-title-zoom = Zoom
+panel-title-sort = Sort & Group
+panel-title-slideshow = Slideshow
+
+panel-section-fit = Fit Policy
+panel-fit-window = Fit (9)
+panel-fit-width = Width (8)
+panel-fit-height = Height
+panel-fit-actual = 1:1 (0)
+panel-fit-stretch = Stretch (Z)
+
+panel-section-reading-window = Reading & Window
+panel-mode-summary = Mode: { $mode }
+panel-mode-single = Single
+panel-mode-dual-ltr = Dual L→R
+panel-mode-dual-rtl = Dual R→L
+panel-mode-dual-ltr-key = Dual L→R (7)
+panel-mode-dual-rtl-key = Dual R→L (6)
+panel-mode-cover-sep = Cover Page Separate (Shift+S)
+panel-spread-indicator = Spread [{ $group }/{ $total }]
+panel-spread-none = Spread [—]
+
+panel-section-window-chrome = Window / Chrome
+panel-win-always-on-top = Always on Top (Ctrl+A)
+panel-win-mini-title = Mini Title
+panel-win-hide-chrome = Hide Chrome
+panel-win-new-window = New Window
+
+panel-section-resample = Resample Filter
+panel-resample-bilinear = Bilinear
+panel-resample-bicubic = Bicubic
+panel-resample-lanczos3 = Lanczos3
+
+panel-section-transform = Transform
+panel-transform-ccw = ↺ CCW
+panel-transform-cw = ↻ CW
+panel-transform-180 = 180°
+panel-transform-flip-h = Flip H
+panel-transform-flip-v = Flip V
+panel-transform-reset = Reset
+
+panel-zoom-current = Current zoom: { $pct }%
+panel-zoom-fit = Fit
+
+panel-sort-name-asc = Name ↑
+panel-sort-name-desc = Name ↓
+panel-sort-modified-asc = Modified ↑
+panel-sort-modified-desc = Modified ↓
+panel-sort-size-asc = Size ↑
+panel-sort-size-desc = Size ↓
+panel-sort-type-asc = Type ↑
+panel-sort-type-desc = Type ↓
+
+panel-slideshow-playing = Playing every { $secs }s
+panel-slideshow-stopped = Stopped
+panel-slideshow-stop = Stop
+panel-slideshow-interval = { $secs }s
+panel-slideshow-badge = Slideshow: { $secs }s
+
+## Bottom Hover Bar
+hover-open = Open
+hover-select = Select
+hover-lock = 📌 Lock
+hover-locked = 📌 Locked
+hover-zoom-pct = { $pct }%
+
+## EXIF Overlay & Clipboard
+exif-unknown-name = Unknown
+exif-secondary-header = Secondary: { $name }
+exif-modified = Modified
+exif-size = Size
+exif-info = Info
+exif-image-fallback = Image
+exif-zoom = Zoom
+exif-make = Make
+exif-model = Model
+exif-software = Software
+exif-taken = Taken
+exif-exposure = Exposure
+exif-aperture = Aperture
+exif-iso = ISO
+exif-focal = Focal
+exif-copied-toast = Metadata copied to clipboard
+exif-copy-primary = Primary
+exif-copy-secondary = Secondary
+exif-copy-file = File: { $name }
+exif-copy-size-bytes = Size: { $bytes } bytes
+exif-copy-dimensions = Dimensions: { $width }x{ $height }
+exif-copy-make = Camera Make: { $make }
+exif-copy-model = Camera Model: { $model }
+exif-copy-taken = Taken At: { $taken }
+exif-copy-exposure = Exposure: { $exposure }
+exif-copy-aperture = Aperture: { $aperture }
+exif-copy-iso = ISO: { $iso }
+exif-copy-focal = Focal Length: { $focal }
+
+## Context Menu
+ctx-sort-by-name = Sort by name
+ctx-rotate = Rotate
+ctx-rotate-ccw = CCW
+ctx-rotate-cw = CW
+ctx-image = Image…
+ctx-hdr = HDR
+ctx-hdr-checked = HDR ✓
+ctx-zoom = Zoom…
+ctx-slideshow = Slideshow…
+ctx-bookmarks = Bookmarks…
+ctx-exif = EXIF info
+ctx-show-chrome = Show Chrome
+ctx-hide-chrome = Hide Chrome
+ctx-copy-path = Copy path
+ctx-path-copied-toast = File path copied to clipboard
+ctx-reveal-explorer = Reveal in Explorer
+ctx-open-external = Open external
+ctx-copy-to-photo-folder = Copy to photo folder…
+ctx-about = About
+ctx-exit = Exit
+
+## OSD & Toast Hints
+osd-boundary-first = First image — ↑ Prev folder
+osd-boundary-last = Last image — ↓ Next folder
+osd-zoom = Zoom: { $pct }%
+osd-reading-single = Reading mode: Single Page
+osd-reading-dual-ltr = Reading mode: Dual Page (L→R)
+osd-reading-dual-rtl = Reading mode: Dual Page (R→L)
+osd-slideshow-started = Slideshow: { $secs }s
+osd-slideshow-stopped = Slideshow stopped
+osd-copied-to-folder = Copied to { $name }
+osd-no-next-folder = No next image folder
+osd-no-prev-folder = No previous image folder
+
+## Error States
+error-open-image = Cannot open image: { $error }
+error-decode-image = Cannot decode image: { $error }
+error-decode-hint = Use ←/→ to move to another image
+error-copy-failed = Copy failed: { $error }
+error-window-title = RookieView error: { $error }
+
+## Modals & Utility Dialogs
+dialog-close = Close
+dialog-cancel = Cancel
+dialog-open = Open
+
+dialog-about-title = About RookieView
+dialog-about-version = RookieView v{ $version }
+dialog-about-author = Author: { $author }
+dialog-about-repo = Repository
+dialog-about-license = License: Apache-2.0
+dialog-about-stack = Stack: Rust + GPUI + wgpu
+dialog-about-tagline = Clean-room, high-speed image viewer.
+dialog-about-open-logs = Open Logs Folder
+
+dialog-bookmarks-title = Bookmarks
+dialog-bookmarks-add = + Bookmark Current
+dialog-bookmarks-empty = No bookmarks saved yet.
+
+dialog-filenav-title = Select Image
+dialog-filenav-count-empty = 0 files
+dialog-filenav-count = [{ $current }/{ $total }] ({ $total } files)
+dialog-filenav-list = List
+dialog-filenav-grid = Grid
+dialog-filenav-sort-name = Name
+dialog-filenav-sort-date = Date
+dialog-filenav-sort-size = Size
+dialog-filenav-sort-type = Type
+dialog-filenav-current = Current
+dialog-filenav-empty = No images in current folder.
+dialog-filenav-showing = Showing { $start }–{ $end } of { $total }
+
+dialog-photofolders-title = Copy to Photo Folder
+dialog-photofolders-empty = Configure photo_folders in config.json
+
+## Dual-Channel Update UI
+update-available = Update available: v{ $version }
+update-channel-stable = [Stable]
+update-channel-preview = [Preview]
+update-release-notes = Release Notes
+update-skip-version = Skip Version
+update-dismiss = Dismiss
+update-check-now = Check for Updates
+update-include-preview = Include Preview Releases
+update-status-checking = Checking for updates…
+update-status-up-to-date = You are up to date (v{ $version }).
+update-status-failed = Update check failed: { $error }
+
+## Settings & Preferences
+settings-language-label = Language
+settings-language-auto = Auto
+settings-language-en = English
+settings-language-zh-cn = 简体中文
+settings-theme-label = Theme
+settings-theme-system = Follow System
+settings-theme-dark = Dark
+settings-theme-light = Light
+settings-update-channel-label = Update Channel
+settings-update-channel-stable = Stable
+settings-update-channel-preview = Preview
+settings-open-logs = Open Logs Folder

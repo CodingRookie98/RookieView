@@ -1,0 +1,9 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability / 安全问题
+    url: https://github.com/CodingRookie98/RookieView/security/advisories/new
+    about: Report security issues privately. Do not post exploit details in a public issue.
+  - name: GitHub Discussions / 功能与使用讨论
+    url: https://github.com/CodingRookie98/RookieView/discussions
+    about: Open-ended questions, workflow suggestions and parity discussions belong in Discussions.
+

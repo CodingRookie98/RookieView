@@ -1,0 +1,349 @@
+{
+  "schema": "rookieview-s2-acceptance/v1",
+  "generatedAtUtc": "2026-12-16T15:52:56.626Z",
+  "host": {
+    "machineName": "CODINGROOKIE",
+    "osVersion": "Microsoft Windows NT 10.0.26300.0",
+    "psVersion": "7.6.11",
+    "logicalProcessors": 8,
+    "is64BitProcess": true,
+    "osCaption": "Microsoft Windows 11 Pro",
+    "totalVisibleMemoryBytes": 16976515072
+  },
+  "parameters": {
+    "exe": "D:\\workspace\\projects\\RookieView\\target\\release\\rookieview.exe",
+    "exeExists": true,
+    "exeBytes": 12699648,
+    "sample": "D:\\workspace\\projects\\RookieView\\docs\\project\\evidence\\s0\\sample_24mp.jpg",
+    "sampleExists": true,
+    "sampleBytes": 491049,
+    "runs": 3,
+    "timeoutMs": 30000,
+    "zoomTimeoutMs": 8000,
+    "pollMs": 10,
+    "outFile": "D:\\workspace\\projects\\RookieView\\scripts\\qa\\out\\s2-acceptance.json",
+    "thresholds": {
+      "t03MedianMs": 1000.0,
+      "t03WorstMs": 1500.0,
+      "zoomMinDistinctValues": 2
+    },
+    "wheelInjection": {
+      "plusCount": 4,
+      "plusDelta": 120,
+      "minusCount": 8,
+      "minusDelta": -120,
+      "delayMs": 100,
+      "zoomReadyDelayMs": 200,
+      "zoomSettleMs": 250
+    }
+  },
+  "overall": {
+    "status": "pass",
+    "exitCode": 0,
+    "checksTotal": 4,
+    "checksPassed": 4
+  },
+  "checks": {
+    "version": {
+      "status": "pass",
+      "reason": null,
+      "exitCode": 0,
+      "stdout": "RookieView 0.0.1\n",
+      "stderr": "",
+      "durationMs": 2567.928,
+      "expectedSubstring": "RookieView 0.0.1"
+    },
+    "firstFrame": {
+      "status": "pass",
+      "reason": null,
+      "thresholds": {
+        "medianMs": 1000.0,
+        "worstMs": 1500.0
+      },
+      "runsRequested": 3,
+      "runsCompleted": 3,
+      "medianMs": 803.1,
+      "worstMs": 805.9,
+      "minMs": 798.9,
+      "medianPass": true,
+      "worstPass": true,
+      "runs": [
+        {
+          "index": 1,
+          "status": "pass",
+          "reason": null,
+          "firstFrameMs": 798.9,
+          "windowCreatedMs": 491.1,
+          "imageDecodedMs": 756.0,
+          "decodeMs": 169.8,
+          "decodedWidth": 6000,
+          "decodedHeight": 4000,
+          "imageBytesReadMs": 6.9,
+          "mainEntryMs": 0.0,
+          "observedAtMs": 1136.269,
+          "timedOut": false,
+          "exitedBeforeFirstFrame": false,
+          "exitCode": null,
+          "processAliveWhenObserved": true,
+          "terminatedByHarness": true,
+          "timingEvents": [
+            {
+              "label": "main_entry",
+              "tMs": 0.0,
+              "raw": "[rv-timing] main_entry t=0.0ms"
+            },
+            {
+              "label": "image_bytes_read",
+              "tMs": 6.9,
+              "raw": "[rv-timing] image_bytes_read t=6.9ms"
+            },
+            {
+              "label": "window_created",
+              "tMs": 491.1,
+              "raw": "[rv-timing] window_created t=491.1ms"
+            },
+            {
+              "label": "image_decoded",
+              "tMs": 756.0,
+              "raw": "[rv-timing] image_decoded decode_ms=169.8 size=6000x4000 t=756.0ms",
+              "decodeMs": 169.8,
+              "width": 6000,
+              "height": 4000
+            },
+            {
+              "label": "first_frame_with_image",
+              "tMs": 798.9,
+              "raw": "[rv-timing] first_frame_with_image t=798.9ms"
+            }
+          ],
+          "rawStderr": [
+            "[rv-timing] main_entry t=0.0ms",
+            "[rv-timing] image_bytes_read t=6.9ms",
+            "[rv-timing] window_created t=491.1ms",
+            "[rv-timing] image_decoded decode_ms=169.8 size=6000x4000 t=756.0ms",
+            "[rv-timing] first_frame_with_image t=798.9ms"
+          ],
+          "rawStdout": []
+        },
+        {
+          "index": 2,
+          "status": "pass",
+          "reason": null,
+          "firstFrameMs": 803.1,
+          "windowCreatedMs": 484.1,
+          "imageDecodedMs": 761.4,
+          "decodeMs": 182.3,
+          "decodedWidth": 6000,
+          "decodedHeight": 4000,
+          "imageBytesReadMs": 10.6,
+          "mainEntryMs": 0.0,
+          "observedAtMs": 1076.305,
+          "timedOut": false,
+          "exitedBeforeFirstFrame": false,
+          "exitCode": null,
+          "processAliveWhenObserved": true,
+          "terminatedByHarness": true,
+          "timingEvents": [
+            {
+              "label": "main_entry",
+              "tMs": 0.0,
+              "raw": "[rv-timing] main_entry t=0.0ms"
+            },
+            {
+              "label": "image_bytes_read",
+              "tMs": 10.6,
+              "raw": "[rv-timing] image_bytes_read t=10.6ms"
+            },
+            {
+              "label": "window_created",
+              "tMs": 484.1,
+              "raw": "[rv-timing] window_created t=484.1ms"
+            },
+            {
+              "label": "image_decoded",
+              "tMs": 761.4,
+              "raw": "[rv-timing] image_decoded decode_ms=182.3 size=6000x4000 t=761.4ms",
+              "decodeMs": 182.3,
+              "width": 6000,
+              "height": 4000
+            },
+            {
+              "label": "first_frame_with_image",
+              "tMs": 803.1,
+              "raw": "[rv-timing] first_frame_with_image t=803.1ms"
+            }
+          ],
+          "rawStderr": [
+            "[rv-timing] main_entry t=0.0ms",
+            "[rv-timing] image_bytes_read t=10.6ms",
+            "[rv-timing] window_created t=484.1ms",
+            "[rv-timing] image_decoded decode_ms=182.3 size=6000x4000 t=761.4ms",
+            "[rv-timing] first_frame_with_image t=803.1ms"
+          ],
+          "rawStdout": []
+        },
+        {
+          "index": 3,
+          "status": "pass",
+          "reason": null,
+          "firstFrameMs": 805.9,
+          "windowCreatedMs": 447.5,
+          "imageDecodedMs": 765.5,
+          "decodeMs": 210.9,
+          "decodedWidth": 6000,
+          "decodedHeight": 4000,
+          "imageBytesReadMs": 7.7,
+          "mainEntryMs": 0.0,
+          "observedAtMs": 1156.992,
+          "timedOut": false,
+          "exitedBeforeFirstFrame": false,
+          "exitCode": null,
+          "processAliveWhenObserved": true,
+          "terminatedByHarness": true,
+          "timingEvents": [
+            {
+              "label": "main_entry",
+              "tMs": 0.0,
+              "raw": "[rv-timing] main_entry t=0.0ms"
+            },
+            {
+              "label": "image_bytes_read",
+              "tMs": 7.7,
+              "raw": "[rv-timing] image_bytes_read t=7.7ms"
+            },
+            {
+              "label": "window_created",
+              "tMs": 447.5,
+              "raw": "[rv-timing] window_created t=447.5ms"
+            },
+            {
+              "label": "image_decoded",
+              "tMs": 765.5,
+              "raw": "[rv-timing] image_decoded decode_ms=210.9 size=6000x4000 t=765.5ms",
+              "decodeMs": 210.9,
+              "width": 6000,
+              "height": 4000
+            },
+            {
+              "label": "first_frame_with_image",
+              "tMs": 805.9,
+              "raw": "[rv-timing] first_frame_with_image t=805.9ms"
+            }
+          ],
+          "rawStderr": [
+            "[rv-timing] main_entry t=0.0ms",
+            "[rv-timing] image_bytes_read t=7.7ms",
+            "[rv-timing] window_created t=447.5ms",
+            "[rv-timing] image_decoded decode_ms=210.9 size=6000x4000 t=765.5ms",
+            "[rv-timing] first_frame_with_image t=805.9ms"
+          ],
+          "rawStdout": []
+        }
+      ]
+    },
+    "zoom": {
+      "status": "pass",
+      "reason": null,
+      "firstFrameMs": 778.9,
+      "windowHandle": 4654864,
+      "windowRect": {
+        "left": 672,
+        "top": 277,
+        "right": 1888,
+        "bottom": 1116,
+        "width": 1216,
+        "height": 839
+      },
+      "clientRect": {
+        "left": 0,
+        "top": 0,
+        "right": 1200,
+        "bottom": 800,
+        "width": 1200,
+        "height": 800
+      },
+      "centerScreen": {
+        "x": 1280,
+        "y": 707
+      },
+      "foregroundBeforeInjection": 4654864,
+      "foregroundAfterInjection": 4654864,
+      "windowWasForeground": true,
+      "refocusAttempts": 0,
+      "injectionsWhileForeground": 12,
+      "injectedPlus": 4,
+      "injectedMinus": 8,
+      "cursorSetAllSucceeded": true,
+      "processAliveAfterInjection": true,
+      "processAliveAtEnd": true,
+      "exitCode": null,
+      "timedOutWaitingReady": false,
+      "exitedBeforeReady": false,
+      "terminatedByHarness": true,
+      "zoomLineCount": 11,
+      "zoomValues": [
+        0.266,
+        0.354,
+        0.472,
+        0.628,
+        0.472,
+        0.354,
+        0.266,
+        0.2,
+        0.15,
+        0.113,
+        0.1
+      ],
+      "distinctZoomValues": [
+        0.266,
+        0.354,
+        0.472,
+        0.628,
+        0.2,
+        0.15,
+        0.113,
+        0.1
+      ],
+      "rawStderr": [
+        "[rv-timing] main_entry t=0.0ms",
+        "[rv-timing] image_bytes_read t=6.1ms",
+        "[rv-timing] window_created t=475.7ms",
+        "[rv-timing] image_decoded decode_ms=171.8 size=6000x4000 t=738.5ms",
+        "[rv-timing] first_frame_with_image t=778.9ms",
+        "[rv-zoom] zoom=0.266",
+        "[rv-zoom] zoom=0.354",
+        "[rv-zoom] zoom=0.472",
+        "[rv-zoom] zoom=0.628",
+        "[rv-zoom] zoom=0.472",
+        "[rv-zoom] zoom=0.354",
+        "[rv-zoom] zoom=0.266",
+        "[rv-zoom] zoom=0.200",
+        "[rv-zoom] zoom=0.150",
+        "[rv-zoom] zoom=0.113",
+        "[rv-zoom] zoom=0.100"
+      ],
+      "rawStdout": []
+    },
+    "cleanup": {
+      "status": "pass",
+      "reason": null,
+      "trackedProcessIds": [
+        31276,
+        7704,
+        16584,
+        21936,
+        30280
+      ],
+      "preexistingRookieviewProcessIds": [],
+      "residualRookieviewProcessIds": [],
+      "residualTrackedProcessIds": []
+    }
+  },
+  "notes": [
+    "T-03 first_frame_with_image t is measured inside the app from main() entry to the next-frame callback after the image frame; OS loader time is excluded.",
+    "Each first-frame run is a fresh process with RV_TIMING=1; full stdout/stderr are captured and the process is terminated after the timing line is observed.",
+    "The zoom check launches a separate process, moves the cursor to the client-area center and injects mouse_event wheel +120 x4 then -120 x8.",
+    "Zoom passes on at least two distinct [rv-zoom] values and process liveness only; exact zoom values, step size and limits are intentionally not asserted.",
+    "Cleanup passes only when no rookieview-named process remains and no harness-tracked PID remains; pre-existing rookieview processes are never killed by this harness and make cleanup fail."
+  ]
+}

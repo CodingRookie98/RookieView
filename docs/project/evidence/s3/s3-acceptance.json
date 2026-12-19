@@ -1,0 +1,597 @@
+{
+  "schema": "rookieview-s3-acceptance/v1",
+  "generatedAtUtc": "2026-12-16T16:25:46.399Z",
+  "host": {
+    "machineName": "CODINGROOKIE",
+    "osVersion": "Microsoft Windows NT 10.0.26300.0",
+    "psVersion": "7.6.11",
+    "logicalProcessors": 8,
+    "is64BitProcess": true,
+    "osCaption": "Microsoft Windows 11 Pro",
+    "totalVisibleMemoryBytes": 16976515072
+  },
+  "parameters": {
+    "exe": "D:\\workspace\\projects\\RookieView\\target\\release\\rookieview.exe",
+    "exeExists": true,
+    "exeBytes": 12728320,
+    "outFile": "D:\\workspace\\projects\\RookieView\\scripts\\qa\\out\\s3-acceptance.json",
+    "timeoutMs": 15000,
+    "stepTimeoutMs": 3000,
+    "errorSettleMs": 1000,
+    "pollMs": 25,
+    "totalImages": 12,
+    "startFile": "img2.png",
+    "startIndex": 2,
+    "tempDirectory": "C:\\Users\\hui\\AppData\\Local\\Temp\\rookieview-s3-qa-8851d68d1deb479c8958894b4fca985c",
+    "fixtureMode": "copied-mixed",
+    "expectedOrder": [
+      "img1.jpg",
+      "img2.png",
+      "img3.bmp",
+      "img4.webp",
+      "img5.gif",
+      "img6.png",
+      "img7.jpg",
+      "img8.bmp",
+      "img9.webp",
+      "img10.gif",
+      "img11.jpeg",
+      "img12.png"
+    ],
+    "keyBindings": {
+      "Last": {
+        "label": "End",
+        "virtualKey": "0x23",
+        "scanCode": "0x4F",
+        "extended": true
+      },
+      "First": {
+        "label": "Home",
+        "virtualKey": "0x24",
+        "scanCode": "0x47",
+        "extended": true
+      },
+      "Next": {
+        "label": "Right",
+        "virtualKey": "0x27",
+        "scanCode": "0x4D",
+        "extended": true
+      },
+      "Previous": {
+        "label": "Left",
+        "virtualKey": "0x25",
+        "scanCode": "0x4B",
+        "extended": true
+      },
+      "NextTen": {
+        "label": "PageDown",
+        "virtualKey": "0x22",
+        "scanCode": "0x51",
+        "extended": true
+      },
+      "PreviousTen": {
+        "label": "PageUp",
+        "virtualKey": "0x21",
+        "scanCode": "0x49",
+        "extended": true
+      }
+    },
+    "navigationSequence": [
+      {
+        "stepName": "End -> last",
+        "action": "Last",
+        "expectedIndex": 12,
+        "description": "End selects the natural-sort last image."
+      },
+      {
+        "stepName": "Home -> first",
+        "action": "First",
+        "expectedIndex": 1,
+        "description": "Home selects the natural-sort first image."
+      },
+      {
+        "stepName": "Left -> previous (wrap)",
+        "action": "Previous",
+        "expectedIndex": 12,
+        "description": "Left from the first image wraps to the last."
+      },
+      {
+        "stepName": "Right -> next (wrap)",
+        "action": "Next",
+        "expectedIndex": 1,
+        "description": "Right from the last image wraps to the first."
+      },
+      {
+        "stepName": "Right -> next",
+        "action": "Next",
+        "expectedIndex": 2,
+        "description": "Right advances by one image."
+      },
+      {
+        "stepName": "Left -> previous",
+        "action": "Previous",
+        "expectedIndex": 1,
+        "description": "Left moves back by one image."
+      },
+      {
+        "stepName": "PageDown -> +10",
+        "action": "NextTen",
+        "expectedIndex": 11,
+        "description": "PageDown advances by ten images."
+      },
+      {
+        "stepName": "PageUp -> -10",
+        "action": "PreviousTen",
+        "expectedIndex": 1,
+        "description": "PageUp moves back by ten images."
+      }
+    ]
+  },
+  "overall": {
+    "status": "pass",
+    "exitCode": 0,
+    "checksTotal": 4,
+    "checksPassed": 4
+  },
+  "checks": {
+    "fixtures": {
+      "status": "pass",
+      "reason": null,
+      "mode": "copied-mixed",
+      "sourceDirectory": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good",
+      "imagesDirectory": "C:\\Users\\hui\\AppData\\Local\\Temp\\rookieview-s3-qa-8851d68d1deb479c8958894b4fca985c\\images",
+      "totalExpected": 12,
+      "totalCreated": 12,
+      "expectedOrder": [
+        "img1.jpg",
+        "img2.png",
+        "img3.bmp",
+        "img4.webp",
+        "img5.gif",
+        "img6.png",
+        "img7.jpg",
+        "img8.bmp",
+        "img9.webp",
+        "img10.gif",
+        "img11.jpeg",
+        "img12.png"
+      ],
+      "creationOrder": [
+        2,
+        10,
+        1,
+        12,
+        3,
+        11,
+        4,
+        9,
+        5,
+        8,
+        6,
+        7
+      ],
+      "files": [
+        {
+          "index": 2,
+          "name": "img2.png",
+          "format": "png",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\png\\rgb_3x2.png",
+          "generated": false,
+          "bytes": 77,
+          "signatureOk": true
+        },
+        {
+          "index": 10,
+          "name": "img10.gif",
+          "format": "gif",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\gif\\transparent_2x2.gif",
+          "generated": false,
+          "bytes": 54,
+          "signatureOk": true
+        },
+        {
+          "index": 1,
+          "name": "img1.jpg",
+          "format": "jpg",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\jpeg\\rgb_blocks_32x24.jpg",
+          "generated": false,
+          "bytes": 708,
+          "signatureOk": true
+        },
+        {
+          "index": 12,
+          "name": "img12.png",
+          "format": "png",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\png\\palette_trns_2x2.png",
+          "generated": false,
+          "bytes": 108,
+          "signatureOk": true
+        },
+        {
+          "index": 3,
+          "name": "img3.bmp",
+          "format": "bmp",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\bmp\\rgb_3x2.bmp",
+          "generated": false,
+          "bytes": 78,
+          "signatureOk": true
+        },
+        {
+          "index": 11,
+          "name": "img11.jpeg",
+          "format": "jpeg",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\jpeg\\gray_blocks_16x24.jpeg",
+          "generated": false,
+          "bytes": 346,
+          "signatureOk": true
+        },
+        {
+          "index": 4,
+          "name": "img4.webp",
+          "format": "webp",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\webp\\lossless_rgb_3x2.webp",
+          "generated": false,
+          "bytes": 60,
+          "signatureOk": true
+        },
+        {
+          "index": 9,
+          "name": "img9.webp",
+          "format": "webp",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\webp\\lossy_blocks_16x16.webp",
+          "generated": false,
+          "bytes": 82,
+          "signatureOk": true
+        },
+        {
+          "index": 5,
+          "name": "img5.gif",
+          "format": "gif",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\gif\\palette_3x2.gif",
+          "generated": false,
+          "bytes": 60,
+          "signatureOk": true
+        },
+        {
+          "index": 8,
+          "name": "img8.bmp",
+          "format": "bmp",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\bmp\\palette_3x2.bmp",
+          "generated": false,
+          "bytes": 86,
+          "signatureOk": true
+        },
+        {
+          "index": 6,
+          "name": "img6.png",
+          "format": "png",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\png\\rgba_3x2.png",
+          "generated": false,
+          "bytes": 85,
+          "signatureOk": true
+        },
+        {
+          "index": 7,
+          "name": "img7.jpg",
+          "format": "jpg",
+          "source": "D:\\workspace\\projects\\RookieView\\crates\\rv-image\\tests\\fixtures\\good\\jpeg\\progressive_rgb_24x16.jpg",
+          "generated": false,
+          "bytes": 546,
+          "signatureOk": true
+        }
+      ]
+    },
+    "navigation": {
+      "status": "pass",
+      "reason": null,
+      "fixtureMode": "copied-mixed",
+      "imagesDirectory": "C:\\Users\\hui\\AppData\\Local\\Temp\\rookieview-s3-qa-8851d68d1deb479c8958894b4fca985c\\images",
+      "startFile": "C:\\Users\\hui\\AppData\\Local\\Temp\\rookieview-s3-qa-8851d68d1deb479c8958894b4fca985c\\images\\img2.png",
+      "total": 12,
+      "expectedOrder": [
+        "img1.jpg",
+        "img2.png",
+        "img3.bmp",
+        "img4.webp",
+        "img5.gif",
+        "img6.png",
+        "img7.jpg",
+        "img8.bmp",
+        "img9.webp",
+        "img10.gif",
+        "img11.jpeg",
+        "img12.png"
+      ],
+      "startup": {
+        "status": "pass",
+        "reason": null,
+        "handle": 9374320,
+        "title": "img2.png [2/12] 3x2 — RookieView 0.0.1",
+        "observedIndex": 2,
+        "observedTotal": 12,
+        "validation": {
+          "valid": true,
+          "reason": null,
+          "title": "img2.png [2/12] 3x2 — RookieView 0.0.1",
+          "filenameFound": true,
+          "observedIndex": 2,
+          "observedTotal": 12
+        },
+        "elapsedMs": 610.018
+      },
+      "focus": {
+        "attempted": true,
+        "foregroundBefore": 197806,
+        "foregroundAfter": 9374320,
+        "clientCenter": {
+          "x": 1920,
+          "y": 1061
+        },
+        "clickDispatched": true,
+        "reason": null
+      },
+      "windowHandle": 9374320,
+      "processId": 32448,
+      "steps": [
+        {
+          "stepName": "End -> last",
+          "description": "End selects the natural-sort last image.",
+          "action": "Last",
+          "key": "End",
+          "virtualKey": "0x23",
+          "scanCode": "0x4F",
+          "extended": true,
+          "expectedIndex": 12,
+          "expectedFile": "img12.png",
+          "status": "pass",
+          "reason": null,
+          "title": "img12.png [12/12] 2x2 — RookieView 0.0.1",
+          "observedIndex": 12,
+          "observedTotal": 12,
+          "dispatched": true,
+          "foregroundBefore": 9374320,
+          "foregroundAfter": 9374320,
+          "refocusAttempts": 0,
+          "elapsedMs": 0.649
+        },
+        {
+          "stepName": "Home -> first",
+          "description": "Home selects the natural-sort first image.",
+          "action": "First",
+          "key": "Home",
+          "virtualKey": "0x24",
+          "scanCode": "0x47",
+          "extended": true,
+          "expectedIndex": 1,
+          "expectedFile": "img1.jpg",
+          "status": "pass",
+          "reason": null,
+          "title": "img1.jpg [1/12] 32x24 — RookieView 0.0.1",
+          "observedIndex": 1,
+          "observedTotal": 12,
+          "dispatched": true,
+          "foregroundBefore": 9374320,
+          "foregroundAfter": 9374320,
+          "refocusAttempts": 0,
+          "elapsedMs": 0.586
+        },
+        {
+          "stepName": "Left -> previous (wrap)",
+          "description": "Left from the first image wraps to the last.",
+          "action": "Previous",
+          "key": "Left",
+          "virtualKey": "0x25",
+          "scanCode": "0x4B",
+          "extended": true,
+          "expectedIndex": 12,
+          "expectedFile": "img12.png",
+          "status": "pass",
+          "reason": null,
+          "title": "img12.png [12/12] 2x2 — RookieView 0.0.1",
+          "observedIndex": 12,
+          "observedTotal": 12,
+          "dispatched": true,
+          "foregroundBefore": 9374320,
+          "foregroundAfter": 9374320,
+          "refocusAttempts": 0,
+          "elapsedMs": 0.534
+        },
+        {
+          "stepName": "Right -> next (wrap)",
+          "description": "Right from the last image wraps to the first.",
+          "action": "Next",
+          "key": "Right",
+          "virtualKey": "0x27",
+          "scanCode": "0x4D",
+          "extended": true,
+          "expectedIndex": 1,
+          "expectedFile": "img1.jpg",
+          "status": "pass",
+          "reason": null,
+          "title": "img1.jpg [1/12] 32x24 — RookieView 0.0.1",
+          "observedIndex": 1,
+          "observedTotal": 12,
+          "dispatched": true,
+          "foregroundBefore": 9374320,
+          "foregroundAfter": 9374320,
+          "refocusAttempts": 0,
+          "elapsedMs": 0.632
+        },
+        {
+          "stepName": "Right -> next",
+          "description": "Right advances by one image.",
+          "action": "Next",
+          "key": "Right",
+          "virtualKey": "0x27",
+          "scanCode": "0x4D",
+          "extended": true,
+          "expectedIndex": 2,
+          "expectedFile": "img2.png",
+          "status": "pass",
+          "reason": null,
+          "title": "img2.png [2/12] 3x2 — RookieView 0.0.1",
+          "observedIndex": 2,
+          "observedTotal": 12,
+          "dispatched": true,
+          "foregroundBefore": 9374320,
+          "foregroundAfter": 9374320,
+          "refocusAttempts": 0,
+          "elapsedMs": 0.489
+        },
+        {
+          "stepName": "Left -> previous",
+          "description": "Left moves back by one image.",
+          "action": "Previous",
+          "key": "Left",
+          "virtualKey": "0x25",
+          "scanCode": "0x4B",
+          "extended": true,
+          "expectedIndex": 1,
+          "expectedFile": "img1.jpg",
+          "status": "pass",
+          "reason": null,
+          "title": "img1.jpg [1/12] 32x24 — RookieView 0.0.1",
+          "observedIndex": 1,
+          "observedTotal": 12,
+          "dispatched": true,
+          "foregroundBefore": 9374320,
+          "foregroundAfter": 9374320,
+          "refocusAttempts": 0,
+          "elapsedMs": 0.329
+        },
+        {
+          "stepName": "PageDown -> +10",
+          "description": "PageDown advances by ten images.",
+          "action": "NextTen",
+          "key": "PageDown",
+          "virtualKey": "0x22",
+          "scanCode": "0x51",
+          "extended": true,
+          "expectedIndex": 11,
+          "expectedFile": "img11.jpeg",
+          "status": "pass",
+          "reason": null,
+          "title": "img11.jpeg [11/12] 16x24 — RookieView 0.0.1",
+          "observedIndex": 11,
+          "observedTotal": 12,
+          "dispatched": true,
+          "foregroundBefore": 9374320,
+          "foregroundAfter": 9374320,
+          "refocusAttempts": 0,
+          "elapsedMs": 0.504
+        },
+        {
+          "stepName": "PageUp -> -10",
+          "description": "PageUp moves back by ten images.",
+          "action": "PreviousTen",
+          "key": "PageUp",
+          "virtualKey": "0x21",
+          "scanCode": "0x49",
+          "extended": true,
+          "expectedIndex": 1,
+          "expectedFile": "img1.jpg",
+          "status": "pass",
+          "reason": null,
+          "title": "img1.jpg [1/12] 32x24 — RookieView 0.0.1",
+          "observedIndex": 1,
+          "observedTotal": 12,
+          "dispatched": true,
+          "foregroundBefore": 9374320,
+          "foregroundAfter": 9374320,
+          "refocusAttempts": 0,
+          "elapsedMs": 0.871
+        }
+      ],
+      "processAliveAtEnd": true,
+      "exitedEarly": false,
+      "exitCode": null,
+      "terminatedByHarness": true,
+      "panicDetected": false,
+      "rawStdout": [],
+      "rawStderr": []
+    },
+    "errorProtection": {
+      "status": "pass",
+      "reason": null,
+      "casesPassed": 2,
+      "casesTotal": 2,
+      "missingFile": {
+        "case": "missing",
+        "argumentPath": "C:\\Users\\hui\\AppData\\Local\\Temp\\rookieview-s3-qa-8851d68d1deb479c8958894b4fca985c\\bad\\missing\\missing.png",
+        "argumentExistedAtStart": false,
+        "status": "pass",
+        "reason": null,
+        "processId": 29388,
+        "windowHandle": 11208800,
+        "windowTitle": "D:\\workspace\\projects\\RookieView\\target\\release\\rookieview.exe",
+        "windowCreated": true,
+        "processAliveAfterSettle": true,
+        "exitedBeforeWindow": false,
+        "exitedDuringSettle": false,
+        "exitCode": null,
+        "timedOutWaitingWindow": false,
+        "terminatedByHarness": true,
+        "panicDetected": false,
+        "diagnosticObserved": true,
+        "diagnosticSource": "stderr",
+        "diagnosticLines": [
+          "rookieview: cannot open image: io error: image not found in directory: C:\\Users\\hui\\AppData\\Local\\Temp\\rookieview-s3-qa-8851d68d1deb479c8958894b4fca985c\\bad\\missing\\missing.png"
+        ],
+        "rawStdout": [],
+        "rawStderr": [
+          "rookieview: cannot open image: io error: image not found in directory: C:\\Users\\hui\\AppData\\Local\\Temp\\rookieview-s3-qa-8851d68d1deb479c8958894b4fca985c\\bad\\missing\\missing.png"
+        ],
+        "durationMs": 1411.268
+      },
+      "corruptFile": {
+        "case": "corrupt",
+        "argumentPath": "C:\\Users\\hui\\AppData\\Local\\Temp\\rookieview-s3-qa-8851d68d1deb479c8958894b4fca985c\\bad\\corrupt\\broken.png",
+        "argumentExistedAtStart": true,
+        "status": "pass",
+        "reason": null,
+        "processId": 31860,
+        "windowHandle": 17566568,
+        "windowTitle": "D:\\workspace\\projects\\RookieView\\target\\release\\rookieview.exe",
+        "windowCreated": true,
+        "processAliveAfterSettle": true,
+        "exitedBeforeWindow": false,
+        "exitedDuringSettle": false,
+        "exitCode": null,
+        "timedOutWaitingWindow": false,
+        "terminatedByHarness": true,
+        "panicDetected": false,
+        "diagnosticObserved": true,
+        "diagnosticSource": "stderr",
+        "diagnosticLines": [
+          "rookieview: failed to decode image: creating image decoder"
+        ],
+        "rawStdout": [],
+        "rawStderr": [
+          "rookieview: failed to decode image: creating image decoder"
+        ],
+        "durationMs": 1443.962
+      }
+    },
+    "cleanup": {
+      "status": "pass",
+      "reason": null,
+      "trackedProcessIds": [
+        32448,
+        29388,
+        31860
+      ],
+      "preexistingRookieviewProcessIds": [],
+      "residualRookieviewProcessIds": [],
+      "residualTrackedProcessIds": [],
+      "tempDirectory": "C:\\Users\\hui\\AppData\\Local\\Temp\\rookieview-s3-qa-8851d68d1deb479c8958894b4fca985c",
+      "tempDirectoryRemoved": true
+    }
+  },
+  "notes": [
+    "Navigation passes only when the top-level title contains the exact expected filename and the expected [i/12] index for startup and every mapped key step.",
+    "Key bindings are centralized in $script:KeyBindings; defaults are End/Home/Right/Left/PageDown/PageUp and are sent with user32 keybd_event after forcing foreground and clicking the client center.",
+    "Natural sort expectation is img1..img12 by numeric filename segments; fixture files are created in a deliberately non-natural order.",
+    "Error protection passes only when missing and corrupt startup paths create a window, stay alive through the settle window, emit no panic marker, and expose a readable diagnostic in stderr or the window title.",
+    "Cleanup passes only when tracked PIDs exit, no rookieview-named process remains, and the temporary fixture directory is removed; pre-existing rookieview processes are never killed and make cleanup fail."
+  ]
+}

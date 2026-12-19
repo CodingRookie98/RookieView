@@ -1,0 +1,230 @@
+name: Release
+
+"on":
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to build and publish (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows-x64:
+    name: Windows x64 release artifacts
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          cache: false
+          rustflags: ""
+
+      - name: Validate release tag and resolve version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}"
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($tag -ne "v$version") { throw "Release tag '$tag' does not match Cargo.toml workspace version 'v$version'." }
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $channel = if ($version -match '-') { 'preview' } else { 'stable' }
+          "RELEASE_CHANNEL=$channel" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo test --workspace --locked
+
+      - name: Build release binaries
+        run: cargo build --release -p rv-app --locked
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Run manifest generator unit tests
+        run: python -m unittest scripts/release/test_generate_latest_json.py
+
+      - name: Package Windows release artifacts
+        shell: pwsh
+        run: ./scripts/release/package-win.ps1 -Version $env:RELEASE_VERSION
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-release
+          path: |
+            dist/RookieView-v*-win-x64.zip
+            dist/RookieView-v*-win-x64-setup.exe
+          if-no-files-found: error
+
+  linux-x64:
+    name: Linux x64 release tarball
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+
+      - name: Validate release tag and resolve version
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}"
+          VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          if [ "$TAG" != "v$VERSION" ]; then echo "Release tag '$TAG' does not match Cargo.toml workspace version 'v$VERSION'." >&2; exit 1; fi
+          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libxcb1-dev \
+            libfontconfig1-dev \
+            libvulkan-dev
+
+      - name: Install Rust toolchain from rust-toolchain.toml
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        with:
+          cache: false
+          rustflags: ""
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo test --workspace --locked
+
+      - name: Build release binaries
+        run: cargo build --release -p rv-app --locked
+
+      - name: Create Linux tarball
+        run: |
+          set -euo pipefail
+          STAGE="RookieView-v${RELEASE_VERSION}-linux-x64"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE" dist
+          cp target/release/rookieview "$STAGE/"
+          cp target/release/rookieview-cli "$STAGE/"
+          cp LICENSE NOTICE ATTRIBUTION.md THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.txt "$STAGE/"
+          cp docs/guides/installation-and-data.md "$STAGE/INSTALLATION-AND-DATA.md"
+          tar -czf "dist/${STAGE}.tar.gz" "$STAGE"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-release
+          path: dist/RookieView-v*-linux-x64.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release and rolling update manifest
+    needs: [windows-x64, linux-x64]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-release
+          path: dist
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-release
+          path: dist
+
+      - name: Resolve release metadata
+        run: |
+          set -euo pipefail
+          TAG="${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}"
+          CHANNEL=stable
+          if [[ "${TAG#v}" == *-* ]]; then CHANNEL=preview; fi
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "RELEASE_CHANNEL=$CHANNEL" >> "$GITHUB_ENV"
+
+      - name: Compute combined SHA-256 manifest
+        run: |
+          set -euo pipefail
+          cd dist
+          rm -f SHA256SUMS.txt
+          sha256sum RookieView-v*-win-x64.zip RookieView-v*-win-x64-setup.exe RookieView-v*-linux-x64.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ "$RELEASE_CHANNEL" = "preview" ]; then extra+=(--prerelease); fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/RookieView-v*-win-x64.zip dist/RookieView-v*-win-x64-setup.exe dist/RookieView-v*-linux-x64.tar.gz dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "$RELEASE_TAG" dist/RookieView-v*-win-x64.zip dist/RookieView-v*-win-x64-setup.exe dist/RookieView-v*-linux-x64.tar.gz dist/SHA256SUMS.txt --title "RookieView $RELEASE_TAG" --notes-file CHANGELOG.md --verify-tag "${extra[@]}"
+          fi
+
+      - name: Fetch previous rolling update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p .update-manifest
+          if gh release view update-manifest >/dev/null 2>&1; then
+            gh release download update-manifest --pattern channels.json --dir .update-manifest || true
+          fi
+
+      - name: Generate channels.json
+        run: |
+          set -euo pipefail
+          args=(--schema-version 2 --channel "$RELEASE_CHANNEL" --version "$RELEASE_VERSION"
+            --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
+            --artifacts-dir dist --checksums dist/SHA256SUMS.txt
+            --output .update-manifest/channels.json
+            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+          if [ -f .update-manifest/channels.json ]; then
+            args+=(--existing-channels .update-manifest/channels.json)
+          fi
+          python3 scripts/release/generate-latest-json.py "${args[@]}"
+          cat .update-manifest/channels.json
+
+      - name: Publish rolling update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view update-manifest >/dev/null 2>&1; then
+            gh release create update-manifest --target "$GITHUB_SHA" --title "RookieView Update Manifest (rolling)" --notes "Rolling in-app update manifest. Not a product release." --latest=false
+          fi
+          gh release upload update-manifest .update-manifest/channels.json --clobber

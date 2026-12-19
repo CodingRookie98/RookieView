@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.rookieview.RookieView</id>
+  <metadata_license>CC-BY-4.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>RookieView</name>
+  <summary>Fast, lightweight cross-platform image viewer</summary>
+  <description>
+    <p>
+      RookieView is a fast, lightweight image viewer built in Rust with GPU-accelerated
+      tiling and resampling, broad format support, animated GIF/WebP playback,
+      EXIF metadata inspection, and clean keyboard-first navigation.
+    </p>
+  </description>
+  <launchable type="desktop-id">rookieview.desktop</launchable>
+  <provides>
+    <binary>rookieview</binary>
+  </provides>
+  <categories>
+    <category>Graphics</category>
+    <category>Viewer</category>
+  </categories>
+  <url type="homepage">https://github.com/CodingRookie98/RookieView</url>
+  <url type="bugtracker">https://github.com/CodingRookie98/RookieView/issues</url>
+  <developer id="io.github.codingrookie98">
+    <name>CodingRookie98</name>
+  </developer>
+  <releases>
+    <release version="0.1.0" date="2026-12-17"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

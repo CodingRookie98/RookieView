@@ -1,0 +1,13 @@
+[package]
+name = "rv-image"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rv-core = { path = "../rv-core" }
+image = { workspace = true }
+kamadak-exif = { workspace = true }
+
+[lints]
+workspace = true

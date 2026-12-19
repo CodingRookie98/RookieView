@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Top-left non-blocking EXIF / file metadata overlay (persists in fullscreen).
+
+use fluent_bundle::FluentValue;
+use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb, rgba};
+use rv_core::{Command, FitPolicy, ImageMetadata, LoadState, ReadingMode, ViewSnapshot};
+
+use super::{ChromeFrameParams, top_chrome_height};
+use crate::i18n::Translator;
+use crate::shell::ViewerShell;
+use crate::theme::ThemePalette;
+use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
+
+pub(super) fn render_exif_overlay(
+    snap: &ViewSnapshot<'_>,
+    ui: &ShellUiState,
+    params: ChromeFrameParams<'_>,
+    cx: &mut Context<ViewerShell>,
+) -> Option<AnyElement> {
+    if !snap.exif_visible || !snap.has_list {
+        return None;
+    }
+
+    let tr = params.translator;
+    let palette = params.palette;
+    let top_visible = ui.is_top_bar_visible(snap, params.is_fullscreen);
+    let top_offset = top_chrome_height(snap, top_visible) + 12.0;
+    let is_failed = matches!(snap.state, LoadState::Failed { .. });
+
+    let pos = match snap.reading_mode {
+        ReadingMode::Single => snap.position,
+        ReadingMode::DualLtr { .. } | ReadingMode::DualRtl { .. } => {
+            snap.spread_position.or(snap.position)
+        }
+    };
+    let name_line = match (snap.file_name.as_deref(), pos) {
+        (Some(name), Some((i, n))) => format!("{name} [{i}/{n}]"),
+        (Some(name), None) => name.to_owned(),
+        _ => tr.t("exif-unknown-name"),
+    };
+
+    let mut card = div()
+        .id("rv-exif-overlay")
+        .occlude()
+        .absolute()
+        .top(px(top_offset))
+        .left(px(12.0))
+        .w(px(270.0))
+        .p_3()
+        .rounded_lg()
+        .bg(rgba(palette.overlay_rgba))
+        .border_1()
+        .border_color(rgb(palette.surface_border))
+        .flex()
+        .flex_col()
+        .gap_1()
+        .text_xs()
+        .text_color(rgb(palette.text_secondary))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .pb_1()
+                .child(circle_btn(
+                    "rv-exif-close",
+                    "✕",
+                    palette,
+                    UiAction::Dispatch(Command::ToggleExifOverlay),
+                    cx,
+                ))
+                .child(circle_btn(
+                    "rv-exif-copy",
+                    "⧉",
+                    palette,
+                    UiAction::CopyExifToClipboard,
+                    cx,
+                ))
+                .child(circle_btn(
+                    "rv-exif-nav",
+                    "☰",
+                    palette,
+                    UiAction::OpenModal(UiModalKind::FileNavigator),
+                    cx,
+                )),
+        )
+        .child(
+            div()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(rgb(palette.text_primary))
+                .child(name_line),
+        );
+
+    card = append_primary_details(card, snap, is_failed, tr, palette);
+
+    if snap.reading_mode != ReadingMode::Single
+        && let Some(sec_name) = snap.secondary_file_name.as_deref()
+    {
+        card = card
+            .child(
+                div()
+                    .my_1()
+                    .border_t_1()
+                    .border_dashed()
+                    .border_color(rgb(palette.surface_border)),
+            )
+            .child(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_color(rgb(palette.text_secondary))
+                    .child(tr.t_args(
+                        "exif-secondary-header",
+                        &[("name", FluentValue::from(sec_name))],
+                    )),
+            );
+        if let Some(sec_meta) = snap.secondary_metadata {
+            card = append_metadata_lines(card, sec_meta, true, tr, palette);
+        }
+    }
+
+    Some(card.into_any_element())
+}
+
+fn append_primary_details(
+    mut card: gpui::Stateful<gpui::Div>,
+    snap: &ViewSnapshot<'_>,
+    is_failed: bool,
+    tr: &Translator,
+    palette: &ThemePalette,
+) -> gpui::Stateful<gpui::Div> {
+    if is_failed {
+        if let Some(meta) = snap.metadata
+            && let Some(ts) = meta.modified_unix_secs
+        {
+            card = card.child(meta_line(
+                &tr.t("exif-modified"),
+                &format!("unix:{ts}"),
+                palette,
+            ));
+        }
+        return card;
+    }
+
+    if let Some(meta) = snap.metadata {
+        card = card.child(meta_line(
+            &tr.t("exif-size"),
+            &format_file_size(meta.file_size_bytes),
+            palette,
+        ));
+        if let (Some(w), Some(h)) = (meta.width, meta.height) {
+            let fmt = meta
+                .format
+                .map_or_else(|| tr.t("exif-image-fallback"), |f| format!("{f:?}"));
+            card = card.child(meta_line(
+                &tr.t("exif-info"),
+                &format!("{w}x{h} ({fmt})"),
+                palette,
+            ));
+        } else if let Some((w, h)) = snap.display_dimensions {
+            card = card.child(meta_line(&tr.t("exif-info"), &format!("{w}x{h}"), palette));
+        }
+    } else if let Some((w, h)) = snap.display_dimensions {
+        card = card.child(meta_line(&tr.t("exif-info"), &format!("{w}x{h}"), palette));
+    }
+
+    if snap.fit_policy != FitPolicy::FitWindow {
+        let pct = (snap.viewport.zoom() * 100.0).round() as u32;
+        card = card.child(meta_line(&tr.t("exif-zoom"), &format!("{pct}%"), palette));
+    }
+
+    if let Some(meta) = snap.metadata {
+        card = append_metadata_lines(card, meta, false, tr, palette);
+    }
+
+    card
+}
+
+fn append_metadata_lines(
+    mut card: gpui::Stateful<gpui::Div>,
+    meta: &ImageMetadata,
+    include_basic: bool,
+    tr: &Translator,
+    palette: &ThemePalette,
+) -> gpui::Stateful<gpui::Div> {
+    if include_basic {
+        card = card.child(meta_line(
+            &tr.t("exif-size"),
+            &format_file_size(meta.file_size_bytes),
+            palette,
+        ));
+        if let (Some(w), Some(h)) = (meta.width, meta.height) {
+            let fmt = meta
+                .format
+                .map_or_else(|| tr.t("exif-image-fallback"), |f| format!("{f:?}"));
+            card = card.child(meta_line(
+                &tr.t("exif-info"),
+                &format!("{w}x{h} ({fmt})"),
+                palette,
+            ));
+        }
+    }
+
+    let has_exif = meta.camera_make.is_some()
+        || meta.camera_model.is_some()
+        || meta.software.is_some()
+        || meta.taken_at.is_some()
+        || meta.exposure_time.is_some()
+        || meta.f_number.is_some()
+        || meta.iso.is_some()
+        || meta.focal_length.is_some();
+
+    if has_exif {
+        card = card.child(div().h(px(4.0)));
+    }
+    if let Some(make) = &meta.camera_make {
+        card = card.child(meta_line(&tr.t("exif-make"), make, palette));
+    }
+    if let Some(model) = &meta.camera_model {
+        card = card.child(meta_line(&tr.t("exif-model"), model, palette));
+    }
+    if let Some(sw) = &meta.software {
+        card = card.child(meta_line(&tr.t("exif-software"), sw, palette));
+    }
+    if let Some(taken) = &meta.taken_at {
+        card = card.child(meta_line(&tr.t("exif-taken"), taken, palette));
+    }
+    if let Some(exp) = &meta.exposure_time {
+        card = card.child(meta_line(&tr.t("exif-exposure"), exp, palette));
+    }
+    if let Some(f) = &meta.f_number {
+        card = card.child(meta_line(&tr.t("exif-aperture"), f, palette));
+    }
+    if let Some(iso) = meta.iso {
+        card = card.child(meta_line(&tr.t("exif-iso"), &iso.to_string(), palette));
+    }
+    if let Some(fl) = &meta.focal_length {
+        card = card.child(meta_line(&tr.t("exif-focal"), fl, palette));
+    }
+    card
+}
+
+fn meta_line(label: &str, value: &str, palette: &ThemePalette) -> gpui::Div {
+    div()
+        .flex()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .text_color(rgb(palette.text_muted))
+                .child(label.to_owned()),
+        )
+        .child(
+            div()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_color(rgb(palette.text_secondary))
+                .child(value.to_owned()),
+        )
+}
+
+fn circle_btn(
+    id: &'static str,
+    label: &'static str,
+    palette: &ThemePalette,
+    action: UiAction,
+    cx: &mut Context<ViewerShell>,
+) -> impl IntoElement {
+    let hover_bg = palette.btn_hover;
+    div()
+        .id(id)
+        .w(px(22.0))
+        .h(px(22.0))
+        .rounded_full()
+        .bg(rgb(palette.btn_bg))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_xs()
+        .text_color(rgb(palette.btn_text))
+        .cursor_pointer()
+        .hover(move |s| s.bg(rgb(hover_bg)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.handle_ui_action(action.clone(), window, cx);
+        }))
+        .child(label)
+}
+
+fn format_file_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{:.2} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}

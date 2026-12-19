@@ -1,0 +1,8 @@
+project,repo,language_stack,license,stars_2026_12_16,latest_release,release_date,hdr,archive_comic,best_reference_for
+JarkViewer,https://github.com/jark006/JarkViewer,C++/Win32/D3D11/ImGui/OpenCV,GPL-3.0,1474,v2.1,2026-12-13,true,false,HDR显示链第一参考；格式覆盖；编辑批处理
+PicView,https://github.com/Ruben2776/PicView,C#/.NET11/Avalonia/Magick.NET,GPL-3.0,3931,5.3.0,2026-12-01,false,true,压缩包/漫画；动画解码
+NeeView,https://github.com/neelabo/NeeView,C#/.NET10/WPF,MIT,1140,46.3,2026-08-09,false,true,压缩包/翻书阅读架构
+ImageGlass,https://github.com/d2phap/ImageGlass,C#/.NET11/Avalonia/SkiaSharp,Classic GPLv3; Pro commercial,15303,10.0.6.906,2026-09-05,tone-mapping-only,false,MipmapTileCache 512px；HDR→SDR tone mapping
+tev,https://github.com/Tom94/tev,C++/GLFW/nanogui/OpenGL/xsimd,GPL-3.0,1469,v2.14.0,2026-08-23,true,false,专业HDR色彩数学; gain map; loaders
+HDRView,https://github.com/wkjarosz/hdrview,C++/GLFW fork/OpenGL/CMake,BSD-3-Clause,458,v3.1.0,2026-10-26,true,false,Windows Advanced Color headroom 读取；ICC/CICP；BSD最可借鉴
+Luma HDR Photo Viewer,https://github.com/lueluelue12138/luma-hdr-photo-viewer,C#/WinUI3/.NET8/C++ native,MIT,10,v0.1.32,2026-10-20,true,false,Windows HDR设置/校准UX；WIC HEIF扩展；早期项目

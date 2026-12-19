@@ -1,0 +1,87 @@
+# RookieView 分级验收规范（Verification Policy — 所有智能体强制必读）
+
+> **文档定位**：本规范是 RookieView 决定**「何时跑部分/局部验收」与「何时跑全量 GUI/布局/功能验收」**的唯一真相源（SSOT）。所有协调者（Lead）、编码智能体（Worker）与桌面验收智能体（CUA/QA）在发起或执行任何验证前，**必须先对照本表确定验收等级（Tier 0 – Tier 3）**。
+> **核心目的**：杜绝“每次小改动都重跑 23 项全量桌面黑盒截图验收”造成的巨额时间与上下文消耗，同时守住关键发布节点的质量底线。
+> **关联文档**：[工程与防踩坑手册](./engineering-playbook.md) · [多智能体蜂群协同手册](./agent-team-playbook.md) · [ADR-0004 防测试击穿](./decisions/0004-architecture-and-testing-guardrails.md) · [Wave 4 全量验收总结](./acceptance-wave4-summary.md)
+
+---
+
+## 1. 四级验收矩阵（Tier 0 – Tier 3）
+
+| 验收等级 | 名称 | 典型耗时 | 适用场景（触发条件） | 必跑检查内容 | 严禁行为 |
+| :---: | :--- | :---: | :--- | :--- | :--- |
+| **Tier 0** | **提交级无头门禁** | `< 30 s` | **每一次代码修改 / 每一个原子 Task 提交**（必跑基线） | `cargo fmt --all -- --check`<br>`cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`<br>`cargo test --workspace`（含全部 L1 单测、L2 集成测试与 FTL AST 契约测试） | 严禁跳过 `fmt`/`clippy`/`test` 直接汇报 DONE |
+| **Tier 1** | **局部 / 增量桌面复测** *(Partial GUI)* | `2–5 min` | 1. 定向 Bug 修复（如 Wave 4.5 修复 5 个 FAIL）；<br>2. 单个 UI 控件、菜单项、快捷键、文案或单面板微调；<br>3. 不改变全局布局结构与渲染管线的局部迭代 | **Tier 0 全部** + **按 §2 映射表仅跑受影响的用例切片** + **1 条最小主链路冒烟**（打开 1 张图 → 翻页 → `Esc` 退出 `exitCode=0`） | **❌ 严禁为了局部修复启动 A–F 全 23 项全量截图验收！** |
+| **Tier 2** | **跨切面专项验收** *(Focused Suite)* | `5–10 min` | 1. 新增或重构跨切面基础设施（日志/崩溃、双频道更新、i18n 多语言切换、配置迁移、安装器脚本）；<br>2. 影响多窗口/性能/内存 budgets 的底层变更（如 `rv-render` / `rv-image` 预取池改造） | **Tier 0 全部** + **对应专项清单（§3 `G`/`H`/`I`/`J`）** + `scripts/qa/v010-smoke.ps1`（核对 T-03/T-05/T-06 无显著退化） | **❌ 严禁顺带重跑无关 UI 分类（如改日志系统时不重测双页/动画/书签）** |
+| **Tier 3** | **全量 GUI + 性能 + 安装器黑盒验收** *(Full Acceptance)* | `20–40 min` | **仅限以下 4 种高风险里程碑事件才允许触发**：<br>1. **正式发版封版前**（`v0.1.0`、`v0.2.0`、`RC`、`v1.0.0`）；<br>2. **底层 UI/渲染框架大升级**（升级 `gpui`、`wgpu` 或切换渲染呈现管线）；<br>3. **主窗口 Chrome 全局布局架构级重构**；<br>4. 距上次全量验收已累计 **≥ 2 个里程碑波次**且包含多处跨模块 UI 改动 | **Tier 0 全部** + **A–F 全 23 项 UI/功能核对** + **G–J 专项核对** + **T-01~T-08 性能基线** + **Windows 安装/卸载/便携版共存实测** + **补验此前所有 `BLOCKED` 项** | **❌ 严禁跳过正式发版前的 Tier 3，也严禁在日常开发中滥用 Tier 3** |
+
+---
+
+## 2. Tier 1 局部复测映射表（改哪里，只验哪里）
+
+编码或协调智能体在完成局部修改后，按 `git diff --name-only` 命中的路径对照下表挑选**最小充分实机用例集**，严禁扩大测试范围：
+
+| 修改范围（路径 / 子系统） | 对应桌面复测切片（仅测所列 ID） | 说明 |
+| :--- | :--- | :--- |
+| 窗口尺寸 / 标题栏 / 窄窗响应式（`main.rs` 窗口选项、`titlebar.rs`、`menubar.rs`） | `A1`, `A2`, `A3` | 不测双页/动画/弹窗 |
+| 单图浏览 / 标题格式 / EXIF 浮层 / 130px 底栏（`title.rs`、`exif_overlay.rs`、`hover_bar.rs`） | `B1`, `B2`, `B3` | 仅复核改动对应子项 |
+| 缩放 / 滚轮 / 快捷键 / 边界 OSD / 平移（`input.rs`、`viewport.rs`、`session.rs`、`osd_and_status.rs`） | `B4` | 需同时确认 `Shift+滚轮` 与右上百分比 OSD |
+| 全屏与全屏滑出标题栏（`shell.rs` 全屏分支、`titlebar.rs`） | `C1`, `C2`, `C3` | 仅在触碰全屏逻辑或标题栏命中测试时跑 |
+| 右键菜单 / 旋转 / `Esc` 分层 / `About`（`context_menu.rs`、`dialogs/about.rs`） | `D1`, `D2`, `D3` | 若仅改 `About` 版本号，只跑 `D2`（About）+ `D3` |
+| 双页 LTR/RTL / 封面分离（`navigation.rs`、`reading.rs`、`tile_cache.rs`、`mode_controls.rs`） | `E1`, `E2`, `E3` | 必须覆盖「开启封面分离 → 翻组 → 切换 L→R/R→L」防回归 |
+| 动画控制条 / 幻灯片（`animation_bar.rs`、`slideshow_badge.rs`、`rv-image/animation`） | `E4` 或 `E5` | 改动画只跑 `E4`，改幻灯片只跑 `E5` |
+| 文件导航器 / 书签 / Copy to / 置顶 / Hide Chrome / 多窗口（`dialogs/*`、`chrome/mod.rs`、`main.rs` Win32 钩子） | `F1` / `F2` / `F3`（按改哪个跑哪个） | 例如修 `Hide Chrome` 恢复仅跑 `F3` + `D3` |
+| OLE 拖放 / 坏图解码恢复（`shell.rs` `on_drop`、`rv-image`） | `F4` | 坏图错误态可命令行直开复测；OLE 拖放需真实桌面环境 |
+
+> **示例（Wave 4.5 定向修复 `V1-13a` + `V1-13b`）**：
+> 本次仅修复 `A3`, `B4`, `D2 (About)`, `E3`, `E4`, `F3`，因此只执行 **Tier 1 局部复测**：`A3`, `B4`, `D2 (About)`, `E1–E3`, `E4`, `F3` + 1 条 `Esc` 退出冒烟（共 ~8 项，耗时 ~3 分钟），**明确跳过** `A1/A2/B1/B2/B3/C1–C3/D1/E5/F1/F2/F4`！
+
+---
+
+## 3. Tier 2 跨切面专项验收清单（`G` / `H` / `I` / `J`）
+
+随 `ADR-0006` 新增的 4 项工程基础设施对应以下独立专项用例组（既可单独用于 Tier 2 验收，也会纳入发版前 Tier 3 全量清单）：
+
+### G. 日志与崩溃采集专项（Logging & Crash）
+- `G1` **标准路径与轮转**：分别以安装模式和便携模式（含 `portable.flag`）启动，确认日志写入预期 `logs_dir`（Win `%LOCALAPPDATA%\RookieView\logs\` / 便携 `<exe_dir>\data\logs\`），包含启动环境摘要（版本、OS、GPU 后端），单测验证 5 MiB × 5 轮转清理。
+- `G2` **隐私脱敏核验**：打开含中文/敏感词路径的图片与损坏图片，核对默认日志文件内**不出现完整文件路径与原始文件名**（仅扩展名/尺寸/错误类型）；开启 `--debug-log` 后才出现诊断路径。
+- `G3` **Panic 崩溃落盘与一键打开目录**：通过受控测试钩子/单元测试验证 `panic::set_hook` 写出独立 `crash-*.log`（含版本 + 线程名 + panic 位置 + Backtrace）；点击菜单/About「打开日志文件夹」成功定位到真实 `logs_dir`。
+
+### H. 双频道更新机制专项（Stable / Preview Updater）
+- `H1` **Stable 频道行为**：通过本地/Mock `channels.json`（同时含更高 Stable 与更高 Preview）验证 Stable 频道只提示稳定版，不提示预览版；展示 `[Stable]` 标识。
+- `H2` **Preview 频道与永不降级**：切换至 Preview 频道后收到更高预览版提示并带 `[Preview]` 标识；当前版本为 `0.2.0-preview.1` 而稳定版为 `0.1.0` 时，绝不提示降级。
+- `H3` **跳过版本、24h 节流与手动检查**：点击「跳过此版本」后重启不再提示该版本，但更高版本仍正常提示；24h 内重复启动不重复请求网络；手动点击「检查更新」绕过冷却并反馈 `UpToDate` / `Available` / `Unavailable`。
+
+### I. 专业化多语言 i18n 专项（English / 简体中文）
+- `I1` **FTL AST 完整性门禁**：`cargo test -p rv-ui --test i18n_contracts` 全绿（0 语法错、`en` 与 `zh-CN` 键集合 100% 对齐、`$var` 变量名一致、无 Unicode Bidi 隔离符 `\u{2068}`/`\u{2069}` 泄漏）。
+- `I2` **自动检测与动态切换**：`Auto` 跟随系统 Locale；手动在 `English` ↔ `简体中文` 间切换，标题栏、顶栏菜单、悬停底栏、EXIF 浮层、右键菜单、OSD/Toast、错误态、更新提示条、About/文件导航/书签/照片文件夹弹窗全部即时切换，无漏翻英文与乱码。
+- `I3` **中文窄窗布局无溢出**：在 `简体中文` 模式下抽查 `850px / 520px / 360px` 窄窗与右键菜单/弹窗，确认文字不溢出、不截断重叠。
+
+### J. 安装目录、双语安装器与卸载数据保留专项（Installer & Directories）
+- `J1` **Per-User 默认安装与目录核验**：编译并运行 `RookieView-v*-win-x64-setup.exe`，核验语言选择器含 `English` 与 `简体中文`，默认免 UAC 装入 `%LOCALAPPDATA%\Programs\RookieView`，安装目录不含 `portable.flag`，合规文档齐全。
+- `J2` **卸载数据保留与可选清理**：先生成 `config.json`、`bookmarks.json` 与日志文件；① 交互卸载选择「否（默认）」→ 程序目录移除，用户数据保留；② 再次安装并交互卸载选择「是」→ `%APPDATA%\RookieView` 与 `%LOCALAPPDATA%\RookieView` 完整清理；③ `/VERYSILENT /SUPPRESSMSGBOXES` 静默卸载不卡死且默认保留用户数据。
+- `J3` **便携版共存隔离**：与绿色 `.zip`（含 `portable.flag`）同机运行，确认两者配置与日志互不污染。
+
+### K. Linux 跨平台验证专项（WSL2 `ubuntu_dev` · 跨侧协同与自修闭环）
+- **何时触发（Windows 侧主智能体须主动提醒用户派发给 WSL2 Linux 智能体）**：
+  - 日常 Windows 侧纯 UI/单模块修复（Tier 0 / Tier 1）：**无需**每次拉起 WSL2；
+  - 仅在以下 **3 个节点**触发：① **节点 1**：`V1-14` 依赖/契约锁定后（仅跑 `K1` 轻量编译冒烟，~2 min）；② **节点 2**：`V1-19` 跨平台基础设施整合完成后（**核心 Linux 移植、验收与自修窗口**，跑 `K1+K2+K3`）；③ **节点 3**：`V1-20` 正式封版 Tier 3 前（终验 `K1+K2+K3` + Linux 0 GPL 审计）。
+- **跨侧自修与回传闭环**（完整剧本、允许自修白名单与双清单回报模板见 `qa-cua/suites/linux-wslg-handoff.md`）：
+  1. Linux 智能体在 WSL2 原生 ext4 独立短命分支（如 `fix/linux-v010-port`）验收；若发现 Linux 专属缺陷，**允许在 `#[cfg(not(target_os = "windows"))]`、`installer/linux/**` 与 Linux 测试断言范围内自行修复**，严禁越界修改 Windows 代码、`rv-core` 公共契约或锁定的依赖版本；
+  2. 完成后向 Windows 侧回传**「验收报告 + 修复与验收范围声明」**（含分支/SHA、改动文件、Linux 重跑结果及建议 Windows 侧复跑范围），由 Windows 侧 Lead 做 Zero-Trust 复核后合入 `main`。
+- **核对项**：
+  - `K1` **Linux 工具链与全量无头门禁**：WSL2 原生 ext4 工作区跑通 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`、`cargo test --workspace`、`cargo build --release -p rv-app --locked` 全部 Exit 0。
+  - `K2` **XDG 路径与用户安装脚本**：验证 `installer/linux/install-user.sh --install` / `--uninstall`、配置/数据/缓存/日志准确落盘于 `$XDG_CONFIG_HOME` / `$XDG_DATA_HOME` / `$XDG_CACHE_HOME` / `$XDG_STATE_HOME/rookieview/logs`（便携模式落 `<exe_dir>/data/`）。
+  - `K3` **WSLg 基础 GUI 冒烟**：在 WSLg 下启动 `rookieview` 打开测试图，验证窗口正常渲染、翻页/缩放不崩溃、`English ↔ 简体中文` 无缺字豆腐块、`xdg-open` 打开日志目录可用（**不以 WSLg 虚拟 GPU 帧率作 T-06 60fps 否决门禁**）。
+
+---
+
+## 4. 派单与回报硬规则（防过度验收 & 防漏验）
+
+1. **派单必标 Tier**：协调者在向任何编码或 CUA 智能体派单时，必须在任务卡显著写明 `Verification Tier: Tier X` 与精确用例 ID 列表（例如 `Tier 1: A3, B4, D2(About), E1-E3, E4, F3`）。
+2. **证据粒度与目录匹配 Tier**（CUA 剧本统一位于仓库根目录 `qa-cua/suites/`，实机截图产物统一输出至 `.gitignore` 忽略的 `qa-cua/runs/<YYYY-MM-DD>-<slug>/`）：
+   - `Tier 0`：仅贴命令与 Exit Code（0 截图）。
+   - `Tier 1`：套用 `qa-cua/suites/tier1-*.md`，仅针对本次复测的 FAIL/改动项留 6–10 张关键截图。
+   - `Tier 2`：套用 `qa-cua/suites/tier2-*.md`（或 Linux `linux-wslg-handoff.md`），按对应专项项留关键截图/日志摘录。
+   - `Tier 3`：套用 `qa-cua/suites/tier3-full.md`，生成完整结构化报告并由 Lead 精炼归档至 `docs/project/acceptance-v<ver>.md`（重型原始截图目录留存本地 `qa-cua/runs/` 不入主仓 Git）。
+3. **宣称与取证同宽**：未实测或因环境受阻的项一律显式标为 `BLOCKED / 未验证`，严禁推断为 `PASS`；任何 `Tier 3` 正式封版前必须清零或经用户显式豁免所有 `BLOCKED` 项。

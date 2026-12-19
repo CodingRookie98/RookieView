@@ -1,0 +1,13 @@
+.agents/skills/
+skills-lock.json
+__pycache__/
+*.pyc
+target/
+dist/
+%SystemDrive%/
+NVIDIA Corporation/
+
+# CUA runtime outputs (screenshots, recordings, temporary handoff packs)
+qa-cua/runs/*
+!qa-cua/runs/.gitkeep
+qa-cua/scratch/

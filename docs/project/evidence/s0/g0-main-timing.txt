@@ -1,0 +1,31 @@
+RookieView S0 G0 evidence - Lead re-run on main (commit 4bac209), 2026-12-16
+Command: target\release\rookieview.exe docs\project\evidence\s0\sample_24mp.jpg   (env RV_TIMING=1)
+
+Run 1:
+[rv-timing] main_entry t=0.0ms
+[rv-timing] image_bytes_read t=6.1ms
+[rv-timing] window_created t=534.7ms
+[rv-timing] image_decoded decode_ms=198.5 size=6000x4000 t=828.6ms
+[rv-timing] first_frame_with_image t=859.1ms
+
+Run 2:
+[rv-timing] main_entry t=0.0ms
+[rv-timing] image_bytes_read t=0.8ms
+[rv-timing] window_created t=546.5ms
+[rv-timing] image_decoded decode_ms=210.1 size=6000x4000 t=859.3ms
+[rv-timing] first_frame_with_image t=892.4ms
+
+Run 3:
+[rv-timing] main_entry t=0.0ms
+[rv-timing] image_bytes_read t=1.0ms
+[rv-timing] window_created t=539.6ms
+[rv-timing] image_decoded decode_ms=195.5 size=6000x4000 t=824.5ms
+[rv-timing] first_frame_with_image t=861.3ms
+
+Median first_frame_with_image: 861.3 ms; worst: 892.4 ms (target T-03: median <=1000 ms, worst <=1500 ms -> PASS)
+Caveat: t0 is main() entry (excludes Windows loader); first_frame_with_image is recorded in window.on_next_frame (conservative upper-ish approximation after present).
+
+Wheel zoom injection on main release (same exe, RV_TIMING=1):
+window rect 672,277,1888,1116; cursor center; mouse_event WHEEL +120 x4 then -120 x8:
+[rv-zoom] zoom=1.331 -> 1.772 -> 2.358 -> 3.138 -> 2.358 -> 1.772 -> 1.331 -> 1.000 -> 0.751 -> 0.564 -> 0.424 -> 0.319
+Process alive after injection: True; stderr contained no panic/error.

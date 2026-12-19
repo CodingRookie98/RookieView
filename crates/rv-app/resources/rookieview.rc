@@ -1,0 +1,3 @@
+// SPDX-License-Identifier: Apache-2.0
+// Windows icon resource id 1 is loaded by GPUI's Windows platform for the window class.
+1 ICON "rookieview.ico"

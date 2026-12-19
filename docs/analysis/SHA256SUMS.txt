@@ -1,0 +1,6 @@
+f7645272d4f39313db664b2b77c4401981f9f71f840e86ad1eeb96ca9ea1aea8  docs/analysis/2026-12-16-bandiview-doc-crosscheck.md
+30ed51ca2e223d123a3279eaf22d1c3555dbb67d36ca8c679433a3e687fa01a5  docs/analysis/2026-12-16-decision-memo.md
+c275cea8a65d5be4b664c8a338f1ff26071d0ebfd6f13b9c41edd50f2e485ab7  docs/analysis/2026-12-16-feature-phase-inventory.csv
+42f7a57f6994afbab29a3a9efa50478edabc3f04ce33226ba4c64c131f961f07  docs/analysis/2026-12-16-rust-gpui-engineering-assessment.md
+68fafb7b8cd86d534b9fa72e3be75f3b884adddc90e55e62dc5459d36c1123f5  docs/analysis/2026-12-18-community-solutions-research.md
+ff02d7871edace0206aeb314f2741e3e264c72096736c8fab06f1d68eff68d35  docs/analysis/index.md

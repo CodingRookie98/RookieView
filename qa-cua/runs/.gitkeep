@@ -1,0 +1,1 @@
+# Keep qa-cua/runs/ tracked in Git while ignoring all runtime outputs inside it.

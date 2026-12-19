@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Unified command and side-effect vocabulary for [`crate::ViewerSession`].
+
+use std::path::PathBuf;
+
+use crate::LoadId;
+use crate::reading::{FitPolicy, OsdHint, ReadingMode, SortOrder};
+use crate::settings::{LanguagePreference, ResampleFilterKind, ThemePreference};
+use crate::update::UpdateChannel;
+
+/// User or system intent dispatched into [`crate::ViewerSession`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    /// Open a single image path as an in-memory one-item document list.
+    OpenPath(PathBuf),
+    /// Open an explicit ordered list of image paths (e.g. multi-file drop).
+    OpenPaths(Vec<PathBuf>),
+    /// Request the platform shell to open a file picker dialog.
+    RequestOpenFileDialog,
+    /// Advance to the next image or spread in the current document list.
+    NavNext,
+    /// Move to the previous image or spread in the current document list.
+    NavPrev,
+    /// Jump to the first image in the current document list.
+    NavFirst,
+    /// Jump to the last image or spread in the current document list.
+    NavLast,
+    /// Step by a signed offset.
+    NavStep(isize),
+    /// Jump to a zero-based index in the current document list.
+    NavJump(usize),
+    /// Open the next sibling image folder.
+    NavNextFolder,
+    /// Open the previous sibling image folder.
+    NavPrevFolder,
+    /// Change directory sort order and re-sort the current list.
+    SetSortOrder(SortOrder),
+    /// Fit the current image to the viewport.
+    ViewFit,
+    /// Switch to 1:1 actual pixel zoom centered in the viewport.
+    ViewActualSize,
+    /// Zoom around `(cursor_x, cursor_y)` by `notches` wheel steps.
+    ViewZoomAt {
+        notches: f32,
+        cursor_x: f32,
+        cursor_y: f32,
+    },
+    /// Fine-adjust zoom by integer percentage points (`±1%`) around `(cursor_x, cursor_y)`.
+    ViewZoomFine {
+        delta_pct: i32,
+        cursor_x: f32,
+        cursor_y: f32,
+    },
+    /// Zoom directly to a target absolute scale factor around the viewport center.
+    ViewZoomTo(f32),
+    /// Pan the image by `(dx, dy)` logical pixels.
+    ViewPanBy { dx: f32, dy: f32 },
+    /// Update the viewport logical dimensions.
+    ViewResize { width: f32, height: f32 },
+    /// Set the viewport fit policy.
+    SetFitPolicy(FitPolicy),
+    /// Toggle stretching images smaller than the viewport in fit modes.
+    ToggleStretchSmall,
+    /// Set the single/dual-page reading mode.
+    SetReadingMode(ReadingMode),
+    /// Toggle whether page 0 is shown alone as a cover in dual-page modes.
+    ToggleCoverSeparate,
+    /// Set the GPU resampling filter kind.
+    SetResampleFilter(ResampleFilterKind),
+    /// Rotate the image 90 degrees clockwise.
+    RotateCw,
+    /// Rotate the image 90 degrees counter-clockwise.
+    RotateCcw,
+    /// Toggle horizontal mirror flip.
+    FlipHorizontal,
+    /// Toggle vertical mirror flip.
+    FlipVertical,
+    /// Reset geometric transform back to identity.
+    ResetTransform,
+    /// Toggle window fullscreen state.
+    ToggleFullscreen,
+    /// Exit window fullscreen state.
+    ExitFullscreen,
+    /// Close the application / window.
+    CloseApp,
+    /// Open a new viewer window, optionally pointing at `PathBuf`.
+    OpenNewWindow(Option<PathBuf>),
+    /// Toggle window always-on-top state.
+    ToggleAlwaysOnTop,
+    /// Toggle mini title chrome mode.
+    ToggleMiniTitle,
+    /// Toggle hiding window chrome completely.
+    ToggleHideChrome,
+    /// Toggle locking the hover bottom bar visible.
+    ToggleLockHoverBar,
+    /// Toggle animated image playback.
+    AnimTogglePlay,
+    /// Advance to the next animation frame.
+    AnimNextFrame,
+    /// Step to the previous animation frame.
+    AnimPrevFrame,
+    /// Jump to the first animation frame.
+    AnimFirstFrame,
+    /// Jump to the last animation frame.
+    AnimLastFrame,
+    /// Start slideshow with interval clamped to `1..=9` seconds.
+    SlideshowStart { interval_secs: u8 },
+    /// Stop an active slideshow.
+    SlideshowStop,
+    /// Advance slideshow by one tick when active.
+    SlideshowTick,
+    /// Toggle the EXIF metadata overlay.
+    ToggleExifOverlay,
+    /// Open the context menu overlay at `(x, y)`.
+    OpenContextMenu { x: f32, y: f32 },
+    /// Close any active overlay (EXIF or context menu).
+    CloseOverlays,
+    /// Bookmark the currently displayed image.
+    AddBookmark,
+    /// Jump to the bookmark at `usize` index.
+    JumpBookmark(usize),
+    /// Remove the bookmark at `usize` index.
+    RemoveBookmark(usize),
+    /// Copy the current image into configured photo folder `1..=20`.
+    CopyToPhotoFolder(u8),
+    /// Trigger an update manifest check.
+    CheckForUpdates { manual: bool },
+    /// Dismiss the currently visible update notice.
+    DismissUpdateNotice,
+    /// Set and persist the preferred UI language.
+    SetLanguage(LanguagePreference),
+    /// Set and persist the UI color theme preference.
+    SetTheme(ThemePreference),
+    /// Set and persist the update subscription channel.
+    SetUpdateChannel(UpdateChannel),
+    /// Skip reminders for a specific remote version and persist the preference.
+    SkipUpdateVersion(String),
+    /// Open the resolved logs directory in the OS file manager.
+    OpenLogsDir,
+}
+
+/// Side effect emitted by [`crate::ViewerSession`] for the host shell to execute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    /// Decode the image at `path` under generation token `id`.
+    Decode { id: LoadId, path: PathBuf },
+    /// Prompt the user to choose an image file.
+    OpenFileDialog,
+    /// Toggle fullscreen window mode.
+    ToggleFullscreen,
+    /// Exit fullscreen window mode.
+    ExitFullscreen,
+    /// Terminate the application.
+    ExitApp,
+    /// Spawn a new viewer window, optionally opening `PathBuf`.
+    SpawnWindow(Option<PathBuf>),
+    /// Update the window always-on-top flag.
+    SetAlwaysOnTop(bool),
+    /// Request opening the next (`true`) or previous (`false`) sibling folder.
+    OpenSiblingFolder { next: bool },
+    /// Surface a non-intrusive on-screen display hint.
+    ShowOsd(OsdHint),
+    /// Schedule an animation frame timer for `id` after `delay_ms`.
+    ScheduleAnimTick { id: LoadId, delay_ms: u32 },
+    /// Schedule the next slideshow tick after `interval_ms`.
+    ScheduleSlideshowTick { interval_ms: u32 },
+    /// Extract file/EXIF metadata for `path` under generation token `id`.
+    ExtractMetadata { id: LoadId, path: PathBuf },
+    /// Persist the updated bookmark list to disk.
+    PersistBookmarks,
+    /// Copy `src` into `dest_dir`.
+    CopyFileToFolder { src: PathBuf, dest_dir: PathBuf },
+    /// Prefetch neighboring image paths in priority order.
+    PrefetchNeighbors(Vec<PathBuf>),
+    /// Fetch the release update manifest over HTTPS.
+    FetchUpdateManifest { manual: bool },
+    /// Persist the updated [`crate::AppConfig`] to disk.
+    PersistConfig,
+    /// Open the application logs directory in the OS file manager.
+    OpenLogsDir,
+}

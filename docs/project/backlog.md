@@ -1,0 +1,52 @@
+# RookieView 长期需求与待办台账（Backlog — 唯一权威登记表）
+
+> **定位**：所有跨会话、跨智能体期间冒出的**新想法、延后优化、非当前波次范围的缺陷、社区反馈项与技术债**的唯一登记处。
+> **强制纪律**（见根目录 `AGENTS.md`）：遇到不在当前原子任务卡白名单内的好点子或远期改进，**严禁口头忽略或私自插队**——立即按下方格式追加一行并标明来源与建议排期，当前任务继续按计划推进。
+> **历史归档**：早期 `v0.0.1` 暂存表 [backlog-v0.0.1.md](./backlog-v0.0.1.md) 保留作只读归档，其未闭合项已迁入本表。
+
+---
+
+## 1. 活跃待办列表（Open）
+
+| ID | 登记日期 | 领域 | 待办内容 | 来源 | 建议目标版本 | 状态 |
+| :--- | :---: | :--- | :--- | :--- | :---: | :---: |
+| **BL-001** | 2026-12-17 | 构建 / 分发 | 评估绿色发布包是否需要 `+crt-static` 静态链接 `VCRUNTIME140.dll`（当前 `/MD` 有利于 `v0.2.0` 起接入 C/C++ FFI 解码库；待开源后视用户裸机无运行库需求再定） | 迁自 `backlog-v0.0.1.md` | 开源后按需 | Open |
+| **BL-003** | 2026-12-18 | 国际化 (i18n) | 开源发布后通过 GitHub Issues / Discussions 收集用户词条纠错与新语言呼声（不接收外部翻译 PR），由维护者 + AI 团队按需生成第三语言（如繁中 `zh-TW`、日语 `ja`、韩语 `ko`）并沿用 `locales/<bcp47>/main.ftl` + AST 门禁 | 用户要求（2026-12-18，Closed-PR 模式校准） | `v0.2.0+` | Open |
+| **BL-004** | 2026-12-18 | Linux 移植 | 评估并完善 Linux（X11/Wayland）下「窗口置顶 `Always on Top`」以及 `.deb`（`cargo-deb`）/ AppImage 官方分发包制作 | ADR-0005 / WSL2 移植规划 | `v0.2.0` / `v0.6.0` | Open |
+| **BL-005** | 2026-12-18 | 性能 | 调查 `v010-smoke.ps1` 中 `T-03` 首帧中位 ~1.29s（Wave 4 1.29s / Wave 5C Tier 2 1295.5ms，基线一致）中 `gpui_platform::application().run()` ~1s 启动耗时的根因与优化空间（对比历史空闲基线 879ms） | Wave 4 / Tier 2 实测记录 | `v0.1.x` / `v0.2.0` | Open |
+| **BL-006** | 2026-12-18 | 诊断与支持 | 评估在基础日志目录入口之外，是否增加「一键导出脱敏诊断包（`.zip`）」方便社区在 GitHub Issue 附带系统环境与最近日志 | ADR-0006 方案对比 | `v0.2.0+` | Open |
+| **BL-008** | 2026-12-18 | 文档治理减负 | `v0.1.0` 封版后将已完工历史计划/报告/旧交接迁入 `docs/archive/`（防止新启动智能体误读旧状态），并评估取消活跃演进文档的手工 `docs/SHA256SUMS.txt` 同步税（仅保留发版产物与只读外部参考副本校验） | Solo + AI 整体工程评估（2026-12-18） | `v0.1.0` 封版收尾后 | Open |
+| **BL-009** | 2026-12-18 | 安全 / 质量 | `v0.2.0` 引入 C/C++ FFI 解码器（`libheif`/`LibRaw`/`PSD` 等）时，同步建立畸形图样本回归库与 `cargo-fuzz` 安全门禁，防范原生代码内存破坏/UB | Solo + AI 整体工程评估（2026-12-18） | `v0.2.0` | Open |
+| **BL-010** | 2026-12-18 | 交互 / OSD | `ViewActualSize`（底栏 `1:1`）/`ViewFit` 复位后更新或自动定时清除右上 `OsdHint::ZoomPercent`，避免残留上次缩放百分比（当前仅 `ViewZoomAt`/`ViewZoomFine`/`ViewZoomTo` 刷新 `osd_hint`） | Wave 4.5 Tier 1 复测观察 | `v0.1.1` / `v0.2.0` | Open |
+| **BL-011** | 2026-12-18 | 缓存 / 解码 | 热替换磁盘同名图片文件时，预取缓存键补充文件大小/mtime 校验以立即失效旧缓存，避免首次切换短暂显示旧图 | Wave 4.5 Tier 1 复测观察 | `v0.2.0` | Open |
+| **BL-012** | 2026-12-18 | 布局 / Chrome | 窄窗（`520px` / `360px`）下更新提示条与左上 `EXIF` 浮层同时可见时提示条遮挡 EXIF 顶部，需优化避让偏移或折叠策略 | Wave 5C Tier 2 观察 | `v0.1.1` / `v0.2.0` | Open |
+| **BL-013** | 2026-12-18 | 国际化 (i18n) | 中文错误态主文案已本地化，但 `{ $error }` 插入的 `ImageError` 解码器技术详情（如 `decode error: empty image data`）仍为英文，后续可结构化映射多语言 | Wave 5C Tier 2 观察 | `v0.2.0` | Open |
+| **BL-014** | 2026-12-18 | 日志 / 诊断 | `--debug-log` 当前将全局 `LogSpecification` 设为 `Debug`，会触发 `naga`/`wgpu` 大量内部 Debug 日志（短时 ~486 KB），评估仅放开 `rv_*` Debug 而依赖库保持 Warn/Info | Wave 5C Tier 2 观察 | `v0.1.1` / `v0.2.0` | Open |
+| **BL-016** | 2026-12-18 | 测试脚本 | `scripts/qa/s2-acceptance.ps1`（第 174/200/201/653 行）与 `scripts/qa/README.md` 硬编码期望 `RookieView 0.0.1`，版本升到 `0.1.0` 后其 version 检查会 FAIL；`v010-smoke.ps1` 未完整核查是否存在同类字符串 | Wave 6 交接 §5 | `v0.1.x` | Open |
+| **BL-019** | 2026-12-18 | 主题 / 渲染缓存 | 主题色存在多个独立消费点（GPUI 元素、GPU 清屏色、渲染缓存键），缺少统一的「主题变化 → 缓存失效」契约测试；需定期审计全仓硬编码色值，防止再出现 `F-01` 类遗漏 | Wave 6 R1 复盘（交接 §5） | `v0.1.x` | Open |
+| **BL-023** | 2026-12-19 | 更新器 / 诊断 | 更新器目前仅提示版本并打开链接，`verify_sha256` helper 未接入生产流程；网络失败/404 不写冷却时间戳也无退避（默认自动检查每次启动重试）。后续评估失败退避、签名清单/公钥与真正下载校验链路，或明确“仅版本提示”边界 | 2026-12-19 安全审计 | `v0.2.0` | Open |
+| **BL-024** | 2026-12-19 | 验收 / 平台 | 最终提交上补测 K3 交互/视觉（WSLg 下中文渲染、翻页缩放、Open Logs Folder）并在最终二进制上复跑必要 Tier 3 项；或在发布前取得用户显式豁免 | 2026-12-19 工程收口复验 | `v0.1.0` 公开前 | Open |
+| **BL-025** | 2026-12-19 | 发布自动化 / Linux 分发 | 后续加固：release.yml 下载既有 `channels.json` 时区分“无资产”与下载失败（避免仅剩余单频道）、publish job 增加并发互斥、update-manifest 用签出 commit 作 target、workflow_dispatch 输入经 env 传递、修复 build metadata 误判 preview；Linux tarball 可按需补齐 `install-user.sh`/desktop/metainfo/图标并说明直接运行方式 | R2 终审建议（2026-12-19） | `v0.1.x` / `v0.2.0` | Open |
+
+---
+
+## 2. 登记规范（供所有智能体遵循）
+
+1. **编号递增**：新条目使用 `BL-NNN` 顺序编号，不复用已关闭编号。
+2. **严禁顺手改排期**：新增 Backlog 只记录「建议目标版本」，未经用户确认不得擅自拉入当前正在执行的 Wave。
+3. **关闭留痕**：当某项被正式纳入某个计划/ADR 或完成交付时，将其移入下方「已闭合（Closed）」表并附上对应 ADR / 计划 / Commit SHA。
+
+---
+
+## 3. 已闭合（Closed）
+
+| ID | 闭合日期 | 内容摘要 | 闭环依据 |
+| :--- | :---: | :--- | :--- |
+| **BL-002** | 2026-12-18 | 全仓仓库 URL 统一替换为 `https://github.com/CodingRookie98/RookieView`（作者 `CodingRookie98`） | `D-17` / Wave 5D (`V1-19b`) |
+| **BL-021** | 2026-12-19 | `scripts/qa/common.ps1` 的窗口选择改为经 `EnumWindows` 首选真实 GPUI 窗口并跳过 `ConsoleWindowClass`，使 `s3-acceptance.ps1` 的 `errorProtection` 在 CUI 子系统下不再误取控制台窗口；复跑 s3 4/4 PASS、v010-smoke 仍 OVERALL PASS | `e900b43`（QA 脚本修复；未改产品二进制，BL-020 仍留待后续） |
+| **BL-020** | 2026-12-19 | Windows 发布版改为 GUI 子系统（PE=2），Explorer 启动无控制台窗口；新增控制台子系统伴随 `rookieview-cli.exe`（PE=3，转发参数/退出码）保障脚本捕获 `--version`；`platform/console.rs`/`win32_window.rs` 拆分；ICO <256 px 帧改 32-bit DIB（256 PNG）；最终 exe `d52cdb6e…`、cli `2b691344…`、zip `e132fbc5…`、setup `f5b419dc…`；已提交并完成收口复验 | `4430ddf`（ICO DIB）+ `d367f7d`（GUI/CLI/打包）+ `d9d52d7`（CI）+ `ddbe6d2`（R1 修复）；acceptance §9 |
+| **BL-007** | 2026-12-19 | 新增 `.github/workflows/release.yml`（tag/手动触发：Win 构建+Inno 打包、Linux tar.gz、合并 SHA256SUMS、GitHub Release、滚动 `channels.json`）、3 份 Issue 表单 + `config.yml` 与 `SECURITY.md`；GitHub Actions 首次实跑仍需建仓后进行 | `d9d52d7`；release workflow 待建仓后验证 |
+| **BL-015** | 2026-12-19 | Inno Setup `ArchitecturesAllowed` / `InstallIn64BitMode` 由 `x64` 改为 `x64compatible`；ISCC 6.7.3 编译成功且无弃用警告 | `d367f7d`；acceptance §9.2/§9.3 |
+| **BL-017** | 2026-12-19 | 4 处仓库外 `../bandiview-craft/...` 链接改为仓库外资料说明；默认参数文档断链检查扫描 57 个 Markdown、0 断链 | `fedddbb`；acceptance §9.3 |
+| **BL-018** | 2026-12-19 | 本机补装并实跑 `cargo-deny 0.22.3`（`cargo deny --locked check` 四项全 ok）与 `cargo-audit 0.23.0`（0 漏洞，2 个未维护 warning：paste、ttf-parser）；CI 调用参数修正为 `cargo deny --locked check` | `d9d52d7`；acceptance §9.3；首次 GitHub CI 仍待建仓后实跑 |
+| **BL-022** | 2026-12-19 | 按方案 A 完成合规与隐私清零：移除 S0 整屏截图、脱敏仓库内本地路径与用户名；补 `docs/LICENSE-CC-BY-4.0` 正文并界定适用范围；补 `installer/windows/languages/ChineseSimplified.LICENSE.txt`（MIT，kirakira）并修正 `THIRD_PARTY_NOTICES.md`；补充 `assets/icons/README.md` 品牌/非 Apache-2.0 授权边界；新增 `scripts/release/generate-third-party-licenses.py` 与 `THIRD_PARTY_LICENSES.txt` 并纳入 Windows/Linux 发布打包；公开文档将“零 GPL”精确化为“仅 Apache-2.0 兼容依赖（无 copyleft-only GPL/LGPL/AGPL）”；基于干净内容创建 orphan 分支 `clean-main`（原 `main` 保留作本地备份） | 2026-12-19 方案 A 合规收口 |

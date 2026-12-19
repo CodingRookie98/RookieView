@@ -1,0 +1,34 @@
+# RookieView 项目计划区
+
+当前状态：**v0.1.0 发布收口**。产品代码、Windows 桌面验收与 Linux/WSLg 专项已有阶段结果；剩余发布门禁与已知边界见 [v0.1.0 验收记录](acceptance-v0.1.0.md) 以及活跃计划头部 Active Checkpoint。
+
+## 当前计划与验收
+
+- [v0.1.0 缺陷止血与工程基础设施实施计划（Wave 4.5–6，ACTIVE）](plans/2026-12-18-v0.1.0-polish-and-infra-plan.md)
+- [v0.1.0 验收记录](acceptance-v0.1.0.md)
+- [分级验收规范（Tier 0–3）](verification-policy.md)
+- [长期需求与待办台账（Backlog，唯一登记表）](backlog.md)
+
+## 规范与架构
+
+- [架构设计文档（方案 A，Accepted）](architecture.md)
+- [决策索引（ADR-0001 ~ ADR-0007）](decisions/index.md)
+- [工程规范与防踩坑手册](engineering-playbook.md)
+- [多智能体协同手册](agent-team-playbook.md)
+- [UI 采集门禁规范](ui-survey-gate.md) · [UI 规格书（洁净室）](ui-spec.md)
+- [性能基线与测试目标](performance-targets.md)
+- [路径规划 Roadmap](roadmap.md) · [长线目标书](long-horizon-goal.md)
+
+## 历史归档（快照，非当前状态）
+
+- [v0.0.1 MVP 实施方案](plans/2026-12-16-rookieview-v0.0.1-mvp-plan.md)
+- [骨架重构与长期演进实施计划（2026-12-17）](plans/2026-12-17-architecture-refactor-and-long-term-plan.md)
+- [v0.1.0 主实施计划（Wave 0–4，2026-12-17）](plans/2026-12-17-v0.1.0-plan.md)
+- [Wave 4 全量 GUI 黑盒验收总结（2026-12-18）](acceptance-wave4-summary.md)
+- [v0.0.1 验收表](acceptance-v0.0.1.md)
+- [v0.0.1 暂存 Backlog](backlog-v0.0.1.md)
+- [S0 技术预检报告](spike-report.md) · [v0.1.0 跨平台渲染与 Tile 原型报告](spike-v0.1.0-report.md)
+- [S2 最小查看闭环验收报告](s2-report.md) · [S3 目录导航阶段验收报告](s3-report.md)
+- [团队协作与 Worktree 协调方案（历史）](team-coordination.md)
+- [2026-12-17 会话交接（历史）](handoffs/2026-12-17-handoff.md)
+- 阶段证据：[S2 QA JSON](evidence/s2/s2-acceptance.json) · [S3 QA JSON](evidence/s3/s3-acceptance.json) · [S0 证据说明](evidence/s0/README.md)

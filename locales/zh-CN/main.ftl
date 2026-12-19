@@ -1,0 +1,226 @@
+# RookieView — 简体中文 (Simplified Chinese)
+# SPDX-License-Identifier: Apache-2.0
+
+## 空状态与窗口标题
+empty-open-prompt = RookieView v{ $version } — 请打开图片文件或文件夹
+empty-no-supported-images = 当前文件夹中没有受支持的图片
+
+## 顶部菜单栏
+menu-file = 文件
+menu-exif = ⓘ EXIF
+menu-bookmarks = 书签
+menu-group = 排序
+menu-zoom = 缩放
+menu-hdr-checked = [✓] HDR
+menu-hdr-unchecked = [ ] HDR
+menu-image = 图像
+menu-slideshow = 幻灯片
+menu-copy-to = 复制到
+menu-pin = 📌 置顶
+menu-open = 打开…
+menu-open-logs = 打开日志文件夹
+menu-check-updates = 检查更新
+menu-settings = 设置…
+
+## 顶部面板（标题、分组与控件）
+panel-title-bookmarks = 书签
+panel-title-copy-to = 复制到照片文件夹
+panel-title-image = 图像与显示
+panel-title-zoom = 缩放
+panel-title-sort = 排序与分组
+panel-title-slideshow = 幻灯片
+
+panel-section-fit = 适应模式
+panel-fit-window = 适应窗口 (9)
+panel-fit-width = 适应宽度 (8)
+panel-fit-height = 适应高度
+panel-fit-actual = 原始大小 (0)
+panel-fit-stretch = 拉伸小图 (Z)
+
+panel-section-reading-window = 阅读与窗口
+panel-mode-summary = 模式：{ $mode }
+panel-mode-single = 单页
+panel-mode-dual-ltr = 双页 从左到右
+panel-mode-dual-rtl = 双页 从右到左
+panel-mode-dual-ltr-key = 双页 从左到右 (7)
+panel-mode-dual-rtl-key = 双页 从右到左 (6)
+panel-mode-cover-sep = 封面独立显示 (Shift+S)
+panel-spread-indicator = 跨页 [{ $group }/{ $total }]
+panel-spread-none = 跨页 [—]
+
+panel-section-window-chrome = 窗口与界面
+panel-win-always-on-top = 窗口置顶 (Ctrl+A)
+panel-win-mini-title = 迷你标题栏
+panel-win-hide-chrome = 隐藏界面边框
+panel-win-new-window = 新建窗口
+
+panel-section-resample = 重采样滤镜
+panel-resample-bilinear = 双线性
+panel-resample-bicubic = 双三次
+panel-resample-lanczos3 = Lanczos3
+
+panel-section-transform = 图像变换
+panel-transform-ccw = ↺ 逆时针
+panel-transform-cw = ↻ 顺时针
+panel-transform-180 = 180°
+panel-transform-flip-h = 水平翻转
+panel-transform-flip-v = 垂直翻转
+panel-transform-reset = 重置
+
+panel-zoom-current = 当前缩放：{ $pct }%
+panel-zoom-fit = 适应窗口
+
+panel-sort-name-asc = 名称 ↑
+panel-sort-name-desc = 名称 ↓
+panel-sort-modified-asc = 修改时间 ↑
+panel-sort-modified-desc = 修改时间 ↓
+panel-sort-size-asc = 大小 ↑
+panel-sort-size-desc = 大小 ↓
+panel-sort-type-asc = 类型 ↑
+panel-sort-type-desc = 类型 ↓
+
+panel-slideshow-playing = 正在播放：每 { $secs } 秒切换
+panel-slideshow-stopped = 已停止
+panel-slideshow-stop = 停止
+panel-slideshow-interval = { $secs } 秒
+panel-slideshow-badge = 幻灯片：{ $secs } 秒
+
+## 底部悬停工具栏
+hover-open = 打开
+hover-select = 浏览
+hover-lock = 📌 锁定
+hover-locked = 📌 已锁定
+hover-zoom-pct = { $pct }%
+
+## EXIF 浮层与剪贴板
+exif-unknown-name = 未知文件
+exif-secondary-header = 副图：{ $name }
+exif-modified = 修改时间
+exif-size = 大小
+exif-info = 信息
+exif-image-fallback = 图像
+exif-zoom = 缩放
+exif-make = 相机品牌
+exif-model = 相机型号
+exif-software = 软件
+exif-taken = 拍摄时间
+exif-exposure = 曝光时间
+exif-aperture = 光圈
+exif-iso = ISO
+exif-focal = 焦距
+exif-copied-toast = EXIF 元数据已复制到剪贴板
+exif-copy-primary = 主图
+exif-copy-secondary = 副图
+exif-copy-file = 文件：{ $name }
+exif-copy-size-bytes = 大小：{ $bytes } 字节
+exif-copy-dimensions = 尺寸：{ $width }x{ $height }
+exif-copy-make = 相机品牌：{ $make }
+exif-copy-model = 相机型号：{ $model }
+exif-copy-taken = 拍摄时间：{ $taken }
+exif-copy-exposure = 曝光时间：{ $exposure }
+exif-copy-aperture = 光圈：{ $aperture }
+exif-copy-iso = ISO：{ $iso }
+exif-copy-focal = 焦距：{ $focal }
+
+## 右键菜单
+ctx-sort-by-name = 按名称排序
+ctx-rotate = 旋转
+ctx-rotate-ccw = 逆时针
+ctx-rotate-cw = 顺时针
+ctx-image = 图像…
+ctx-hdr = HDR
+ctx-hdr-checked = HDR ✓
+ctx-zoom = 缩放…
+ctx-slideshow = 幻灯片…
+ctx-bookmarks = 书签…
+ctx-exif = EXIF 信息
+ctx-show-chrome = 显示界面边框
+ctx-hide-chrome = 隐藏界面边框
+ctx-copy-path = 复制路径
+ctx-path-copied-toast = 文件路径已复制到剪贴板
+ctx-reveal-explorer = 在文件管理器中定位
+ctx-open-external = 使用外部程序打开
+ctx-copy-to-photo-folder = 复制到照片文件夹…
+ctx-about = 关于
+ctx-exit = 退出
+
+## OSD 与提示条
+osd-boundary-first = 已是第一张 — ↑ 上一文件夹
+osd-boundary-last = 已是最后一张 — ↓ 下一文件夹
+osd-zoom = 缩放：{ $pct }%
+osd-reading-single = 阅读模式：单页
+osd-reading-dual-ltr = 阅读模式：双页（从左到右）
+osd-reading-dual-rtl = 阅读模式：双页（从右到左）
+osd-slideshow-started = 幻灯片：{ $secs } 秒
+osd-slideshow-stopped = 幻灯片已停止
+osd-copied-to-folder = 已复制到 { $name }
+osd-no-next-folder = 没有下一个图片文件夹
+osd-no-prev-folder = 没有上一个图片文件夹
+
+## 错误状态
+error-open-image = 无法打开图片：{ $error }
+error-decode-image = 无法解码图片：{ $error }
+error-decode-hint = 请按 ←/→ 切换到其他图片
+error-copy-failed = 复制失败：{ $error }
+error-window-title = RookieView 错误：{ $error }
+
+## 弹窗与工具对话框
+dialog-close = 关闭
+dialog-cancel = 取消
+dialog-open = 打开
+
+dialog-about-title = 关于 RookieView
+dialog-about-version = RookieView v{ $version }
+dialog-about-author = 作者：{ $author }
+dialog-about-repo = 开源仓库
+dialog-about-license = 开源协议：Apache-2.0
+dialog-about-stack = 技术栈：Rust + GPUI + wgpu
+dialog-about-tagline = 纯净、高速的桌面图像浏览器。
+dialog-about-open-logs = 打开日志文件夹
+
+dialog-bookmarks-title = 书签
+dialog-bookmarks-add = + 收藏当前图片
+dialog-bookmarks-empty = 暂无已保存的书签。
+
+dialog-filenav-title = 选择图片
+dialog-filenav-count-empty = 0 个文件
+dialog-filenav-count = [{ $current }/{ $total }]（共 { $total } 个文件）
+dialog-filenav-list = 列表
+dialog-filenav-grid = 网格
+dialog-filenav-sort-name = 名称
+dialog-filenav-sort-date = 日期
+dialog-filenav-sort-size = 大小
+dialog-filenav-sort-type = 类型
+dialog-filenav-current = 当前
+dialog-filenav-empty = 当前文件夹中没有图片。
+dialog-filenav-showing = 显示第 { $start }–{ $end } 项，共 { $total } 项
+
+dialog-photofolders-title = 复制到照片文件夹
+dialog-photofolders-empty = 请在 config.json 中配置 photo_folders
+
+## 双频道更新提示
+update-available = 发现新版本：v{ $version }
+update-channel-stable = [稳定版]
+update-channel-preview = [预览版]
+update-release-notes = 查看发布说明
+update-skip-version = 跳过此版本
+update-dismiss = 关闭
+update-check-now = 立即检查更新
+update-include-preview = 接收预览版更新
+update-status-checking = 正在检查更新…
+update-status-up-to-date = 当前已是最新版本 (v{ $version })。
+update-status-failed = 检查更新失败：{ $error }
+
+## 设置与偏好
+settings-language-label = 界面语言
+settings-language-auto = 跟随系统
+settings-language-en = English
+settings-language-zh-cn = 简体中文
+settings-theme-label = 界面主题
+settings-theme-system = 跟随系统
+settings-theme-dark = 深色
+settings-theme-light = 浅色
+settings-update-channel-label = 更新频道
+settings-update-channel-stable = 正式版 (Stable)
+settings-update-channel-preview = 预览版 (Preview)
+settings-open-logs = 打开日志文件夹

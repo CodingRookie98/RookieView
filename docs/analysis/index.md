@@ -1,0 +1,9 @@
+# 评估索引（2026-12-16）
+
+- [BandiView 两份调研文档核对报告](./2026-12-16-bandiview-doc-crosscheck.md)
+- [BandiView 全功能复刻 × Rust + GPUI 工程性深度评估](./2026-12-16-rust-gpui-engineering-assessment.md)
+- [决策摘要（一页）](./2026-12-16-decision-memo.md)
+- [分阶段功能清单 CSV](./2026-12-16-feature-phase-inventory.csv)
+- [2026-12-18 工程基础设施社区成熟方案调研报告（更新 / 日志 / i18n / 安装）](./2026-12-18-community-solutions-research.md)
+
+- [参考文档索引：原始文档副本 / 开源竞品 / HDR 专题](../reference/README.md)

@@ -1,0 +1,36 @@
+[package]
+name = "rv-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+default-run = "rookieview"
+
+[[bin]]
+name = "rookieview"
+path = "src/main.rs"
+
+[[bin]]
+name = "rookieview-cli"
+path = "src/rookieview_cli.rs"
+
+[build-dependencies]
+embed-resource = "=3.0.12"
+
+[dependencies]
+rv-core = { path = "../rv-core" }
+rv-image = { path = "../rv-image" }
+rv-render = { path = "../rv-render" }
+rv-ui = { path = "../rv-ui" }
+gpui = { workspace = true }
+gpui_platform = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+semver = { workspace = true }
+sha2 = { workspace = true }
+dirs = { workspace = true }
+ureq = { workspace = true }
+log = { workspace = true }
+flexi_logger = { workspace = true }
+
+[lints]
+workspace = true

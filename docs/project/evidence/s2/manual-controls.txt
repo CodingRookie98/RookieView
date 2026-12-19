@@ -1,0 +1,19 @@
+RookieView S2 manual control verification (2026-12-16)
+
+[Release, click-to-focus then SendKeys 1, 0, then wheel +120 x2]
+[rv-timing] window_created t=467.3ms
+[rv-timing] image_decoded decode_ms=160.4 size=6000x4000 t=718.1ms
+[rv-timing] first_frame_with_image t=750.5ms
+[rv-zoom] zoom=1.000      # key 1 -> 1:1 actual size
+[rv-zoom] zoom=0.200      # key 0 -> fit (6000x4000 in 1200x800)
+[rv-zoom] zoom=0.266      # wheel +120 x2
+[rv-zoom] zoom=0.354
+
+[Debug, after wheel +120 x4 (zoom 0.266..0.628) then left-drag 80x40 px in 10 steps]
+[rv-pan] offset_x=-1275.1 offset_y=-827.1
+[rv-pan] offset_x=-1267.1 offset_y=-823.1
+[rv-pan] ...
+[rv-pan] offset_x=-1211.1 offset_y=-795.1
+Process alive after injection: True.
+
+QA final run on main release (after S2 merge): see s2-acceptance.json; overall pass 4/4; T-03 median 803.1ms, worst 805.9ms; zoom values [0.266,0.354,0.472,0.628,0.472,0.354,0.266,0.2,0.15,0.113,0.1]; cleanup residual=[]

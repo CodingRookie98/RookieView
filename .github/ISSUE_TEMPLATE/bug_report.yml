@@ -1,0 +1,55 @@
+name: Bug Report / 问题反馈
+description: Report a reproducible bug with your version, OS, and redacted logs.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请附上版本号、系统与可复现步骤，并先检查日志中不含私人路径或图片内容。RookieView does not accept external code or translation Pull Requests; bug reports and Discussions are the supported feedback channels.
+  - type: input
+    id: version
+    attributes:
+      label: RookieView version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows 11 x64
+        - Windows 10 x64
+        - Linux x64 (X11/Wayland/WSLg)
+        - Other / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: Include the image format, launch method and exact keys or mouse actions used.
+      placeholder: "1. Open ...\n2. Press ...\n3. Observe ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior / 期望与实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs or screenshots / 已脱敏日志或截图
+      description: Logs live under the logs folder opened by File or About -> Open Logs Folder. Remove private paths and image content before posting.
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check / 隐私确认
+      options:
+        - label: I reviewed the attached logs and screenshots and removed private information. / 我已检查并移除私人信息。
+          required: true
+

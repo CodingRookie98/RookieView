@@ -1,0 +1,17 @@
+[package]
+name = "rv-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rv-core = { path = "../rv-core" }
+gpui = { workspace = true }
+image = { version = "=0.25.10", default-features = false }
+log = { workspace = true }
+fluent-bundle = { workspace = true }
+unic-langid = { workspace = true }
+sys-locale = { workspace = true }
+
+[lints]
+workspace = true

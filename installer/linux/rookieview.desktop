@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=RookieView
+GenericName=Image Viewer
+Comment=Fast, lightweight cross-platform image viewer
+Exec=rookieview %F
+Icon=io.rookieview.RookieView
+Terminal=false
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;image/bmp;image/webp;image/gif;image/tiff;image/x-icon;image/x-tga;image/qoi;image/x-portable-anymap;
+StartupNotify=true
+StartupWMClass=rookieview

@@ -1,0 +1,11 @@
+# 项目决策索引
+
+- [2026-12-16 v0.0.1 三项决策提案（讨论原始版）](./2026-12-16-v0.0.1-decision-proposals.md) — D-01/D-02 Accepted；D-03 待确认
+- [ADR-0001：版本号采用 Semantic Versioning 2.0.0（Accepted）](./0001-version-numbering.md)
+- [ADR-0002：分支管理采用 trunk-based GitHub Flow（Accepted）](./0002-branch-management.md)
+- [ADR-0003：开源许可证采用 Apache-2.0 + NOTICE（Accepted）](./0003-open-source-license.md)
+- [ADR-0004：采用 4-Crate 深模块骨架（方案 A）与防测试击穿治理规则（Accepted）](./0004-architecture-and-testing-guardrails.md)
+- [ADR-0005：v0.1.0 跨平台渲染引擎、核心扩展接口、更新检测与安装器架构（Accepted）](./0005-v0.1.0-render-update-installer-arch.md)
+- [ADR-0006：v0.1.0 公开首发前工程基础设施架构：日志/崩溃、双频道更新、Fluent i18n、安装与卸载规范（Accepted）](./0006-v0.1.0-logging-update-channels-i18n-installer.md)
+- [ADR-0007：功能复刻基线版本锁定为 BandiView v8.06（Build 35311）（Accepted）](./0007-parity-baseline-bandiview-v8.06.md)
+- [D-03 许可证追加讨论（2026-12-16）](./2026-12-16-d03-license-followup.md)

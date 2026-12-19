@@ -1,0 +1,25 @@
+phase,subsystem,feature_scope,difficulty,route,notes
+P0,技术验证,GPUI窗口/IME/AccessKit/Dpi; 子HWND视口; 23k² tile; HDR10; FFI build,D4,X/N,"7 gates, ≤2人月"
+P1,打开与导航,打开文件/文件夹; 上一张/下一张/首末/±10; 文件导航器/图像列表; 标题栏; 全屏,D2,N,base shell
+P1,基础解码,PNG/JPEG/GIF/WebP/BMP/TIFF/ICO/PNM/TGA/QOI,D2,N,image 0.25
+P1,缩放平移,100%/适合窗口/适合宽度; 滚轮; 拖动; 1% 步进,D2,X,rv-viewport
+P1,配置基础,配置读写; 基本快捷键; CLI /open,D1,N,serde/clap
+P2,视图模式,适合高度; 智能双页LTR/RTL; 封面分离; 拉伸小图像,D3,X,viewer-core
+P2,动画与幻灯片,动画播放; Ctrl1~9; Ctrl0; 进度条; 翻页特效,D2,N,timers
+P2,图像处理色彩,反相/伽马/灰度/棕褐/亮度/对比度/饱和度; 翻转/旋转; 通道; 透明背景,D2,N,shader
+P2,文件管理,排序; 书签; 最近; 多窗口/置顶; 剪贴板; 外部编辑器; 照片文件夹 v1,D2,N,state
+P3,专业解码 I,AVIF/JXL/EXR/DDS/JXR/JPEG2000/BPG/SVG/HEIC; 动画AVIF; 多页TIFF,D4,F/C,libavif/libjxl/libheif/... 
+P3,专业解码 II,RAW/DNG; PSD/PSB,D4,C/X,LibRaw shim; psd
+P4,ICC 色彩管理,三模式(不转换/sRGB/显示器); 多显示器 ICM; 16bit 线性,D3,F/W,lcms2
+P4,HDR10,HDR输出三态; 10类HDR格式; HDR校准; GDI模式; tone map,D4,X,DXGI; 仪器缺失=PARTIAL
+P5,压缩包核心,ZIP/ZIPX/TAR/GZ/BZ2/XZ/ZSTD/7Z/CB7/CAB/ISO/UDF/LZH/ARJ/ARC/WIM/XAR/WAR/RAR/CBZ/CBR,D4,F,zip/sevenz-rust2/unrar/libarchive
+P5,压缩包长尾,ALZ/EGG/ZPAQ; 嵌套; 多密码; 双密码,D4,X/C,自研/长尾
+P5,漫画阅读,Webtoon 纵向流; 双页; 封面分离; 档案内翻页,D3,X,viewer-core
+P6,转换器,批量转换; 尺寸; EXIF; TIFF多页; GIF/HDR AVIF; 多线程; 覆盖; 删除原文件,D3,N/F,复用codec
+P6,CLI,bv.exe conv; 主程序 /conv;/open 参数,D2,N,clap
+P6,性能基准,10× 基准 harness; 吞吐报告,D2,N,自建 benchmark
+P7,Shell 集成,缩略图 IThumbnailProvider; 右键菜单 IExplorerCommand; 文件关联; MSIX,D4,C,rv_shell.dll
+P7,系统集成,桌面背景; 打印; 剪贴板; OLE 拖放; 外部编辑器; 文件夹同步; 安装器 /S /auto /D:,D2,W/N,windows-rs
+P8,本地化/设置,37语种; 12页签; 250 CMD_*; 快捷键; .reg导出; ARM64,D2,N,收尾
+P8,产品化,崩溃报告; 可访问性; fuzz; 第三方许可; 更新,D2,N,收尾
+P5b,CLIP STUDIO PAINT,CanvasPreview 预览 -> 全量渲染; .clip SQLite容器; chunk层,D5,X,最大单点; 独立工作包; 不可归为兼容模式问题
