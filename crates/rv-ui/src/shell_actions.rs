@@ -2,14 +2,18 @@
 //! UI action dispatch, clipboard/OS helpers, sibling-folder navigation, and file copy helpers
 //! extracted from `shell.rs` to keep every file well under the 1000-line limit.
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use fluent_bundle::FluentValue;
-use gpui::{AsyncApp, ClipboardItem, Context, WeakEntity, Window};
-use rv_core::{Command, ImageMetadata, ViewSnapshot};
+use gpui::{AsyncApp, ClipboardItem, Context, MouseDownEvent, MouseMoveEvent, WeakEntity, Window};
+use rv_core::{Command, DocumentList, ImageMetadata, ViewSnapshot};
 
 use super::ViewerShell;
+use crate::chrome::{
+    SCRUBBER_SIDE_MARGIN, scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed,
+};
 use crate::i18n::Translator;
 use crate::ui_actions::{UiAction, UiModalKind};
 
@@ -114,6 +118,15 @@ impl ViewerShell {
                     open_external_target(&url);
                 }
             }
+            UiAction::OpenMap { lat, lon } => {
+                if let Some(url) = open_map_url(lat, lon) {
+                    open_external_target(&url);
+                } else {
+                    let msg = self.translator.t("gps-unavailable-toast");
+                    self.show_ui_toast(msg, cx);
+                }
+            }
+            UiAction::OpenDirectory(path) => open_directory_in_os(&path),
         }
     }
 
@@ -196,6 +209,180 @@ impl ViewerShell {
             }
         }
     }
+
+    pub(super) fn move_file_to_dest_dir(
+        &mut self,
+        src: &Path,
+        dest_dir: &Path,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        let prev_index = self.session.snapshot().current_index.unwrap_or(0);
+        match move_file_without_overwrite(src, dest_dir) {
+            Ok(_) => {
+                let source_dir = src
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+                self.refresh_after_move(&source_dir, prev_index, src, window, cx);
+                let folder_name = dest_dir
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| dest_dir.display().to_string());
+                let msg = self.translator.t_args(
+                    "osd-moved-to-folder",
+                    &[("name", FluentValue::from(folder_name))],
+                );
+                self.show_ui_toast(msg, cx);
+            }
+            Err(MoveFileError::TargetExists(_)) => {
+                let msg = self.translator.t("error-move-exists");
+                self.show_ui_toast(msg, cx);
+            }
+            Err(err) => {
+                let msg = self.translator.t_args(
+                    "error-move-failed",
+                    &[("error", FluentValue::from(err.to_string()))],
+                );
+                self.show_ui_toast(msg, cx);
+            }
+        }
+    }
+
+    fn refresh_after_move(
+        &mut self,
+        source_dir: &Path,
+        prev_index: usize,
+        moved_src: &Path,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        match DocumentList::from_dir(source_dir) {
+            Ok(list) if !list.is_empty() => {
+                let next_index = prev_index.min(list.len() - 1);
+                if let Some(next_path) = list.files().get(next_index).cloned() {
+                    self.open_selected_path(next_path, window, cx);
+                }
+            }
+            Ok(_) => {
+                self.open_selected_path(source_dir.to_path_buf(), window, cx);
+            }
+            Err(err) => {
+                log::warn!("failed to reload source folder after move: {err}");
+                let remaining: Vec<PathBuf> = self
+                    .session
+                    .snapshot()
+                    .files
+                    .iter()
+                    .filter(|path| path.as_path() != moved_src)
+                    .cloned()
+                    .collect();
+                if remaining.is_empty() {
+                    return;
+                }
+                let next_index = prev_index.min(remaining.len() - 1);
+                if let Some(next_path) = remaining.get(next_index).cloned() {
+                    self.open_selected_path(next_path, window, cx);
+                }
+            }
+        }
+    }
+
+    pub(super) fn try_begin_scrubber_drag(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let (view_w, view_h) = window_view_dims(window);
+        let (len, current_index, bar_visible) = {
+            let snap = self.session.snapshot();
+            (
+                snap.files.len(),
+                snap.current_index,
+                self.ui_state
+                    .is_bottom_bar_visible(&snap, window.is_fullscreen()),
+            )
+        };
+        let x = event.position.x.as_f32();
+        let y = event.position.y.as_f32();
+        if len <= 1 || !bar_visible || !scrubber_hit_test(x, y, view_w, view_h) {
+            return false;
+        }
+        let track_width = (view_w - 2.0 * SCRUBBER_SIDE_MARGIN).max(0.0);
+        let Some(target) = scrubber_index_from_x(x, SCRUBBER_SIDE_MARGIN, track_width, len) else {
+            return true;
+        };
+        self.reset_drag();
+        self.ui_state.scrubber_dragging = true;
+        self.ui_state.scrubber_last_index = current_index;
+        self.drive_scrubber_to(target, window, cx);
+        cx.notify();
+        true
+    }
+
+    pub(super) fn update_scrubber_drag(
+        &mut self,
+        event: &MouseMoveEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.ui_state.scrubber_dragging {
+            return false;
+        }
+        let len = self.session.snapshot().files.len();
+        if len <= 1 {
+            return self.finish_scrubber_drag(cx);
+        }
+        let (view_w, _) = window_view_dims(window);
+        let track_width = (view_w - 2.0 * SCRUBBER_SIDE_MARGIN).max(0.0);
+        let x = event.position.x.as_f32();
+        if let Some(target) = scrubber_index_from_x(x, SCRUBBER_SIDE_MARGIN, track_width, len) {
+            self.drive_scrubber_to(target, window, cx);
+        }
+        true
+    }
+
+    pub(super) fn finish_scrubber_drag(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.ui_state.scrubber_dragging {
+            return false;
+        }
+        self.ui_state.scrubber_dragging = false;
+        self.ui_state.scrubber_last_index = None;
+        self.reset_drag();
+        cx.notify();
+        true
+    }
+
+    fn drive_scrubber_to(&mut self, target: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = scrubber_jump_needed(self.ui_state.scrubber_last_index, target) else {
+            return;
+        };
+        let len = self.session.snapshot().files.len();
+        if target >= len {
+            return;
+        }
+        self.ui_state.scrubber_last_index = Some(target);
+        self.dispatch_command(Command::NavJump(target), window, cx);
+    }
+}
+
+fn window_view_dims(window: &Window) -> (f32, f32) {
+    let viewport = window.viewport_size();
+    let width = viewport.width.as_f32();
+    let height = viewport.height.as_f32();
+    (
+        if width.is_finite() && width > 0.0 {
+            width
+        } else {
+            1200.0
+        },
+        if height.is_finite() && height > 0.0 {
+            height
+        } else {
+            800.0
+        },
+    )
 }
 
 #[allow(dead_code)]
@@ -292,6 +479,103 @@ pub(crate) fn format_exif_clipboard_text_localized(
 /// Open a local directory in the OS file manager (`explorer.exe` / `xdg-open`).
 pub fn open_directory_in_os(dir: &Path) {
     open_external_target(&dir.as_os_str().to_string_lossy());
+}
+
+/// Build an OpenStreetMap URL for valid finite `(lat, lon)` coordinates.
+///
+/// Returns `None` when either coordinate is non-finite or outside the valid WGS84 range
+/// (`lat` in `-90..=90`, `lon` in `-180..=180`). Coordinates are rendered to six decimals.
+pub fn open_map_url(lat: f64, lon: f64) -> Option<String> {
+    if !lat.is_finite() || !lon.is_finite() {
+        return None;
+    }
+    if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return None;
+    }
+    Some(format!(
+        "https://www.openstreetmap.org/?mlat={lat:.6}&mlon={lon:.6}#map=15/{lat:.6}/{lon:.6}"
+    ))
+}
+
+/// Error returned by [`move_file_without_overwrite`].
+#[derive(Debug)]
+pub enum MoveFileError {
+    /// The destination directory already contains an entry with the same file name.
+    TargetExists(PathBuf),
+    /// An I/O operation failed while creating, moving, copying, or cleaning up files.
+    Io {
+        /// Path involved in the failed operation.
+        path: PathBuf,
+        /// Underlying I/O error.
+        source: std::io::Error,
+    },
+}
+
+impl fmt::Display for MoveFileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TargetExists(path) => {
+                write!(f, "destination file already exists: {}", path.display())
+            }
+            Self::Io { path, source } => write!(f, "{}: {source}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for MoveFileError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::TargetExists(_) => None,
+            Self::Io { source, .. } => Some(source),
+        }
+    }
+}
+
+/// Move `src` into `dest_dir` without overwriting an existing destination entry.
+///
+/// Creates `dest_dir` when missing. Tries `std::fs::rename` first and falls back to
+/// `std::fs::copy` + `std::fs::remove_file` for cross-volume moves. When the copy fallback
+/// cannot finish removing the source, the copied destination is cleaned up so the source
+/// remains authoritative.
+pub fn move_file_without_overwrite(src: &Path, dest_dir: &Path) -> Result<PathBuf, MoveFileError> {
+    let file_name = src.file_name().ok_or_else(|| MoveFileError::Io {
+        path: src.to_path_buf(),
+        source: std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "source path has no file name",
+        ),
+    })?;
+    std::fs::create_dir_all(dest_dir).map_err(|source| MoveFileError::Io {
+        path: dest_dir.to_path_buf(),
+        source,
+    })?;
+    let target = dest_dir.join(file_name);
+    if std::fs::symlink_metadata(&target).is_ok() {
+        return Err(MoveFileError::TargetExists(target));
+    }
+    match std::fs::rename(src, &target) {
+        Ok(()) => Ok(target),
+        Err(_rename_err) => {
+            if std::fs::symlink_metadata(&target).is_ok() {
+                return Err(MoveFileError::TargetExists(target));
+            }
+            if let Err(source) = std::fs::copy(src, &target) {
+                let _ = std::fs::remove_file(&target);
+                return Err(MoveFileError::Io {
+                    path: target,
+                    source,
+                });
+            }
+            if let Err(source) = std::fs::remove_file(src) {
+                let _ = std::fs::remove_file(&target);
+                return Err(MoveFileError::Io {
+                    path: src.to_path_buf(),
+                    source,
+                });
+            }
+            Ok(target)
+        }
+    }
 }
 
 fn find_sibling_image_folder(current_file: &Path, next: bool) -> Option<PathBuf> {

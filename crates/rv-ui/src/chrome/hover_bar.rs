@@ -11,6 +11,108 @@ use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{UiAction, UiModalKind};
 
+/// Horizontal inset of the scrubber track from each window edge.
+pub const SCRUBBER_SIDE_MARGIN: f32 = 24.0;
+/// Height of the visible scrubber track.
+pub const SCRUBBER_TRACK_HEIGHT: f32 = 6.0;
+/// Distance from the bottom window edge to the bottom of the scrubber track.
+pub const SCRUBBER_BOTTOM_OFFSET: f32 = 68.0;
+/// Extra pointer hit padding above and below the visible scrubber track.
+pub const SCRUBBER_HIT_PADDING: f32 = 8.0;
+
+/// Map a window-space x coordinate to a scrubber list index in `0..len`.
+pub fn scrubber_index_from_x(
+    x: f32,
+    track_left: f32,
+    track_width: f32,
+    len: usize,
+) -> Option<usize> {
+    if len == 0
+        || !x.is_finite()
+        || !track_left.is_finite()
+        || !track_width.is_finite()
+        || track_width <= 0.0
+    {
+        return None;
+    }
+    if len == 1 {
+        return Some(0);
+    }
+    let fraction = ((x - track_left) / track_width).clamp(0.0, 1.0);
+    let rounded = (fraction * (len - 1) as f32).round();
+    Some((rounded as usize).min(len - 1))
+}
+
+/// Progress fill fraction for the scrubber at `current_index` in a list of `len`.
+pub fn scrubber_fill_fraction(current_index: usize, len: usize) -> f32 {
+    if len == 0 {
+        return 0.0;
+    }
+    ((current_index as f32 + 1.0) / len as f32).clamp(0.0, 1.0)
+}
+
+/// Return the index to dispatch only when it differs from the last dispatched index.
+pub fn scrubber_jump_needed(last_dispatched: Option<usize>, target_index: usize) -> Option<usize> {
+    (last_dispatched != Some(target_index)).then_some(target_index)
+}
+
+/// Whether window-space `(x, y)` falls inside the scrubber track hit band.
+pub fn scrubber_hit_test(x: f32, y: f32, view_w: f32, view_h: f32) -> bool {
+    if !x.is_finite() || !y.is_finite() || !view_w.is_finite() || !view_h.is_finite() {
+        return false;
+    }
+    let track_width = view_w - 2.0 * SCRUBBER_SIDE_MARGIN;
+    if track_width <= 0.0 {
+        return false;
+    }
+    let within_x = (SCRUBBER_SIDE_MARGIN..=SCRUBBER_SIDE_MARGIN + track_width).contains(&x);
+    let from_bottom = view_h - y;
+    let within_y = (SCRUBBER_BOTTOM_OFFSET - SCRUBBER_HIT_PADDING
+        ..=SCRUBBER_BOTTOM_OFFSET + SCRUBBER_TRACK_HEIGHT + SCRUBBER_HIT_PADDING)
+        .contains(&from_bottom);
+    within_x && within_y
+}
+
+/// Render the horizontal scrubber track above the bottom hover bar when a multi-image list
+/// is active and the bottom bar is visible.
+pub(super) fn render_scrubber(
+    snap: &ViewSnapshot<'_>,
+    view_w: f32,
+    palette: &ThemePalette,
+) -> Option<AnyElement> {
+    let len = snap.files.len();
+    if len <= 1 || !view_w.is_finite() {
+        return None;
+    }
+    let track_width = view_w - 2.0 * SCRUBBER_SIDE_MARGIN;
+    if track_width <= 0.0 {
+        return None;
+    }
+    let fill_width = (track_width * scrubber_fill_fraction(snap.current_index.unwrap_or(0), len))
+        .clamp(0.0, track_width);
+    Some(
+        div()
+            .id("rv-scrubber")
+            .absolute()
+            .left(px(SCRUBBER_SIDE_MARGIN))
+            .bottom(px(SCRUBBER_BOTTOM_OFFSET))
+            .w(px(track_width))
+            .h(px(SCRUBBER_TRACK_HEIGHT))
+            .rounded_full()
+            .bg(rgb(palette.progress_track_bg))
+            .overflow_hidden()
+            .child(
+                div()
+                    .id("rv-scrubber-fill")
+                    .h_full()
+                    .w(px(fill_width))
+                    .rounded_full()
+                    .bg(rgb(palette.progress_fill_bg)),
+            )
+            .into_any_element(),
+    )
+}
+
 pub(super) fn render_hover_bar(
     snap: &ViewSnapshot<'_>,
     tr: &Translator,

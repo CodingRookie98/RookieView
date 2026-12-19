@@ -11,6 +11,69 @@ use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, UiAction};
 
+/// Viewport width at or below which the update notice may overlap the EXIF overlay.
+pub const UPDATE_NOTICE_NARROW_WIDTH: f32 = 640.0;
+/// Vertical gap between the top chrome and the update notice.
+pub const UPDATE_NOTICE_TOP_GAP: f32 = 8.0;
+const UPDATE_NOTICE_VERTICAL_PADDING: f32 = 4.0;
+const UPDATE_NOTICE_BORDER_WIDTH: f32 = 1.0;
+const UPDATE_NOTICE_HORIZONTAL_PADDING: f32 = 8.0 + 12.0;
+const UPDATE_NOTICE_ROW_HEIGHT: f32 = 28.0;
+const UPDATE_NOTICE_ROW_GAP: f32 = 8.0;
+const UPDATE_NOTICE_ITEM_GAP: f32 = 8.0;
+const UPDATE_NOTICE_HEADLINE_WIDTH: f32 = 280.0;
+const UPDATE_NOTICE_BUTTON_WIDTHS: [f32; 3] = [110.0, 105.0, 75.0];
+const UPDATE_NOTICE_MAX_ROWS: f32 = 5.0;
+
+/// Whether the non-modal update notice is currently rendered for `snap`.
+pub fn update_notice_visible(snap: &ViewSnapshot<'_>) -> bool {
+    !snap.update_notice_dismissed && matches!(snap.update_state, UpdateState::Available(_))
+}
+
+/// Conservative height reserved for the wrap-capable update notice at `view_w`.
+///
+/// Derived from `render_update_notice` layout constants (`px_2` outer padding, `px_3` + 1px
+/// border inner box, `py_1` vertical padding, `gap_2` wrapped row gap, and `text_xs` rows).
+pub fn update_notice_reserved_height(view_w: f32) -> f32 {
+    let width = if view_w.is_finite() && view_w > 0.0 {
+        view_w
+    } else {
+        0.0
+    };
+    let horizontal_chrome = 2.0 * (UPDATE_NOTICE_HORIZONTAL_PADDING + UPDATE_NOTICE_BORDER_WIDTH);
+    let content_width = (width - horizontal_chrome).max(1.0);
+    let mut rows = 1.0_f32;
+    let mut row_used = 0.0_f32;
+    let mut extra_wrapped_rows = 0.0_f32;
+    let items = std::iter::once(UPDATE_NOTICE_HEADLINE_WIDTH).chain(UPDATE_NOTICE_BUTTON_WIDTHS);
+    for item_width in items {
+        extra_wrapped_rows += (item_width / content_width).ceil().max(1.0) - 1.0;
+        if row_used > 0.0 && row_used + UPDATE_NOTICE_ITEM_GAP + item_width > content_width {
+            rows += 1.0;
+            row_used = item_width;
+        } else {
+            if row_used > 0.0 {
+                row_used += UPDATE_NOTICE_ITEM_GAP;
+            }
+            row_used += item_width;
+        }
+    }
+    let total_rows = (rows + extra_wrapped_rows).clamp(1.0, UPDATE_NOTICE_MAX_ROWS);
+    let box_chrome = 2.0 * (UPDATE_NOTICE_VERTICAL_PADDING + UPDATE_NOTICE_BORDER_WIDTH);
+    box_chrome + total_rows * UPDATE_NOTICE_ROW_HEIGHT + (total_rows - 1.0) * UPDATE_NOTICE_ROW_GAP
+}
+
+/// Extra top offset (px) needed to keep the EXIF overlay clear of a visible update notice.
+pub fn update_notice_exif_clearance(view_w: f32, notice_visible: bool) -> f32 {
+    if !notice_visible {
+        return 0.0;
+    }
+    if !view_w.is_finite() || view_w > UPDATE_NOTICE_NARROW_WIDTH {
+        return 0.0;
+    }
+    update_notice_reserved_height(view_w)
+}
+
 pub(super) fn render_osd_and_toast(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
@@ -138,14 +201,14 @@ pub(super) fn render_update_notice(
     palette: &ThemePalette,
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
-    if snap.update_notice_dismissed {
+    if !update_notice_visible(snap) {
         return None;
     }
     let UpdateState::Available(info) = snap.update_state else {
         return None;
     };
 
-    let top_offset = top_chrome_height(snap, top_visible) + 8.0;
+    let top_offset = top_chrome_height(snap, top_visible) + UPDATE_NOTICE_TOP_GAP;
     let url = info.release_notes_url.clone();
     let version = info.version.clone();
     let channel_badge = match info.channel {

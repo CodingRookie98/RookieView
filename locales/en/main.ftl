@@ -8,6 +8,7 @@ empty-no-supported-images = No supported images in this folder
 ## Menubar
 menu-file = File
 menu-exif = ⓘ EXIF
+menu-gps = GPS
 menu-bookmarks = Bookmarks
 menu-group = Group
 menu-zoom = Zoom
@@ -74,6 +75,10 @@ panel-sort-name-asc = Name ↑
 panel-sort-name-desc = Name ↓
 panel-sort-modified-asc = Modified ↑
 panel-sort-modified-desc = Modified ↓
+panel-sort-taken-asc = Taken ↑
+panel-sort-taken-desc = Taken ↓
+panel-sort-created-asc = Created ↑
+panel-sort-created-desc = Created ↓
 panel-sort-size-asc = Size ↑
 panel-sort-size-desc = Size ↓
 panel-sort-type-asc = Type ↑
@@ -154,6 +159,8 @@ osd-reading-dual-rtl = Reading mode: Dual Page (R→L)
 osd-slideshow-started = Slideshow: { $secs }s
 osd-slideshow-stopped = Slideshow stopped
 osd-copied-to-folder = Copied to { $name }
+osd-moved-to-folder = Moved to { $name }
+gps-unavailable-toast = No GPS location data in this image
 osd-no-next-folder = No next image folder
 osd-no-prev-folder = No previous image folder
 
@@ -162,6 +169,8 @@ error-open-image = Cannot open image: { $error }
 error-decode-image = Cannot decode image: { $error }
 error-decode-hint = Use ←/→ to move to another image
 error-copy-failed = Copy failed: { $error }
+error-move-exists = Move failed: a file with the same name already exists in the destination folder
+error-move-failed = Move failed: { $error }
 error-window-title = RookieView error: { $error }
 
 ## Modals & Utility Dialogs
@@ -197,6 +206,8 @@ dialog-filenav-showing = Showing { $start }–{ $end } of { $total }
 
 dialog-photofolders-title = Copy to Photo Folder
 dialog-photofolders-empty = Configure photo_folders in config.json
+dialog-photofolders-move = Move
+dialog-photofolders-open = Open
 
 ## Dual-Channel Update UI
 update-available = Update available: v{ $version }

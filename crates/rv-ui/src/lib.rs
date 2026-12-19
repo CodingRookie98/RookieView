@@ -14,6 +14,10 @@ pub mod title;
 pub mod ui_actions;
 pub mod viewport_lite;
 
+pub use chrome::{
+    scrubber_fill_fraction, scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed,
+    update_notice_exif_clearance, update_notice_reserved_height, update_notice_visible,
+};
 pub use input::{InputAction, InputRouter};
 pub use presenter::{
     GpuiFramePresenter, SurfaceFrame, SurfaceRenderRequest, ViewportSurfaceProvider,
@@ -21,9 +25,10 @@ pub use presenter::{
 };
 pub use rv_core::{ImageTransform, MAX_ZOOM, MIN_ZOOM, ViewMode, ViewportState, WHEEL_ZOOM_STEP};
 pub use shell::{
-    NoopTelemetry, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn, PixelTransformFn,
-    PrefetchedDecode, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry, ToggleMaximizeFn,
-    UpdateCheckerFn, ViewerShell, open_directory_in_os,
+    MoveFileError, NoopTelemetry, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn,
+    PixelTransformFn, PrefetchedDecode, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry,
+    ToggleMaximizeFn, UpdateCheckerFn, ViewerShell, move_file_without_overwrite,
+    open_directory_in_os, open_map_url,
 };
 pub use title::{format_window_title, format_window_title_localized};
 pub use ui_actions::{FileNavViewMode, ShellUiState, TopPanelKind, UiAction, UiModalKind};

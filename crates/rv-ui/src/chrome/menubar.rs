@@ -105,6 +105,10 @@ pub(super) fn render_menubar(
             y: TITLEBAR_HEIGHT + MENUBAR_HEIGHT + 2.0,
         })
     };
+    let gps_action = match snap.metadata.and_then(|meta| meta.gps_lat_lon) {
+        Some((lat, lon)) => UiAction::OpenMap { lat, lon },
+        None => UiAction::ShowToast(tr.t("gps-unavailable-toast")),
+    };
 
     let mut right = div().flex_shrink_0().flex().items_center().gap_1();
     if vis.bookmarks {
@@ -233,6 +237,14 @@ pub(super) fn render_menubar(
                     snap.exif_visible,
                     palette,
                     UiAction::Dispatch(Command::ToggleExifOverlay),
+                    cx,
+                ))
+                .child(action_button(
+                    "rv-menu-gps",
+                    tr.t("menu-gps"),
+                    false,
+                    palette,
+                    gps_action,
                     cx,
                 )),
         )
@@ -599,6 +611,18 @@ fn render_sort_panel(
             "rv-sort-md",
             "panel-sort-modified-desc",
             SortOrder::ModifiedDesc,
+        ),
+        ("rv-sort-tka", "panel-sort-taken-asc", SortOrder::TakenAsc),
+        ("rv-sort-tkd", "panel-sort-taken-desc", SortOrder::TakenDesc),
+        (
+            "rv-sort-cra",
+            "panel-sort-created-asc",
+            SortOrder::CreatedAsc,
+        ),
+        (
+            "rv-sort-crd",
+            "panel-sort-created-desc",
+            SortOrder::CreatedDesc,
         ),
         ("rv-sort-sa", "panel-sort-size-asc", SortOrder::SizeAsc),
         ("rv-sort-sd", "panel-sort-size-desc", SortOrder::SizeDesc),

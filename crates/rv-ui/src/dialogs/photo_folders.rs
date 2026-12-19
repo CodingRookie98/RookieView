@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use gpui::{AnyElement, Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgb};
 use rv_core::{Command, ViewSnapshot};
 
+use crate::chrome::action_button;
 use crate::i18n::Translator;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
@@ -108,6 +109,7 @@ pub fn render_photo_folders_panel(
                 .bg(rgb(palette.row_alt_bg))
                 .flex()
                 .flex_col()
+                .gap_1()
                 .overflow_hidden()
                 .cursor_pointer()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -120,15 +122,53 @@ pub fn render_photo_folders_panel(
                 }))
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_primary))
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(sub_path),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .overflow_hidden()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(palette.text_primary))
+                                        .child(label),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(rgb(palette.text_muted))
+                                        .child(sub_path),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(action_button(
+                                    format!("rv-photo-folder-move-{slot}"),
+                                    tr.t("dialog-photofolders-move"),
+                                    false,
+                                    palette,
+                                    UiAction::Dispatch(Command::MoveToPhotoFolder(slot)),
+                                    cx,
+                                ))
+                                .child(action_button(
+                                    format!("rv-photo-folder-open-{slot}"),
+                                    tr.t("dialog-photofolders-open"),
+                                    false,
+                                    palette,
+                                    UiAction::OpenDirectory(path.clone()),
+                                    cx,
+                                )),
+                        ),
                 );
 
             body = body.child(row);

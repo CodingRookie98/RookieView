@@ -23,7 +23,15 @@ use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
 
 pub use context_menu::{chrome_toggle_label, clamp_menu_position};
+pub use hover_bar::{
+    SCRUBBER_BOTTOM_OFFSET, SCRUBBER_HIT_PADDING, SCRUBBER_SIDE_MARGIN, SCRUBBER_TRACK_HEIGHT,
+    scrubber_fill_fraction, scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed,
+};
 pub use menubar::{MenuVisibility, visible_menu_items};
+pub use osd_and_status::{
+    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, update_notice_exif_clearance,
+    update_notice_reserved_height, update_notice_visible,
+};
 
 /// Whether a top-bar dropdown/panel should be rendered (independent of chrome visibility).
 pub fn should_render_active_top_panel(ui: &ShellUiState) -> bool {
@@ -80,6 +88,9 @@ pub fn render_chrome_layers(
         layers.push(osd_layer);
     }
     if ui.is_bottom_bar_visible(snap, params.is_fullscreen) {
+        if let Some(scrubber_layer) = hover_bar::render_scrubber(snap, params.view_w, palette) {
+            layers.push(scrubber_layer);
+        }
         layers.push(hover_bar::render_hover_bar(snap, tr, palette, cx));
     }
     if let Some(menu_layer) = context_menu::render_context_menu(snap, ui, params, cx) {
@@ -99,7 +110,7 @@ pub(super) fn top_chrome_height(snap: &ViewSnapshot<'_>, top_visible: bool) -> f
     }
 }
 
-pub(super) fn action_button(
+pub(crate) fn action_button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
     active: bool,

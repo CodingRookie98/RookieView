@@ -33,7 +33,9 @@ use crate::theme::{ThemePalette, is_dark_appearance};
 use crate::title::format_window_title_localized;
 use crate::ui_actions::{ShellUiState, UiAction};
 
-pub use shell_actions::open_directory_in_os;
+pub use shell_actions::{
+    MoveFileError, move_file_without_overwrite, open_directory_in_os, open_map_url,
+};
 use shell_effects::{
     ActiveAnimation, DecodeTargetSlot, SurfaceRenderKey, decode_slot_for_id, format_has_alpha,
     format_image_error_for_log, open_path_in_session, redact_path_for_log, rotate_180,
@@ -517,7 +519,9 @@ impl ViewerShell {
                 Effect::CopyFileToFolder { src, dest_dir } => {
                     self.copy_file_to_dest_dir(&src, &dest_dir, cx);
                 }
-                Effect::MoveFileToFolder { .. } => {}
+                Effect::MoveFileToFolder { src, dest_dir } => {
+                    self.move_file_to_dest_dir(&src, &dest_dir, window.as_deref_mut(), cx);
+                }
                 Effect::PersistConfig => {
                     if let Some(persist) = &self.persist_config {
                         persist(self.session.config());
@@ -564,7 +568,7 @@ impl ViewerShell {
         }
     }
 
-    fn reset_drag(&mut self) {
+    pub(super) fn reset_drag(&mut self) {
         self.dragging = false;
         self.last_pointer = None;
         self.pointer_down_pos = None;
@@ -600,6 +604,9 @@ impl ViewerShell {
                 self.execute_ui_action(UiAction::CloseTopPanel, window, cx);
             }
             self.reset_drag();
+            return;
+        }
+        if self.try_begin_scrubber_drag(event, window, cx) {
             return;
         }
         if event.click_count == 2 {
@@ -654,6 +661,9 @@ impl ViewerShell {
         if notify {
             cx.notify();
         }
+        if self.update_scrubber_drag(event, window, cx) {
+            return;
+        }
         if !self.dragging || !event.dragging() {
             return;
         }
@@ -674,6 +684,9 @@ impl ViewerShell {
     }
 
     fn on_mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.finish_scrubber_drag(cx) {
+            return;
+        }
         let down_pos = self.pointer_down_pos.take();
         self.reset_drag();
         if self.is_interacting {

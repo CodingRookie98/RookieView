@@ -5,6 +5,7 @@ use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb, rgba};
 use rv_core::{Command, FitPolicy, ImageMetadata, LoadState, ReadingMode, ViewSnapshot};
 
+use super::osd_and_status::{update_notice_exif_clearance, update_notice_visible};
 use super::{ChromeFrameParams, top_chrome_height};
 use crate::i18n::Translator;
 use crate::shell::ViewerShell;
@@ -24,7 +25,10 @@ pub(super) fn render_exif_overlay(
     let tr = params.translator;
     let palette = params.palette;
     let top_visible = ui.is_top_bar_visible(snap, params.is_fullscreen);
-    let top_offset = top_chrome_height(snap, top_visible) + 12.0;
+    let notice_visible = update_notice_visible(snap);
+    let top_offset = top_chrome_height(snap, top_visible)
+        + 12.0
+        + update_notice_exif_clearance(params.view_w, notice_visible);
     let is_failed = matches!(snap.state, LoadState::Failed { .. });
 
     let pos = match snap.reading_mode {

@@ -2,6 +2,8 @@
 //! Shared UI chrome/dialog state and action vocabulary bridging `chrome`, `modes`, `dialogs`,
 //! and [`crate::ViewerShell`].
 
+use std::path::PathBuf;
+
 use rv_core::{Command, LoadState, ViewSnapshot};
 
 /// Top-bar dropdown / side panel currently open.
@@ -47,6 +49,10 @@ pub struct ShellUiState {
     pub toast_message: Option<String>,
     pub toast_generation: u64,
     pub hdr_preview_checked: bool,
+    /// Whether the user is currently dragging the bottom scrubber track.
+    pub scrubber_dragging: bool,
+    /// Last list index dispatched by the active scrubber drag (de-duplicates jumps).
+    pub scrubber_last_index: Option<usize>,
 }
 
 impl ShellUiState {
@@ -73,6 +79,7 @@ impl ShellUiState {
             || self.bottom_zone_hovered
             || self.hover_bar_hovered
             || self.hover_bar_grace_active
+            || self.scrubber_dragging
     }
 }
 
@@ -117,4 +124,8 @@ pub enum UiAction {
     ToggleHdrPreview,
     /// Open a release notes / update URL in the system browser.
     OpenReleaseUrl(String),
+    /// Open the current image's GPS coordinates in an external map service.
+    OpenMap { lat: f64, lon: f64 },
+    /// Open a local directory in the OS file manager.
+    OpenDirectory(PathBuf),
 }

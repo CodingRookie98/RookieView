@@ -8,6 +8,7 @@ empty-no-supported-images = 当前文件夹中没有受支持的图片
 ## 顶部菜单栏
 menu-file = 文件
 menu-exif = ⓘ EXIF
+menu-gps = GPS
 menu-bookmarks = 书签
 menu-group = 排序
 menu-zoom = 缩放
@@ -74,6 +75,10 @@ panel-sort-name-asc = 名称 ↑
 panel-sort-name-desc = 名称 ↓
 panel-sort-modified-asc = 修改时间 ↑
 panel-sort-modified-desc = 修改时间 ↓
+panel-sort-taken-asc = 拍摄时间 ↑
+panel-sort-taken-desc = 拍摄时间 ↓
+panel-sort-created-asc = 创建时间 ↑
+panel-sort-created-desc = 创建时间 ↓
 panel-sort-size-asc = 大小 ↑
 panel-sort-size-desc = 大小 ↓
 panel-sort-type-asc = 类型 ↑
@@ -154,6 +159,8 @@ osd-reading-dual-rtl = 阅读模式：双页（从右到左）
 osd-slideshow-started = 幻灯片：{ $secs } 秒
 osd-slideshow-stopped = 幻灯片已停止
 osd-copied-to-folder = 已复制到 { $name }
+osd-moved-to-folder = 已移动到 { $name }
+gps-unavailable-toast = 当前图片没有 GPS 位置信息
 osd-no-next-folder = 没有下一个图片文件夹
 osd-no-prev-folder = 没有上一个图片文件夹
 
@@ -162,6 +169,8 @@ error-open-image = 无法打开图片：{ $error }
 error-decode-image = 无法解码图片：{ $error }
 error-decode-hint = 请按 ←/→ 切换到其他图片
 error-copy-failed = 复制失败：{ $error }
+error-move-exists = 移动失败：目标文件夹中已存在同名文件
+error-move-failed = 移动失败：{ $error }
 error-window-title = RookieView 错误：{ $error }
 
 ## 弹窗与工具对话框
@@ -197,6 +206,8 @@ dialog-filenav-showing = 显示第 { $start }–{ $end } 项，共 { $total } �
 
 dialog-photofolders-title = 复制到照片文件夹
 dialog-photofolders-empty = 请在 config.json 中配置 photo_folders
+dialog-photofolders-move = 移动
+dialog-photofolders-open = 打开
 
 ## 双频道更新提示
 update-available = 发现新版本：v{ $version }
