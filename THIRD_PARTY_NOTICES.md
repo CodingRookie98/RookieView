@@ -23,6 +23,9 @@ cargo metadata --format-version 1 --locked
 | Asset | File Path | Source & Maintainer | License / Status |
 |:---|:---|:---|:---|
 | Inno Setup Chinese Simplified Translation (`ChineseSimplified.isl`) | `installer/windows/languages/ChineseSimplified.isl` | Zhenghan Yang (Kira), `https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation` / `jrsoftware.org/files/istrans/` | `MIT` (`Copyright (c) 2019 - 2020 kirakira`; verbatim text in [`installer/windows/languages/ChineseSimplified.LICENSE.txt`](./installer/windows/languages/ChineseSimplified.LICENSE.txt) and [`THIRD_PARTY_LICENSES.txt`](./THIRD_PARTY_LICENSES.txt)) |
+| Lucide UI icons (`*.svg`) | `assets/icons/ui/*.svg` | Lucide Contributors, `https://github.com/lucide-icons/lucide` (official `icons/` SVGs from `main`, fetched 2026-12-19) | `ISC` (Feather-derived icons also carry Feather's `MIT` notice; `Copyright (c) 2026 Lucide Icons and Contributors`; verbatim text in [`assets/icons/ui/LICENSE-lucide.txt`](./assets/icons/ui/LICENSE-lucide.txt) and [`THIRD_PARTY_LICENSES.txt`](./THIRD_PARTY_LICENSES.txt)) |
+
+> **Scope:** The Lucide ISC/MIT terms apply only to the SVG assets under `assets/icons/ui/` (their file headers record the original Lucide icon names). They do not cover the RookieView application as a whole, which remains licensed under `GPL-3.0-only`.
 
 ## Direct Third-Party Dependencies
 | Crate | Version | SPDX License | Used By | Repository / Homepage |

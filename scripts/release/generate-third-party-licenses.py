@@ -3,7 +3,7 @@
 """Generate THIRD_PARTY_LICENSES.txt from Cargo.lock and local crate sources.
 
 Covers all normal + build third-party dependencies for Windows x64 and Linux x64,
-plus bundled non-crate assets (Inno Setup ChineseSimplified.isl).
+plus bundled non-crate assets (Inno Setup ChineseSimplified.isl and Lucide UI icons).
 Byte-identical license/notice files are deduplicated by SHA-256 while preserving
 every unique copyright line, NOTICE file, and license text verbatim.
 """
@@ -178,12 +178,26 @@ def main() -> int:
                 refs.append(register_text(f"{name} {version}", lf.name, normalize_text(lf)))
         crate_entries.append((name, version, spdx, ",".join(targets_used), refs))
 
+    # Registered after the crate loop so existing crate text IDs stay stable.
+    lucide_license_path = REPO_ROOT / "assets" / "icons" / "ui" / "LICENSE-lucide.txt"
+    if not lucide_license_path.is_file():
+        print(f"Missing bundled asset license: {lucide_license_path}", file=sys.stderr)
+        return 1
+    lucide_ref = register_text(
+        "Lucide UI icons (assets/icons/ui/*.svg)",
+        "ISC (MIT for Feather-derived icons)",
+        normalize_text(lucide_license_path),
+    )
+
     lines: list[str] = []
     lines.append("RookieView Third-Party License Texts")
     lines.append("=" * 80)
     lines.append("")
     lines.append("This file contains the verbatim copyright, NOTICE, and license texts for:")
-    lines.append("  1. Bundled non-crate third-party assets (Inno Setup ChineseSimplified.isl).")
+    lines.append(
+        "  1. Bundled non-crate third-party assets "
+        "(Inno Setup ChineseSimplified.isl and Lucide UI icons)."
+    )
     lines.append(
         f"  2. Built third-party Rust crates for {TARGETS[0]} ({len(win_crates)} crates)"
     )
@@ -206,6 +220,10 @@ def main() -> int:
     lines.append(
         f"- installer/windows/languages/ChineseSimplified.isl | MIT | "
         f"Copyright (c) 2019 - 2020 kirakira | refs: {isl_ref}"
+    )
+    lines.append(
+        f"- assets/icons/ui/*.svg | ISC | "
+        f"Copyright (c) 2026 Lucide Icons and Contributors | refs: {lucide_ref}"
     )
     lines.append("")
     lines.append("Section 2: Third-Party Rust Crate Index")

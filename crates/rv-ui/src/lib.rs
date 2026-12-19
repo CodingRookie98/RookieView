@@ -4,6 +4,7 @@
 pub mod chrome;
 pub mod dialogs;
 pub mod i18n;
+pub mod icons;
 pub mod input;
 pub mod modes;
 pub mod presenter;
