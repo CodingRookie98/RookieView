@@ -448,8 +448,14 @@ fn header_and_transform_labels_are_text_only() {
         assert_eq!(tr.t("menu-hdr-unchecked"), "HDR");
         for key in ["menu-hdr-checked", "ctx-hdr-checked"] {
             let label = tr.t(key);
-            assert!(label.starts_with("HDR"), "{key} in {code} must remain HDR-labelled");
-            assert_ne!(label, "HDR", "{key} in {code} must distinguish the enabled state without glyphs");
+            assert!(
+                label.starts_with("HDR"),
+                "{key} in {code} must remain HDR-labelled"
+            );
+            assert_ne!(
+                label, "HDR",
+                "{key} in {code} must distinguish the enabled state without glyphs"
+            );
         }
         assert_eq!(tr.t("panel-transform-ccw"), ccw);
     }
