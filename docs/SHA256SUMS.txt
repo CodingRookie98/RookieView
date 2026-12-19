@@ -23,7 +23,7 @@ e641f62e05e3c5a8c213a5d86ff6a753948a134e5bf26f9d204d68587a782416  docs/assets/pr
 b2989e0f1bebaf5cecdcdfc5e850417fcf5b42eacda37b3093d2fc578b040213  docs/project/agent-team-playbook.md
 e225bb91cf7cde07e725819f4e39ab7e0706f57161ebb3e25401712909e1ef1c  docs/project/architecture.md
 1b0129c195821ece8f3f6bbd0e0ea111f6410821f0f0fb8fcd134337a5cf27ce  docs/project/backlog-v0.0.1.md
-42356e1e076a69f88bf4917cf1edf42f1287d88e4fe71daae8ed415b693c2e38  docs/project/backlog.md
+38a3c546be2647d2576d5e3e3837e4ec3a00e42e19b9706d3460b1018c4f6911  docs/project/backlog.md
 c966d2633ab51c51fcafbc371845873434d76abcd24e326be4bb19c1fc559b4d  docs/project/decisions/0001-version-numbering.md
 8671064833d4270a66b76274fbad6024291b85a3b60b526f8fe860c8368e4631  docs/project/decisions/0002-branch-management.md
 3d054385919a4dada6d52fbc53e1b592b52874ac94241cf31e028471e053c25d  docs/project/decisions/0003-open-source-license.md
@@ -32,9 +32,10 @@ c966d2633ab51c51fcafbc371845873434d76abcd24e326be4bb19c1fc559b4d  docs/project/d
 7e9bee3152d4adb003769405188370e7eb91850ad9545b4aa6fbe0d1ad36b46e  docs/project/decisions/0006-v0.1.0-logging-update-channels-i18n-installer.md
 4694f25bef391fc38b056d34c44deddbf7cc4ea2c49a252992a68639bdcc9f15  docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md
 97b770b39e20410e9369c0a83e8e85c42e2ae7111e2222b2e7b9051b928670f6  docs/project/decisions/0008-relicense-gpl-3.0-only.md
+bf797762ad12262eb8ceed100e82cbd7ef528fe6e122f154d0cc3b2699efd2be  docs/project/decisions/0009-v0.1.2-settings-signed-updater-whats-new.md
 6c7f40197d9202044060c80a9395be6f26afc5d3f67d682322d6abca2bde8968  docs/project/decisions/2026-12-16-d03-license-followup.md
 a65c28d84617958d1809245b87980ad9781393198af9daff0e6b3e30b773146c  docs/project/decisions/2026-12-16-v0.0.1-decision-proposals.md
-be51afd8e56216fdf40544c28d432974ad9c8a32365de61294225b731dd41814  docs/project/decisions/index.md
+c83fec02f4340cafa5bf843d5c8b3abcf92e58fe74c582ed4c5d62c6ed04f5a4  docs/project/decisions/index.md
 bd555fb4e115b32350e17e4960c3111b0b9d17dd9d6d4d963ccf1dbc1bf1c429  docs/project/engineering-playbook.md
 84a379110bae31fbe6eec6157f934cc5a999e93fe1e4d4d0a98ecd1d2f34831f  docs/project/evidence/s0/cropcheck.py
 cb7bc4c485360dfd82d4d2f34f1bb6d441c7d9c202e87ad8cd9113fe75e68e39  docs/project/evidence/s0/g0-main-timing.txt
@@ -53,9 +54,10 @@ e057ad6724bc3465c2cbe0685ef52ae5e19020effe5f64f8be021f0c2b1f8ca1  docs/project/p
 79bbb8177e96a26b142c62819e0e2a5bea9947c0766349a366ae4699d92644d4  docs/project/plans/2026-12-17-v0.1.0-plan.md
 ee2232ce9cde3d7092b5811be5e567e0be6921f9e41f750bd2672c678aff3191  docs/project/plans/2026-12-18-v0.1.0-polish-and-infra-plan.md
 6ad412572bfd07f594fc2b847e85ef57f4225f1a102283d3423e548ee9dd6890  docs/project/plans/2026-12-19-v0.1.1-plan.md
-7c911e4e2bc360c95648447ec7ceca510f587a17f7cbffdc7bc4c71bb300d881  docs/project/plans/index.md
+66f84fe341813c5a7319aec77948db7130b1bd5e39d557a6f2cee3e321b0f840  docs/project/plans/2026-12-19-v0.1.2-plan.md
+3759548c7c72b514bbdc32dbbd51aa40a30a2b603a3bf5562fc4fb2d033dc6ff  docs/project/plans/index.md
 248ec5dda41c659e89d169321414e961d257a756c4f48381764117ba63f28bd6  docs/project/README.md
-603748c7c40fc49d9ca3e4f8c71ce0f77288359d7a0a4fad1f5090474638edf9  docs/project/roadmap.md
+a10ad75237f2ddf8b1e0aafd293dd9020da6f2f7c4bd1e005a686c8d0a7a1be9  docs/project/roadmap.md
 344f8e679209a697cc1f12ebcf8b371fb07b249db055a352e32361e181466d76  docs/project/s2-report.md
 4d629397791d632959e1c9ec54fa0cff089af8c175ccf4fb372a7466f8cf83de  docs/project/s3-report.md
 f15df5f91785cd6d552ce15f3155dbf5188584ea57d1392d89d49227266f4f15  docs/project/spike-report.md

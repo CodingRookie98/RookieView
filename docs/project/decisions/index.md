@@ -9,4 +9,5 @@
 - [ADR-0006：v0.1.0 公开首发前工程基础设施架构：日志/崩溃、双频道更新、Fluent i18n、安装与卸载规范（Accepted）](./0006-v0.1.0-logging-update-channels-i18n-installer.md)
 - [ADR-0007：功能复刻基线版本锁定为 BandiView v8.06（Build 35311）（Accepted）](./0007-parity-baseline-bandiview-v8.06.md)
 - [ADR-0008：开源许可证切换为 GPL-3.0-only（保持宽松第三方依赖）（Accepted）](./0008-relicense-gpl-3.0-only.md)
+- [ADR-0009：v0.1.2 可扩展设置中心、Ed25519 签名自更新与双语变更说明架构（Accepted，修订 ADR-0006 更新边界）](./0009-v0.1.2-settings-signed-updater-whats-new.md)
 - [D-03 许可证追加讨论（2026-12-16）](./2026-12-16-d03-license-followup.md)

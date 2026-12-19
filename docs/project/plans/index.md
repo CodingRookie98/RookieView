@@ -6,3 +6,4 @@
 - [2026-12-18 RookieView v0.1.0 缺陷止血与工程基础设施原子实施计划（ACTIVE，Wave 4.5–6，供执行智能体直接派单）](./2026-12-18-v0.1.0-polish-and-infra-plan.md)
 - [2026-12-19 RookieView v0.1.1 全量实施计划（ACTIVE，方案 B：交互 + 图标 + Windows 系统注册）](./2026-12-19-v0.1.1-plan.md)
 - [2026-12-19 RookieView v0.1.1 全量实施计划（DONE，方案 B：交互 + 图标 + Windows 系统注册）](./2026-12-19-v0.1.1-plan.md)
+- [2026-12-19 RookieView v0.1.2 实施计划（ALIGNED，待 User Nod：可扩展设置中心 + Ed25519 签名自更新 + 双语更新说明）](./2026-12-19-v0.1.2-plan.md)
