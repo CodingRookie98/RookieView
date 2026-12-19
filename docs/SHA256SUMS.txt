@@ -18,7 +18,7 @@ e641f62e05e3c5a8c213a5d86ff6a753948a134e5bf26f9d204d68587a782416  docs/assets/pr
 9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411  docs/LICENSE-CC-BY-4.0
 2c22e39188745b02395d1a854c1a2bc1459183523dfab72ea1c46a703b5628cd  docs/project/acceptance-v0.0.1.md
 6e896a52b25b80116cd928af7855fd3013b0cd03e8edffb66bb7f1e0b2c31242  docs/project/acceptance-v0.1.0.md
-e69dd4eedc939162b6fdc7bf96d1fe70e3d3cfae9f676139f74068c0cfa73d79  docs/project/acceptance-v0.1.1.md
+7d0e04fbbc31675255a4fdced5eed9699bed5a0b631c73958a1f18bf85302478  docs/project/acceptance-v0.1.1.md
 51435f45832de66d3bd3e4ae2b9aae326d8bac84731d82ee4c60119d0f5cf72b  docs/project/acceptance-wave4-summary.md
 b2989e0f1bebaf5cecdcdfc5e850417fcf5b42eacda37b3093d2fc578b040213  docs/project/agent-team-playbook.md
 e225bb91cf7cde07e725819f4e39ab7e0706f57161ebb3e25401712909e1ef1c  docs/project/architecture.md

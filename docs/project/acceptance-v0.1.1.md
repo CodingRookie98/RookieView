@@ -104,3 +104,23 @@
 
 - 已同步：README.md / README.zh-CN.md、docs/project/roadmap.md、docs/project/backlog.md（闭合 BL-010/012/014/016/026/034，BL-035/036 标注首期/Stage 1 已交付，登记 BL-037、BL-038）、docs/guides/installation-and-data.md（§1.4 Shell 集成、§4 `--debug-log` 范围、§5.1 卸载清理）、CHANGELOG.md、docs/project/plans/2026-12-19-v0.1.1-plan.md（DONE）、docs/project/acceptance-v0.1.1.md、qa-cua/suites/v011-acceptance.md、docs/SHA256SUMS.txt。
 - 未 push、未打 tag、未创建 GitHub Release（用户未要求）。
+
+---
+
+## 9. GitHub 发布记录（2026-12-19）
+
+- **发布提交 / Tag**：`75acecd` / annotated `v0.1.1`（已推送至 `origin/main` 与 `origin/tags/v0.1.1`）。
+- **GitHub Release**：https://github.com/CodingRookie98/RookieView/releases/tag/v0.1.1 （published `2026-12-19T13:34:48Z`，非 prerelease）。
+- **Release 工作流**：run [50492651159](https://github.com/CodingRookie98/RookieView/actions/runs/50492651159) — **success**（Windows x64 / Linux x64 / Publish GitHub release and rolling update manifest 全绿）。
+- **main CI 工作流**：run [50492646899](https://github.com/CodingRookie98/RookieView/actions/runs/50492646899) — **success**（Windows x64 / Linux x64 / License & Advisory Gate）。
+- **发布资产（CI 构建；SHA-256 与 Release 的 `SHA256SUMS.txt` 及滚动清单一致）**：
+
+  | 资产 | 大小 (bytes) | SHA-256 |
+  | :--- | ---: | :--- |
+  | `RookieView-v0.1.1-win-x64.zip` | 11,272,968 | `190103cf8e56177bced4b5e7ebe3d274773594cd56a7ed2a8866207d5e646889` |
+  | `RookieView-v0.1.1-win-x64-setup.exe` | 9,537,935 | `3671757828bcfe68ba8545f22bc6ac92b10a1cf1d7496d323ab4d2d473a9e7a4` |
+  | `RookieView-v0.1.1-linux-x64.tar.gz` | 12,057,724 | `a72ce827f595cfa8525395ab0da753ff58f37c3332e7c2bc74e6f16563aec339` |
+  | `SHA256SUMS.txt` | 299 | `71ed04bbd5803cda4fb879d739f4555381477234cab89be7ac6817bd9dfb92b6` |
+
+  - 说明：CI 重建资产的哈希/大小与本地 `dist/` 不同属预期（构建环境与工具链版本差异）；对外分发以 GitHub Release 资产为准。
+- **滚动更新清单**：`update-manifest` 的 `channels.json` 已更新为 `stable.version = 0.1.1`，三个资产 URL / SHA-256 / 大小与 Release 一致；`min_supported_version = 0.0.1`；当前仅 stable 频道（Preview 未发布）。
