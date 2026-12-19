@@ -20,7 +20,7 @@ ef21fed9b40151f72f9591af24b1280a5045181359b76a051b2cb84116dadf68  docs/assets/de
 2c22e39188745b02395d1a854c1a2bc1459183523dfab72ea1c46a703b5628cd  docs/project/acceptance-v0.0.1.md
 6e896a52b25b80116cd928af7855fd3013b0cd03e8edffb66bb7f1e0b2c31242  docs/project/acceptance-v0.1.0.md
 7d0e04fbbc31675255a4fdced5eed9699bed5a0b631c73958a1f18bf85302478  docs/project/acceptance-v0.1.1.md
-fdf564ab516f289ca50cced142af9a8f140b87e7183bcefed240c21025f96e54  docs/project/acceptance-v0.1.2.md
+64b87e2f2c41791fd2f5e3ec6ddaf5d86c503014934de39d427991bedc79d80f  docs/project/acceptance-v0.1.2.md
 51435f45832de66d3bd3e4ae2b9aae326d8bac84731d82ee4c60119d0f5cf72b  docs/project/acceptance-wave4-summary.md
 b2989e0f1bebaf5cecdcdfc5e850417fcf5b42eacda37b3093d2fc578b040213  docs/project/agent-team-playbook.md
 e225bb91cf7cde07e725819f4e39ab7e0706f57161ebb3e25401712909e1ef1c  docs/project/architecture.md
@@ -56,7 +56,7 @@ e057ad6724bc3465c2cbe0685ef52ae5e19020effe5f64f8be021f0c2b1f8ca1  docs/project/p
 79bbb8177e96a26b142c62819e0e2a5bea9947c0766349a366ae4699d92644d4  docs/project/plans/2026-12-17-v0.1.0-plan.md
 ee2232ce9cde3d7092b5811be5e567e0be6921f9e41f750bd2672c678aff3191  docs/project/plans/2026-12-18-v0.1.0-polish-and-infra-plan.md
 6ad412572bfd07f594fc2b847e85ef57f4225f1a102283d3423e548ee9dd6890  docs/project/plans/2026-12-19-v0.1.1-plan.md
-edd97e5d7e79028ca95d18976c1bcff5cef70b9e50d26f6e5bd28cbdf7f21d2b  docs/project/plans/2026-12-19-v0.1.2-plan.md
+ebc74af7df6f04ff992e584e671ef3ba5017e91f86cfdb8f9cf7b1f6a115a447  docs/project/plans/2026-12-19-v0.1.2-plan.md
 3759548c7c72b514bbdc32dbbd51aa40a30a2b603a3bf5562fc4fb2d033dc6ff  docs/project/plans/index.md
 248ec5dda41c659e89d169321414e961d257a756c4f48381764117ba63f28bd6  docs/project/README.md
 9d99f02b1f07fd6e8c3e06e01df82088491614b9a8c4b79585161c2300498163  docs/project/roadmap.md

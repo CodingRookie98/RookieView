@@ -2,9 +2,9 @@
 
 - **日期**：2026-12-19 / 2026-12-20（Asia/Shanghai）
 - **版本**：`0.1.2`（Cargo workspace、Inno Setup `AppVersion`、`release-notes/v0.1.2.json`、README 徽章同步）
-- **分支 / 基线**：`feat/v0.1.2`，基于 `14dd9a3`；本轮全部实现为本地工作区改动（遵循会话约束未擅自 commit/push）
+- **分支 / 基线**：`feat/v0.1.2` → 快进 `main`，基于 `14dd9a3`；实现提交 `5f9a760..76eaa68`，annotated tag `v0.1.2`
 - **规格真相源**：[计划](./plans/2026-12-19-v0.1.2-plan.md) · [ADR-0009](./decisions/0009-v0.1.2-settings-signed-updater-whats-new.md) · [验证策略](./verification-policy.md)
-- **结论**：本地可交付（Tier 0/3、Windows 安装/便携实机 QA、WSL2 Linux K1、Full 双轮隔离审查均已完成；发布流水线首次远端运行需在推送/tag 后由 GitHub Actions 执行，未在本地冒充已验证）
+- **结论**：**已发布**（Tier 0/3、Windows 安装/便携实机 QA、WSL2 Linux K1、Full 双轮隔离审查、GitHub Release 流水线与签名滚动清单均已完成并验证；见 `9）
 
 ---
 
@@ -135,3 +135,24 @@
 - 关闭待办：`BL-023`、`BL-037`、`BL-038` → 已闭合；`BL-025` 核心清单安全项已随 v0.1.2 交付，余下 Linux 分发/后续加固保留 Open。
 - 截图：`docs/assets/preview-dark.png`、`preview-dual-page.png`、`preview-navigator-zh.png` 按 v0.1.2 新主题/单色 SVG 图标重拍；新增 `preview-settings-zh.png`（简体中文设置中心）。
 - `docs/SHA256SUMS.txt` 已按变更后的 docs 文件重新生成。
+
+---
+
+## 9. GitHub 发布记录（2026-12-19 / 2026-12-20）
+
+- **发布提交 / Tag**：`76eaa68` / annotated `v0.1.2`（已推送至 `origin/main` 与 `origin/tags/v0.1.2`；发布前代码提交 `5f9a760..76eaa68`）
+- **GitHub Release**：https://github.com/CodingRookie98/RookieView/releases/tag/v0.1.2 （published `2026-12-19T16:52:49Z`，非 prerelease）
+- **Release 工作流**：run [50512640936](https://github.com/CodingRookie98/RookieView/actions/runs/50512640936) — **success**（Linux x64 release tarball 7m53s、Windows x64 release artifacts、Publish GitHub release and rolling update manifest 17s 全绿）
+- **main CI 工作流（发布提交）**：run [50512641042](https://github.com/CodingRookie98/RookieView/actions/runs/50512641042) — **success**（Windows x64 / Linux x64 / License & Advisory Gate 全绿）
+- **发布资产（CI 构建；SHA-256 与 Release 的 `SHA256SUMS.txt` 及滚动清单一致）**：
+
+  | 资产 | 大小 (bytes) | SHA-256 |
+  | :--- | ---: | :--- |
+  | `RookieView-v0.1.2-win-x64.zip` | 12,054,288 | `4c428c181233791c9e791676c530adaeb4615f0467d8886aee3ce1db99cebd8e` |
+  | `RookieView-v0.1.2-win-x64-setup.exe` | 9,867,096 | `04eea296c2946675967ae0740fee027337c8549c0ab5f6d02cd590cd22e98ab7` |
+  | `RookieView-v0.1.2-linux-x64.tar.gz` | 12,397,007 | `5fcdee34bdf8dceb1d6f64e07eeb804df0046f308a79f0f5cc6cfb8681956503` |
+  | `SHA256SUMS.txt` | 299 | `820d9e888e8534e9a70e0e1dcfa3958e5becf7bbc61d4abd6ae7e72b9fee8e4f` |
+
+  - 说明：CI 重建资产的哈希/大小与本地 `dist/` 不同属预期（构建环境与工具链版本差异）；对外分发以 GitHub Release 资产为准。
+- **滚动更新清单**：`update-manifest` 的 `channels.json` 已更新为 `stable.version = 0.1.2`，三个资产 URL / SHA-256 / 大小与 Release 一致，内嵌 `en` 与 `zh-CN` 更新说明；`channels.json.sig`（89 字节 Base64，64 字节 Ed25519 签名）已用仓库内置生产公钥（SPKI 由 raw 32B `7d6a3420...3515d123` 构造）经 OpenSSL `pkeyutl -verify -rawin` 验证通过（`Signature Verified Successfully`）。当前仅 stable 频道（Preview 未发布）。
+- **官方 Release 资产复验**：下载 GitHub Release 三个资产 + `SHA256SUMS.txt` 校验全 OK；以官方 `setup.exe` / `zip` 参数重跑 `scripts/qa/v012-updater-and-installer.ps1` → **6/6 PASS, exit 0**（JSON：`qa-cua/runs/2026-12-20-v012-release/v012-release-qa.json`，本地忽略目录）。
