@@ -19,11 +19,19 @@ use gpui_platform::application;
 use rv_app::logging::{init_logging, install_panic_hook, redact_path_for_log};
 use rv_app::persistence::ConfigStore;
 use rv_app::platform::paths::resolve_app_paths;
-use rv_app::updater::{UpdateChecker, UreqTransport};
+use rv_app::updater::{
+    UpdateChecker, UreqTransport, cleanup_after_update, cleanup_partial_downloads,
+    detect_install_kind,
+};
+use rv_app::updater_runtime::{
+    SingleInstanceHandle, acquire_single_instance, apply_update as apply_update_runtime,
+    restart_app as restart_app_runtime, start_update_download as start_download_runtime,
+};
 use rv_core::ports::{AnimationOpener, MetadataExtractor};
 use rv_core::{
     AppConfig, BookmarkEntry, DecodedImage, DocumentList, Effect, EscAction, ImageDecoder,
-    ImageError, InputProfile, LoadId, NavBoundaryPolicy, ReadingMode, UpdateState, ViewerSession,
+    ImageError, InputProfile, LoadId, NavBoundaryPolicy, ReadingMode, UpdateInfo, ViewerSession,
+    WhatsNewPresentation, decide_whats_new_presentation,
 };
 use rv_image::{
     DefaultAnimationOpener, DefaultDecoder, ExifDateTakenProvider, ExifMetadataExtractor,
@@ -37,9 +45,10 @@ use rv_render::wgpu_engine::{
 use rv_ui::open_directory_in_os;
 use rv_ui::presenter::{SurfaceFrame, SurfaceRenderRequest, ViewportSurfaceProvider};
 use rv_ui::shell::{
-    NeighborPrefetcher, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn, PrefetchedDecode,
-    ShellConfig, ShellTelemetry, SpawnWindowFn, SurfaceProviderInit, SurfaceProviderPoller,
-    UpdateCheckerFn, ViewerShell,
+    ApplyUpdateFn, NeighborPrefetcher, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn,
+    PrefetchedDecode, RestartAppFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
+    StartUpdateDownloadFn, SurfaceProviderInit, SurfaceProviderPoller, UpdateCheckerFn,
+    ViewerShell,
 };
 use timing::TimingTrace;
 
@@ -53,6 +62,7 @@ enum ProfileOverride {
 struct CliOptions {
     show_version: bool,
     debug_log: bool,
+    post_update: bool,
     profile_override: Option<ProfileOverride>,
     target_path: Option<PathBuf>,
     unknown_flag: Option<String>,
@@ -64,6 +74,7 @@ where
 {
     let mut show_version = false;
     let mut debug_log = false;
+    let mut post_update = false;
     let mut profile_override = None;
     let mut target_path = None;
     let mut unknown_flag = None;
@@ -81,6 +92,10 @@ where
             }
             if arg == "--debug-log" {
                 debug_log = true;
+                continue;
+            }
+            if arg == "--post-update" {
+                post_update = true;
                 continue;
             }
             if arg == "--profile=classic" {
@@ -106,6 +121,7 @@ where
     CliOptions {
         show_version,
         debug_log,
+        post_update,
         profile_override,
         target_path,
         unknown_flag,
@@ -515,6 +531,13 @@ struct AppRuntime {
     metadata_extractor: Arc<dyn MetadataExtractor>,
     animation_opener: Arc<dyn AnimationOpener>,
     update_checker: UpdateCheckerFn,
+    start_update_download: Option<StartUpdateDownloadFn>,
+    apply_update: Option<ApplyUpdateFn>,
+    restart_app: Option<RestartAppFn>,
+    auto_apply_on_exit_allowed: bool,
+    ready_update: Arc<std::sync::Mutex<Option<UpdateInfo>>>,
+    stable_startup_cleanup: Option<Arc<dyn Fn() + Send + Sync>>,
+    mark_seen_callback: Option<Arc<dyn Fn() + Send + Sync>>,
     persist_bookmarks: PersistBookmarksFn,
     persist_config: PersistConfigFn,
     open_logs_dir: OpenLogsDirFn,
@@ -553,7 +576,8 @@ fn open_viewer_window(
     runtime: &Rc<AppRuntime>,
     target_path: Option<PathBuf>,
     initial_state: Option<(ViewerSession, Vec<Effect>, Option<PrefetchedDecode>)>,
-    initial_update_rx: Option<mpsc::Receiver<UpdateState>>,
+    initial_update_rx: Option<mpsc::Receiver<rv_core::UpdateCheckOutcome>>,
+    startup_whats_new: WhatsNewPresentation,
 ) {
     let bounds = Bounds::centered(None, size(px(1200.0), px(800.0)), cx);
     let bookmarks = runtime.store.load_bookmarks();
@@ -574,13 +598,40 @@ fn open_viewer_window(
 
     let spawn_rt = Rc::clone(runtime);
     let spawn_window: SpawnWindowFn = Rc::new(move |opt_path, app| {
-        open_viewer_window(app, &spawn_rt, opt_path, None, None);
+        open_viewer_window(
+            app,
+            &spawn_rt,
+            opt_path,
+            None,
+            None,
+            WhatsNewPresentation::None,
+        );
     });
     let gate_once = Arc::clone(&runtime.startup_gate_once);
     let gate_tx = runtime.startup_gate_tx.clone();
+    let stable_startup_cleanup = runtime.stable_startup_cleanup.clone();
+    let mark_seen_callback = runtime.mark_seen_callback.clone();
     let on_first_frame: Rc<dyn Fn()> = Rc::new(move || {
         gate_once.call_once(|| {
             let _ = gate_tx.try_send(());
+            if let Some(cleanup) = &stable_startup_cleanup {
+                let cleanup = Arc::clone(cleanup);
+                let _ = std::thread::Builder::new()
+                    .name("rv-post-update-cleanup".into())
+                    .spawn(move || {
+                        std::thread::sleep(Duration::from_millis(400));
+                        cleanup();
+                    });
+            }
+            if let Some(mark_seen) = &mark_seen_callback {
+                let mark_seen = Arc::clone(mark_seen);
+                let _ = std::thread::Builder::new()
+                    .name("rv-seen-marker".into())
+                    .spawn(move || {
+                        std::thread::sleep(Duration::from_millis(200));
+                        mark_seen();
+                    });
+            }
         });
     });
 
@@ -612,6 +663,12 @@ fn open_viewer_window(
         animation_opener: Some(Arc::clone(&runtime.animation_opener)),
         update_checker: Some(Arc::clone(&runtime.update_checker)),
         initial_update_rx,
+        start_update_download: runtime.start_update_download.clone(),
+        apply_update: runtime.apply_update.clone(),
+        restart_app: runtime.restart_app.clone(),
+        startup_whats_new,
+        auto_apply_on_exit_allowed: runtime.auto_apply_on_exit_allowed,
+        ready_update: Some(Arc::clone(&runtime.ready_update)),
         persist_bookmarks: Some(Arc::clone(&runtime.persist_bookmarks)),
         persist_config: Some(Arc::clone(&runtime.persist_config)),
         open_logs_dir: Some(Arc::clone(&runtime.open_logs_dir)),
@@ -673,8 +730,15 @@ fn main() {
 
     let timing = Rc::new(TimingTrace::start());
 
+    let single_instance: SingleInstanceHandle = acquire_single_instance();
     let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rookieview.exe"));
     let app_paths = resolve_app_paths(&exe_path);
+    let install_kind = detect_install_kind(&exe_path, &app_paths);
+    let exe_dir = exe_path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    cleanup_partial_downloads(install_kind, &exe_dir);
     install_panic_hook(
         app_paths.logs_dir.clone(),
         env!("CARGO_PKG_VERSION"),
@@ -682,7 +746,19 @@ fn main() {
     );
 
     let store = Arc::new(ConfigStore::new(app_paths.clone()));
-    let cfg = apply_profile_override(store.load_config(), cli.profile_override);
+    let load_info = store.load_config_info();
+    let config_existed = load_info.config_existed;
+    let loaded_config = load_info.config;
+    let prior_last_seen = loaded_config.last_seen_version.clone();
+    let mut cfg = apply_profile_override(loaded_config.clone(), cli.profile_override);
+    let current_version = env!("CARGO_PKG_VERSION");
+    let startup_whats_new = decide_whats_new_presentation(
+        current_version,
+        prior_last_seen.as_deref(),
+        config_existed,
+        cli.post_update,
+        cli.target_path.is_some(),
+    );
     let rv_log_env = std::env::var("RV_LOG").ok();
     let effective_debug =
         resolve_debug_log_active(cfg.debug_log, cli.debug_log, rv_log_env.as_deref());
@@ -693,6 +769,34 @@ fn main() {
             None
         }
     };
+    let seen_marker_needed = prior_last_seen.as_deref() != Some(current_version);
+    if seen_marker_needed {
+        cfg.last_seen_version = Some(current_version.to_owned());
+    }
+    let mark_seen_callback: Option<Arc<dyn Fn() + Send + Sync>> = if seen_marker_needed {
+        let store_seen = Arc::clone(&store);
+        let mut on_disk_cfg = loaded_config;
+        on_disk_cfg.last_seen_version = Some(current_version.to_owned());
+        Some(Arc::new(move || {
+            if let Err(err) = store_seen.save_config(&on_disk_cfg) {
+                log::warn!("failed to record last_seen_version: {err}");
+            }
+        }))
+    } else {
+        None
+    };
+    let stable_startup_cleanup: Option<Arc<dyn Fn() + Send + Sync>> = if cli.post_update {
+        let cleanup_exe = exe_path.clone();
+        Some(Arc::new(move || {
+            cleanup_after_update(install_kind, &cleanup_exe, true);
+        }))
+    } else {
+        None
+    };
+    let ready_update: Arc<std::sync::Mutex<Option<UpdateInfo>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let live_config: Arc<std::sync::Mutex<AppConfig>> =
+        Arc::new(std::sync::Mutex::new(cfg.clone()));
 
     let decoder: Arc<dyn ImageDecoder> = Arc::new(DefaultDecoder);
     let (session, initial_effects) =
@@ -711,6 +815,37 @@ fn main() {
         UpdateChecker::new(UreqTransport).check(env!("CARGO_PKG_VERSION"), app_cfg, manual)
     });
 
+    let in_app_updates_supported = install_kind.supports_in_app_update();
+    let start_update_download: Option<StartUpdateDownloadFn> = if in_app_updates_supported {
+        let exe_dir_for_download = exe_dir;
+        Some(Arc::new(move |app_cfg: &AppConfig, info: &UpdateInfo| {
+            start_download_runtime(install_kind, &exe_dir_for_download, app_cfg, info)
+        }))
+    } else {
+        None
+    };
+    let apply_update: Option<ApplyUpdateFn> = if in_app_updates_supported {
+        let exe_path_for_apply = exe_path.clone();
+        let single_for_apply = Arc::clone(&single_instance);
+        Some(Arc::new(move |_app_cfg: &AppConfig, info: &UpdateInfo| {
+            apply_update_runtime(install_kind, &exe_path_for_apply, &single_for_apply, info)
+        }))
+    } else {
+        None
+    };
+    let restart_app: RestartAppFn = {
+        let exe_path_for_restart = exe_path.clone();
+        let single_for_restart = Arc::clone(&single_instance);
+        let args_for_restart: Vec<String> = std::env::args().skip(1).collect();
+        Arc::new(move |_app_cfg: &AppConfig| {
+            restart_app_runtime(
+                &exe_path_for_restart,
+                &args_for_restart,
+                &single_for_restart,
+            )
+        })
+    };
+
     let store_for_bookmarks = Arc::clone(&store);
     let persist_bookmarks: PersistBookmarksFn = Arc::new(move |entries: &[BookmarkEntry]| {
         if let Err(err) = store_for_bookmarks.save_bookmarks(entries) {
@@ -719,9 +854,13 @@ fn main() {
     });
 
     let store_for_config = Arc::clone(&store);
+    let live_for_persist = Arc::clone(&live_config);
     let persist_config: PersistConfigFn = Arc::new(move |next_cfg: &AppConfig| {
         if let Err(err) = store_for_config.save_config(next_cfg) {
             log::warn!("failed to save config: {err}");
+        }
+        if let Ok(mut guard) = live_for_persist.lock() {
+            *guard = next_cfg.clone();
         }
     });
 
@@ -737,7 +876,7 @@ fn main() {
     let gpu_cell: GpuInitCell = Arc::new(OnceLock::new());
     let gpu_cell_bg = Arc::clone(&gpu_cell);
     let (startup_gate_tx, startup_gate_rx) = mpsc::sync_channel::<()>(1);
-    let (update_tx, initial_update_rx) = if cfg.update_auto_check {
+    let (update_tx, initial_update_rx) = if cfg.update_mode.auto_check() {
         let (tx, rx) = mpsc::sync_channel(1);
         (Some(tx), Some(rx))
     } else {
@@ -778,6 +917,13 @@ fn main() {
         metadata_extractor,
         animation_opener,
         update_checker,
+        start_update_download,
+        apply_update,
+        restart_app: Some(restart_app),
+        auto_apply_on_exit_allowed: install_kind.can_auto_apply_on_exit(),
+        ready_update: Arc::clone(&ready_update),
+        stable_startup_cleanup,
+        mark_seen_callback,
         persist_bookmarks,
         persist_config,
         open_logs_dir,
@@ -790,14 +936,39 @@ fn main() {
 
     let mut initial_state = Some((session, initial_effects, prefetched));
     let mut initial_update = initial_update_rx;
+    let ready_for_quit = Arc::clone(&ready_update);
+    let config_for_quit = Arc::clone(&live_config);
+    let single_for_quit = Arc::clone(&single_instance);
+    let exe_for_quit = exe_path;
 
     application().run(move |cx: &mut App| {
+        cx.on_app_quit(move |_cx| {
+            let auto_apply_mode = config_for_quit
+                .lock()
+                .map(|config| config.update_mode.auto_apply_on_exit())
+                .unwrap_or(false);
+            if auto_apply_mode && install_kind.can_auto_apply_on_exit() {
+                let info = ready_for_quit
+                    .lock()
+                    .ok()
+                    .and_then(|mut guard| guard.take());
+                if let Some(info) = info
+                    && let Err(err) =
+                        apply_update_runtime(install_kind, &exe_for_quit, &single_for_quit, &info)
+                {
+                    log::warn!("failed to apply update on quit: {err}");
+                }
+            }
+            async {}
+        })
+        .detach();
         open_viewer_window(
             cx,
             &runtime,
             cli.target_path.clone(),
             initial_state.take(),
             initial_update.take(),
+            startup_whats_new,
         );
         timing.mark("window_created");
         cx.activate(true);
@@ -857,6 +1028,15 @@ mod tests {
         let dbg = parse(&["--debug-log", "photo.jpg"]);
         assert!(dbg.debug_log && dbg.unknown_flag.is_none());
         assert_eq!(dbg.target_path, Some(PathBuf::from("photo.jpg")));
+
+        let post = parse(&["--post-update"]);
+        assert!(post.post_update);
+        assert!(post.target_path.is_none());
+        assert!(post.unknown_flag.is_none());
+        let post_with_path = parse(&["--post-update", "after.png"]);
+        assert!(post_with_path.post_update);
+        assert_eq!(post_with_path.target_path, Some(PathBuf::from("after.png")));
+        assert!(!parse(&["photo.jpg"]).post_update);
     }
 
     #[test]
