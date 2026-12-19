@@ -3,12 +3,13 @@
 //! extracted from `shell.rs` to keep every file well under the 1000-line limit.
 
 use std::fmt;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use fluent_bundle::FluentValue;
 use gpui::{AsyncApp, ClipboardItem, Context, MouseDownEvent, MouseMoveEvent, WeakEntity, Window};
-use rv_core::{Command, DocumentList, ImageMetadata, ViewSnapshot};
+use rv_core::{Command, ImageMetadata, ViewSnapshot};
 
 use super::ViewerShell;
 use crate::chrome::{
@@ -217,14 +218,17 @@ impl ViewerShell {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
-        let prev_index = self.session.snapshot().current_index.unwrap_or(0);
+        let (prev_index, ordered_files) = {
+            let snap = self.session.snapshot();
+            (snap.current_index.unwrap_or(0), snap.files.to_vec())
+        };
         match move_file_without_overwrite(src, dest_dir) {
             Ok(_) => {
                 let source_dir = src
                     .parent()
                     .filter(|parent| !parent.as_os_str().is_empty())
                     .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-                self.refresh_after_move(&source_dir, prev_index, src, window, cx);
+                self.refresh_after_move(&source_dir, &ordered_files, prev_index, src, window, cx);
                 let folder_name = dest_dir
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
@@ -252,39 +256,15 @@ impl ViewerShell {
     fn refresh_after_move(
         &mut self,
         source_dir: &Path,
+        ordered_files: &[PathBuf],
         prev_index: usize,
         moved_src: &Path,
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
-        match DocumentList::from_dir(source_dir) {
-            Ok(list) if !list.is_empty() => {
-                let next_index = prev_index.min(list.len() - 1);
-                if let Some(next_path) = list.files().get(next_index).cloned() {
-                    self.open_selected_path(next_path, window, cx);
-                }
-            }
-            Ok(_) => {
-                self.open_selected_path(source_dir.to_path_buf(), window, cx);
-            }
-            Err(err) => {
-                log::warn!("failed to reload source folder after move: {err}");
-                let remaining: Vec<PathBuf> = self
-                    .session
-                    .snapshot()
-                    .files
-                    .iter()
-                    .filter(|path| path.as_path() != moved_src)
-                    .cloned()
-                    .collect();
-                if remaining.is_empty() {
-                    return;
-                }
-                let next_index = prev_index.min(remaining.len() - 1);
-                if let Some(next_path) = remaining.get(next_index).cloned() {
-                    self.open_selected_path(next_path, window, cx);
-                }
-            }
+        match neighbor_after_move(ordered_files, prev_index, moved_src) {
+            Some(next_path) => self.open_selected_path(next_path, window, cx),
+            None => self.open_selected_path(source_dir.to_path_buf(), window, cx),
         }
     }
 
@@ -531,12 +511,37 @@ impl std::error::Error for MoveFileError {
     }
 }
 
-/// Move `src` into `dest_dir` without overwriting an existing destination entry.
+/// Pick the post-move selection from the pre-move ordered list.
 ///
-/// Creates `dest_dir` when missing. Tries `std::fs::rename` first and falls back to
-/// `std::fs::copy` + `std::fs::remove_file` for cross-volume moves. When the copy fallback
-/// cannot finish removing the source, the copied destination is cleaned up so the source
-/// remains authoritative.
+/// `files` and `current_index` come from the session snapshot before the move, so the order
+/// already reflects the active sort order (for example `NameDesc` or `TakenDesc`). The moved
+/// path is removed and the slot at `current_index` (clamped to the remaining length) selects
+/// the adjacent image. Returns `None` when no image remains.
+pub(crate) fn neighbor_after_move(
+    files: &[PathBuf],
+    current_index: usize,
+    moved: &Path,
+) -> Option<PathBuf> {
+    let remaining: Vec<PathBuf> = files
+        .iter()
+        .filter(|path| path.as_path() != moved)
+        .cloned()
+        .collect();
+    if remaining.is_empty() {
+        return None;
+    }
+    let next_index = current_index.min(remaining.len() - 1);
+    remaining.get(next_index).cloned()
+}
+
+/// Move `src` into `dest_dir` without ever overwriting an existing destination entry.
+///
+/// Creates `dest_dir` when missing. Tries an atomic `std::fs::hard_link` into the destination
+/// directory first, which fails with `AlreadyExists` instead of replacing an existing file.
+/// Filesystems that reject hard links (cross-volume, FAT, etc.) fall back to
+/// [`copy_file_exclusive`], which atomically creates the destination with `create_new`.
+/// If removing the source fails after either path succeeds, the newly created destination is
+/// rolled back so the source remains authoritative.
 pub fn move_file_without_overwrite(src: &Path, dest_dir: &Path) -> Result<PathBuf, MoveFileError> {
     let file_name = src.file_name().ok_or_else(|| MoveFileError::Io {
         path: src.to_path_buf(),
@@ -550,22 +555,23 @@ pub fn move_file_without_overwrite(src: &Path, dest_dir: &Path) -> Result<PathBu
         source,
     })?;
     let target = dest_dir.join(file_name);
-    if std::fs::symlink_metadata(&target).is_ok() {
-        return Err(MoveFileError::TargetExists(target));
-    }
-    match std::fs::rename(src, &target) {
-        Ok(()) => Ok(target),
-        Err(_rename_err) => {
-            if std::fs::symlink_metadata(&target).is_ok() {
-                return Err(MoveFileError::TargetExists(target));
-            }
-            if let Err(source) = std::fs::copy(src, &target) {
+
+    match std::fs::hard_link(src, &target) {
+        Ok(()) => {
+            if let Err(source) = std::fs::remove_file(src) {
                 let _ = std::fs::remove_file(&target);
                 return Err(MoveFileError::Io {
-                    path: target,
+                    path: src.to_path_buf(),
                     source,
                 });
             }
+            Ok(target)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err(MoveFileError::TargetExists(target))
+        }
+        Err(_) => {
+            copy_file_exclusive(src, &target)?;
             if let Err(source) = std::fs::remove_file(src) {
                 let _ = std::fs::remove_file(&target);
                 return Err(MoveFileError::Io {
@@ -576,6 +582,45 @@ pub fn move_file_without_overwrite(src: &Path, dest_dir: &Path) -> Result<PathBu
             Ok(target)
         }
     }
+}
+
+/// Copy `src` to a brand-new `target` using an atomic `create_new` open.
+///
+/// Returns [`MoveFileError::TargetExists`] when `target` already exists, leaving both files
+/// untouched. Any I/O failure after `target` is created removes it before returning
+/// [`MoveFileError::Io`]; `src` is never modified.
+pub(crate) fn copy_file_exclusive(src: &Path, target: &Path) -> Result<(), MoveFileError> {
+    let mut source = std::fs::File::open(src).map_err(|source| MoveFileError::Io {
+        path: src.to_path_buf(),
+        source,
+    })?;
+    let mut dest = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)
+        .map_err(|source| {
+            if source.kind() == std::io::ErrorKind::AlreadyExists {
+                MoveFileError::TargetExists(target.to_path_buf())
+            } else {
+                MoveFileError::Io {
+                    path: target.to_path_buf(),
+                    source,
+                }
+            }
+        })?;
+    let result = std::io::copy(&mut source, &mut dest)
+        .and_then(|_| dest.flush())
+        .and_then(|_| dest.sync_all());
+    if let Err(source) = result {
+        // Close the destination handle first so Windows can unlink the partial file.
+        drop(dest);
+        let _ = std::fs::remove_file(target);
+        return Err(MoveFileError::Io {
+            path: target.to_path_buf(),
+            source,
+        });
+    }
+    Ok(())
 }
 
 fn find_sibling_image_folder(current_file: &Path, next: bool) -> Option<PathBuf> {
@@ -672,5 +717,110 @@ fn open_external_target(target: &str) {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = std::process::Command::new("xdg-open").arg(target).spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos());
+            let path = std::env::temp_dir().join(format!(
+                "rookieview-shell-actions-{label}-{}-{id}-{nanos}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("create temp dir");
+            Self { path }
+        }
+
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn neighbor_after_move_uses_sorted_order_and_clamps_index() {
+        let c = PathBuf::from("c.png");
+        let b = PathBuf::from("b.png");
+        let a = PathBuf::from("a.png");
+        let name_desc = vec![c.clone(), b.clone(), a.clone()];
+        assert_eq!(neighbor_after_move(&name_desc, 0, &c), Some(b.clone()));
+        assert_eq!(neighbor_after_move(&name_desc, 2, &a), Some(b.clone()));
+        assert_eq!(neighbor_after_move(&name_desc, 99, &b), Some(a));
+        assert_eq!(neighbor_after_move(std::slice::from_ref(&c), 0, &c), None);
+        assert_eq!(neighbor_after_move(&[], 0, &c), None);
+    }
+
+    #[test]
+    fn neighbor_after_move_returns_successor_when_current_is_not_moved() {
+        let files = vec![
+            PathBuf::from("a.png"),
+            PathBuf::from("b.png"),
+            PathBuf::from("c.png"),
+        ];
+        assert_eq!(
+            neighbor_after_move(&files, 1, Path::new("other.png")),
+            Some(PathBuf::from("b.png"))
+        );
+    }
+
+    #[test]
+    fn copy_file_exclusive_creates_new_target_and_preserves_source() {
+        let dir = TempDir::new("copy-ok");
+        let src = dir.path().join("src.png");
+        let target = dir.path().join("target.png");
+        fs::write(&src, b"payload").expect("write src");
+        copy_file_exclusive(&src, &target).expect("exclusive copy should succeed");
+        assert_eq!(fs::read(&src).expect("read src"), b"payload");
+        assert_eq!(fs::read(&target).expect("read target"), b"payload");
+    }
+
+    #[test]
+    fn copy_file_exclusive_refuses_existing_target_without_overwrite() {
+        let dir = TempDir::new("copy-exists");
+        let src = dir.path().join("src.png");
+        let target = dir.path().join("target.png");
+        fs::write(&src, b"source-payload").expect("write src");
+        fs::write(&target, b"existing-payload").expect("write target");
+        let err = copy_file_exclusive(&src, &target).expect_err("existing target must be refused");
+        assert!(
+            matches!(err, MoveFileError::TargetExists(ref path) if path == &target),
+            "unexpected error: {err:?}"
+        );
+        assert_eq!(fs::read(&src).expect("read src"), b"source-payload");
+        assert_eq!(fs::read(&target).expect("read target"), b"existing-payload");
+    }
+
+    #[test]
+    fn copy_file_exclusive_missing_source_does_not_create_target() {
+        let dir = TempDir::new("copy-missing");
+        let src = dir.path().join("missing.png");
+        let target = dir.path().join("target.png");
+        let err = copy_file_exclusive(&src, &target).expect_err("missing source must fail");
+        assert!(
+            matches!(err, MoveFileError::Io { .. }),
+            "unexpected error: {err:?}"
+        );
+        assert!(!target.exists(), "failed copy must not leave a target file");
     }
 }

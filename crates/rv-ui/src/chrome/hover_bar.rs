@@ -45,11 +45,14 @@ pub fn scrubber_index_from_x(
 }
 
 /// Progress fill fraction for the scrubber at `current_index` in a list of `len`.
+///
+/// Uses the same `0..=(len - 1)` index scale as [`scrubber_index_from_x`] so the right
+/// edge of the rendered fill maps back to `current_index`.
 pub fn scrubber_fill_fraction(current_index: usize, len: usize) -> f32 {
-    if len == 0 {
+    if len <= 1 {
         return 0.0;
     }
-    ((current_index as f32 + 1.0) / len as f32).clamp(0.0, 1.0)
+    (current_index as f32 / (len - 1) as f32).clamp(0.0, 1.0)
 }
 
 /// Return the index to dispatch only when it differs from the last dispatched index.

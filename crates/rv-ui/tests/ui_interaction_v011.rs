@@ -5,11 +5,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Barrier};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fluent_bundle::FluentValue;
 use rv_core::{DocumentList, ViewerSession};
-use rv_ui::i18n::Translator;
+use rv_ui::i18n::{SUPPORTED_LOCALES, Translator};
 use rv_ui::{
     MoveFileError, ShellUiState, move_file_without_overwrite, open_map_url, scrubber_fill_fraction,
     scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed, update_notice_exif_clearance,
@@ -117,11 +118,50 @@ fn scrubber_index_from_x_rejects_empty_or_degenerate_tracks() {
 #[test]
 fn scrubber_fill_fraction_is_monotonic_and_clamped() {
     assert_eq!(scrubber_fill_fraction(0, 0), 0.0);
-    assert_eq!(scrubber_fill_fraction(0, 4), 0.25);
-    assert_eq!(scrubber_fill_fraction(1, 4), 0.5);
+    assert_eq!(scrubber_fill_fraction(0, 4), 0.0);
+    assert!((scrubber_fill_fraction(1, 4) - 1.0 / 3.0).abs() < 1e-6);
+    assert!((scrubber_fill_fraction(2, 4) - 2.0 / 3.0).abs() < 1e-6);
     assert_eq!(scrubber_fill_fraction(3, 4), 1.0);
     assert_eq!(scrubber_fill_fraction(99, 4), 1.0);
-    assert_eq!(scrubber_fill_fraction(0, 1), 1.0);
+    assert_eq!(scrubber_fill_fraction(0, 1), 0.0);
+}
+
+#[test]
+fn scrubber_fill_right_edge_maps_back_to_the_same_index() {
+    let (track_left, track_width) = (24.0_f32, 400.0_f32);
+    for len in [2_usize, 3, 4, 5, 10] {
+        for index in 0..len {
+            let fill = scrubber_fill_fraction(index, len);
+            assert!(
+                (0.0..=1.0).contains(&fill),
+                "len={len}, index={index}, fill={fill}"
+            );
+            let edge_x = track_left + track_width * fill;
+            assert_eq!(
+                scrubber_index_from_x(edge_x, track_left, track_width, len),
+                Some(index),
+                "fill right edge must map back to the same index (len={len}, index={index})"
+            );
+        }
+    }
+    // Explicit len=4 contract from the review.
+    assert_eq!(scrubber_fill_fraction(0, 4), 0.0);
+    let mid_fill = scrubber_fill_fraction(2, 4);
+    assert!((mid_fill - 0.666_666_7).abs() < 1e-6);
+    assert_eq!(
+        scrubber_index_from_x(
+            track_left + track_width * mid_fill,
+            track_left,
+            track_width,
+            4
+        ),
+        Some(2)
+    );
+    assert_eq!(scrubber_fill_fraction(3, 4), 1.0);
+    assert_eq!(
+        scrubber_index_from_x(track_left + track_width, track_left, track_width, 4),
+        Some(3)
+    );
 }
 
 #[test]
@@ -251,6 +291,66 @@ fn move_file_without_overwrite_reports_missing_source_as_io_error() {
 }
 
 #[test]
+fn concurrent_moves_to_the_same_target_never_overwrite_and_keep_loser_sources() {
+    const MOVERS: usize = 8;
+    let dir = TempDir::new("move-race");
+    let dest_dir = dir.path().join("dest");
+    fs::create_dir_all(&dest_dir).unwrap_or_else(|err| panic!("create dest dir: {err}"));
+    let mut sources = Vec::new();
+    for index in 0..MOVERS {
+        let src_dir = dir.path().join(format!("src-{index}"));
+        fs::create_dir_all(&src_dir).unwrap_or_else(|err| panic!("create src dir: {err}"));
+        let src = src_dir.join("photo.png");
+        let payload = format!("payload-{index}");
+        fs::write(&src, payload.as_bytes()).unwrap_or_else(|err| panic!("write src: {err}"));
+        sources.push((src, payload));
+    }
+    let barrier = Arc::new(Barrier::new(MOVERS));
+    let mut handles = Vec::new();
+    for (src, payload) in sources.clone() {
+        let dest_dir = dest_dir.clone();
+        let barrier = Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            let result = move_file_without_overwrite(&src, &dest_dir);
+            (payload, result)
+        }));
+    }
+    let mut winners = Vec::new();
+    let mut loser_count = 0_usize;
+    for handle in handles {
+        let (payload, result) = handle
+            .join()
+            .unwrap_or_else(|_| panic!("mover thread panicked"));
+        match result {
+            Ok(path) => {
+                assert_eq!(path, dest_dir.join("photo.png"));
+                winners.push(payload);
+            }
+            Err(MoveFileError::TargetExists(_)) => loser_count += 1,
+            Err(other) => panic!("unexpected concurrent move error: {other:?}"),
+        }
+    }
+    assert_eq!(winners.len(), 1, "exactly one concurrent mover must win");
+    assert_eq!(loser_count, MOVERS - 1);
+    let target = dest_dir.join("photo.png");
+    let target_content =
+        fs::read_to_string(&target).unwrap_or_else(|err| panic!("read winning target: {err}"));
+    assert_eq!(target_content, winners[0]);
+    for (src, payload) in sources {
+        if payload == winners[0] {
+            assert!(!src.exists(), "winner source must be removed");
+        } else {
+            assert_eq!(
+                fs::read_to_string(&src).unwrap_or_else(|err| panic!("read loser source: {err}")),
+                payload,
+                "loser source must be preserved byte-for-byte"
+            );
+        }
+    }
+}
+
+#[test]
 fn update_notice_clearance_shifts_exif_only_when_notice_visible_and_narrow() {
     assert_eq!(update_notice_exif_clearance(640.0, false), 0.0);
     assert_eq!(update_notice_exif_clearance(320.0, false), 0.0);
@@ -323,4 +423,34 @@ fn new_interaction_i18n_keys_resolve_in_en_and_zh_without_bidi_isolates() {
         assert!(!failed.contains('\u{2068}') && !failed.contains('\u{2069}'));
     }
     assert_eq!(Translator::new("en").t("menu-gps"), "GPS");
+}
+
+#[test]
+fn locale_sources_are_free_of_legacy_symbol_glyphs() {
+    const LEGACY_UI_GLYPHS: &[char] = &[
+        '🖼', '📁', '📋', '☰', '✏', 'ⓘ', '✕', '⧉', '↻', '↺', '◀', '▶', '⛶', '⤢', '❐', '□', '✓', '✔',
+    ];
+    for spec in SUPPORTED_LOCALES {
+        for &glyph in LEGACY_UI_GLYPHS {
+            assert!(
+                !spec.ftl_source.contains(glyph),
+                "locale `{}` still contains legacy symbol glyph {glyph:?}",
+                spec.code
+            );
+        }
+    }
+}
+
+#[test]
+fn header_and_transform_labels_are_text_only() {
+    for (code, ccw) in [("en", "CCW"), ("zh-CN", "逆时针")] {
+        let tr = Translator::new(code);
+        assert_eq!(tr.t("menu-hdr-unchecked"), "HDR");
+        for key in ["menu-hdr-checked", "ctx-hdr-checked"] {
+            let label = tr.t(key);
+            assert!(label.starts_with("HDR"), "{key} in {code} must remain HDR-labelled");
+            assert_ne!(label, "HDR", "{key} in {code} must distinguish the enabled state without glyphs");
+        }
+        assert_eq!(tr.t("panel-transform-ccw"), ccw);
+    }
 }
