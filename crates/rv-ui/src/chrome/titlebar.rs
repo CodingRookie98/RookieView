@@ -10,6 +10,7 @@ use gpui::{
 use rv_core::{Command, ViewSnapshot};
 
 use super::ChromeFrameParams;
+use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::title::format_window_title_localized;
@@ -43,7 +44,11 @@ pub(super) fn render_titlebar(
     };
     let palette = params.palette;
     let title = format_window_title_localized(snap, params.version, params.translator);
-    let max_label = if params.is_maximized { "❐" } else { "□" };
+    let max_glyph = if params.is_maximized {
+        UiIcon::Copy
+    } else {
+        UiIcon::Square
+    };
 
     let drag_region = attach_drag_fallback(
         div()
@@ -104,7 +109,11 @@ pub(super) fn render_titlebar(
                 .child(win_button(
                     WinButtonSpec {
                         id: "rv-win-fs",
-                        label: if params.is_fullscreen { "⤢" } else { "⛶" },
+                        glyph: if params.is_fullscreen {
+                            UiIcon::Shrink
+                        } else {
+                            UiIcon::Expand
+                        },
                         danger: false,
                         nc_area: None,
                         is_fullscreen: params.is_fullscreen,
@@ -116,7 +125,7 @@ pub(super) fn render_titlebar(
                 .child(win_button(
                     WinButtonSpec {
                         id: "rv-win-min",
-                        label: "—",
+                        glyph: UiIcon::Minus,
                         danger: false,
                         nc_area: Some(WindowControlArea::Min),
                         is_fullscreen: params.is_fullscreen,
@@ -128,7 +137,7 @@ pub(super) fn render_titlebar(
                 .child(win_button(
                     WinButtonSpec {
                         id: "rv-win-max",
-                        label: max_label,
+                        glyph: max_glyph,
                         danger: false,
                         nc_area: Some(WindowControlArea::Max),
                         is_fullscreen: params.is_fullscreen,
@@ -144,7 +153,7 @@ pub(super) fn render_titlebar(
                 .child(win_button(
                     WinButtonSpec {
                         id: "rv-win-close",
-                        label: "✕",
+                        glyph: UiIcon::X,
                         danger: true,
                         nc_area: Some(WindowControlArea::Close),
                         is_fullscreen: params.is_fullscreen,
@@ -159,7 +168,7 @@ pub(super) fn render_titlebar(
 
 struct WinButtonSpec {
     id: &'static str,
-    label: &'static str,
+    glyph: UiIcon,
     danger: bool,
     nc_area: Option<WindowControlArea>,
     is_fullscreen: bool,
@@ -184,11 +193,10 @@ fn win_button(
         .flex()
         .items_center()
         .justify_center()
-        .text_xs()
         .text_color(rgb(palette.win_btn_text))
         .cursor_pointer()
         .hover(move |s| s.bg(hover_bg))
-        .child(spec.label);
+        .child(icon(spec.glyph, 14.0, palette.win_btn_text));
 
     #[cfg(target_os = "windows")]
     if !spec.is_fullscreen

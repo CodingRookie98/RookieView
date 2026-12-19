@@ -8,6 +8,7 @@ use rv_core::{Command, ViewSnapshot};
 
 use crate::chrome::action_button;
 use crate::i18n::Translator;
+use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::UiAction;
@@ -49,6 +50,7 @@ pub fn render_photo_folders_panel(
     palette: &ThemePalette,
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
+    let close_hover = palette.btn_hover;
     let header = div()
         .flex()
         .flex_row()
@@ -63,18 +65,21 @@ pub fn render_photo_folders_panel(
         .child(
             div()
                 .id("rv-photo-folders-close")
+                .flex()
+                .items_center()
+                .justify_center()
                 .px_2()
                 .py_1()
                 .rounded_sm()
                 .bg(rgb(palette.btn_bg))
                 .text_color(rgb(palette.btn_text))
-                .text_xs()
                 .cursor_pointer()
+                .hover(move |s| s.bg(rgb(close_hover)))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.handle_ui_action(UiAction::CloseTopPanel, window, cx);
                 }))
-                .child("×"),
+                .child(icon(UiIcon::X, 12.0, palette.btn_text)),
         );
 
     let slots = valid_photo_folder_slots(snap.photo_folders);

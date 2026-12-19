@@ -17,6 +17,7 @@ use gpui::{
 use rv_core::{Command, LoadState, OverlayState, ViewSnapshot};
 
 use crate::i18n::Translator;
+use crate::icons::{UiIcon, icon};
 use crate::input::InputAction;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
@@ -149,6 +150,51 @@ pub(crate) fn action_button(
             this.handle_ui_action(action.clone(), window, cx);
         }))
         .child(label.into())
+}
+
+/// Icon-only counterpart of [`action_button`] sharing its hot-area and palette states.
+pub(crate) fn icon_action_button(
+    id: impl Into<gpui::ElementId>,
+    glyph: UiIcon,
+    glyph_px: f32,
+    active: bool,
+    palette: &ThemePalette,
+    action: UiAction,
+    cx: &mut Context<ViewerShell>,
+) -> Stateful<gpui::Div> {
+    let bg = if active {
+        palette.btn_active_bg
+    } else {
+        palette.btn_bg
+    };
+    let hover_bg = if active {
+        palette.btn_active_hover
+    } else {
+        palette.btn_hover
+    };
+    let text_color = if active {
+        palette.btn_active_text
+    } else {
+        palette.btn_text
+    };
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .px_2()
+        .py(px(3.0))
+        .rounded_sm()
+        .bg(rgb(bg))
+        .text_color(rgb(text_color))
+        .cursor_pointer()
+        .hover(move |s| s.bg(rgb(hover_bg)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.handle_ui_action(action.clone(), window, cx);
+        }))
+        .child(icon(glyph, glyph_px, text_color))
 }
 
 /// Update bottom/top hover zones and return `(should_notify, should_schedule_grace)`.

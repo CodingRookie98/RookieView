@@ -4,6 +4,7 @@
 use gpui::{AnyElement, Context, MouseButton, SharedString, div, prelude::*, px, rgb, rgba};
 use rv_core::{AnimationState, Command, ViewSnapshot};
 
+use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::UiAction;
@@ -45,25 +46,29 @@ pub fn animation_frame_label(anim: &AnimationState) -> String {
 
 fn anim_button(
     id: &'static str,
-    label: &'static str,
+    glyph: UiIcon,
     cmd: Command,
     palette: &ThemePalette,
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
+    let hover_bg = palette.btn_hover;
     div()
         .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
         .px_2()
         .py_1()
         .rounded_sm()
         .bg(rgb(palette.btn_bg))
-        .text_xs()
         .text_color(rgb(palette.btn_text))
         .cursor_pointer()
+        .hover(move |s| s.bg(rgb(hover_bg)))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(cx.listener(move |this, _, window, cx| {
             this.handle_ui_action(UiAction::Dispatch(cmd.clone()), window, cx);
         }))
-        .child(label)
+        .child(icon(glyph, 14.0, palette.btn_text))
         .into_any_element()
 }
 
@@ -104,7 +109,11 @@ pub fn render_animation_bar(
     }
 
     let segments = animation_progress_segments(snap.animation);
-    let play_label = if snap.animation.playing { "II" } else { "▶" };
+    let play_glyph = if snap.animation.playing {
+        UiIcon::Pause
+    } else {
+        UiIcon::Play
+    };
     let frame_label: SharedString = animation_frame_label(snap.animation).into();
 
     let progress_row = div()
@@ -150,7 +159,7 @@ pub fn render_animation_bar(
         .gap_1()
         .child(anim_button(
             "rv-anim-play-pause",
-            play_label,
+            play_glyph,
             Command::AnimTogglePlay,
             palette,
             cx,
@@ -164,35 +173,35 @@ pub fn render_animation_bar(
         )
         .child(anim_button(
             "rv-anim-first",
-            "|◀",
+            UiIcon::SkipBack,
             Command::AnimFirstFrame,
             palette,
             cx,
         ))
         .child(anim_button(
             "rv-anim-prev",
-            "−",
+            UiIcon::Minus,
             Command::AnimPrevFrame,
             palette,
             cx,
         ))
         .child(anim_button(
             "rv-anim-next",
-            "+",
+            UiIcon::Plus,
             Command::AnimNextFrame,
             palette,
             cx,
         ))
         .child(anim_button(
             "rv-anim-last",
-            "▶|",
+            UiIcon::SkipForward,
             Command::AnimLastFrame,
             palette,
             cx,
         ))
         .child(anim_button(
             "rv-anim-reset",
-            "×",
+            UiIcon::X,
             Command::AnimFirstFrame,
             palette,
             cx,

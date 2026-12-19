@@ -253,3 +253,97 @@ fn lucide_license_is_present_with_copyright_and_grant() {
     assert!(license.contains("Lucide Icons and Contributors"));
     assert!(license.contains("Permission to use, copy, modify"));
 }
+
+const LEGACY_UI_GLYPHS: &[char] = &[
+    '🖼', '📁', '📋', '☰', '✏', 'ⓘ', '✕', '⧉', '↻', '◀', '▶', '⛶', '⤢', '×', '—', '－', '＋', '−',
+    '❐', '□',
+];
+
+fn src_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+}
+
+fn scanned_ui_source_files() -> Vec<PathBuf> {
+    let src = src_dir();
+    let chrome = src.join("chrome");
+    let mut files: Vec<PathBuf> = fs::read_dir(&chrome)
+        .unwrap_or_else(|err| panic!("cannot read {}: {err}", chrome.display()))
+        .map(|entry| {
+            entry
+                .unwrap_or_else(|err| panic!("cannot enumerate {}: {err}", chrome.display()))
+                .path()
+        })
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "chrome source directory is empty");
+    files.push(src.join("modes").join("animation_bar.rs"));
+    for dialog in [
+        "about.rs",
+        "photo_folders.rs",
+        "bookmarks.rs",
+        "file_navigator.rs",
+    ] {
+        files.push(src.join("dialogs").join(dialog));
+    }
+    files
+}
+
+fn icon_replacement_source_files() -> Vec<PathBuf> {
+    let src = src_dir();
+    let mut files = vec![
+        src.join("chrome").join("context_menu.rs"),
+        src.join("chrome").join("exif_overlay.rs"),
+        src.join("chrome").join("hover_bar.rs"),
+        src.join("chrome").join("menubar.rs"),
+        src.join("chrome").join("titlebar.rs"),
+        src.join("modes").join("animation_bar.rs"),
+    ];
+    for dialog in [
+        "about.rs",
+        "photo_folders.rs",
+        "bookmarks.rs",
+        "file_navigator.rs",
+    ] {
+        files.push(src.join("dialogs").join(dialog));
+    }
+    files
+}
+
+#[test]
+fn ui_sources_are_free_of_legacy_symbol_glyphs() {
+    for path in scanned_ui_source_files() {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|err| panic!("cannot read {}: {err}", path.display()));
+        for &glyph in LEGACY_UI_GLYPHS {
+            assert!(
+                !source.contains(glyph),
+                "{} still contains legacy glyph {glyph:?}",
+                path.display()
+            );
+        }
+    }
+}
+
+#[test]
+fn icon_replacement_sites_use_the_icons_module() {
+    for path in icon_replacement_source_files() {
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|err| panic!("cannot read {}: {err}", path.display()));
+        assert!(
+            source.contains("crate::icons"),
+            "{} does not import the icons module",
+            path.display()
+        );
+        assert!(
+            source.contains("UiIcon::"),
+            "{} does not reference a UiIcon variant",
+            path.display()
+        );
+        assert!(
+            source.contains("icon(") || source.contains("icon_action_button("),
+            "{} does not render an embedded SVG icon",
+            path.display()
+        );
+    }
+}

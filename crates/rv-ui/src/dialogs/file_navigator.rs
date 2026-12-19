@@ -12,6 +12,7 @@ use gpui::{
 use rv_core::{Command, SortOrder, ViewSnapshot};
 
 use crate::i18n::Translator;
+use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{FileNavViewMode, ShellUiState, UiAction};
@@ -135,6 +136,56 @@ fn action_button(
             this.handle_ui_action(action.clone(), window, cx);
         }))
         .child(label.into())
+        .into_any_element()
+}
+
+fn icon_action_button(
+    id: &'static str,
+    glyph: UiIcon,
+    active: bool,
+    palette: &ThemePalette,
+    action: UiAction,
+    cx: &mut Context<ViewerShell>,
+) -> AnyElement {
+    let bg = if active {
+        palette.btn_active_bg
+    } else {
+        palette.btn_bg
+    };
+    let border = if active {
+        palette.btn_active_border
+    } else {
+        palette.btn_border
+    };
+    let hover_bg = if active {
+        palette.btn_active_hover
+    } else {
+        palette.btn_hover
+    };
+    let text_color = if active {
+        palette.btn_active_text
+    } else {
+        palette.btn_text
+    };
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .justify_center()
+        .px_2()
+        .py_1()
+        .rounded_sm()
+        .bg(rgb(bg))
+        .border_1()
+        .border_color(rgb(border))
+        .text_color(rgb(text_color))
+        .cursor_pointer()
+        .hover(move |s| s.bg(rgb(hover_bg)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.handle_ui_action(action.clone(), window, cx);
+        }))
+        .child(icon(glyph, 12.0, text_color))
         .into_any_element()
 }
 
@@ -427,9 +478,9 @@ pub fn render_file_navigator_modal(
                     palette,
                     cx,
                 ))
-                .child(action_button(
+                .child(icon_action_button(
                     "rv-nav-close",
-                    "×",
+                    UiIcon::X,
                     false,
                     palette,
                     UiAction::CloseModal,

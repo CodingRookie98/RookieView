@@ -5,8 +5,9 @@ use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb, rgba};
 use rv_core::{Command, ViewSnapshot};
 
-use super::action_button;
+use super::{action_button, icon_action_button};
 use crate::i18n::Translator;
+use crate::icons::UiIcon;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{UiAction, UiModalKind};
@@ -184,9 +185,10 @@ pub(super) fn render_hover_bar(
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(action_button(
+                        .child(icon_action_button(
                             "rv-hb-zout",
-                            "－",
+                            UiIcon::Minus,
+                            14.0,
                             false,
                             palette,
                             UiAction::Dispatch(Command::ViewZoomTo(zoom_out_target)),
@@ -200,9 +202,10 @@ pub(super) fn render_hover_bar(
                             UiAction::Dispatch(Command::ViewActualSize),
                             cx,
                         ))
-                        .child(action_button(
+                        .child(icon_action_button(
                             "rv-hb-zin",
-                            "＋",
+                            UiIcon::Plus,
+                            14.0,
                             false,
                             palette,
                             UiAction::Dispatch(Command::ViewZoomTo(zoom_in_target)),
@@ -210,9 +213,10 @@ pub(super) fn render_hover_bar(
                         )),
                 )
                 .child(sep(palette))
-                .child(action_button(
+                .child(icon_action_button(
                     "rv-hb-rotate",
-                    "↻",
+                    UiIcon::RotateCw,
+                    14.0,
                     false,
                     palette,
                     UiAction::Dispatch(Command::RotateCw),
@@ -225,17 +229,19 @@ pub(super) fn render_hover_bar(
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(action_button(
+                        .child(icon_action_button(
                             "rv-hb-prev",
-                            "◀",
+                            UiIcon::ChevronLeft,
+                            14.0,
                             false,
                             palette,
                             UiAction::Dispatch(Command::NavPrev),
                             cx,
                         ))
-                        .child(action_button(
+                        .child(icon_action_button(
                             "rv-hb-next",
-                            "▶",
+                            UiIcon::ChevronRight,
+                            14.0,
                             false,
                             palette,
                             UiAction::Dispatch(Command::NavNext),
@@ -249,9 +255,10 @@ pub(super) fn render_hover_bar(
                         .flex()
                         .items_center()
                         .gap_1()
-                        .child(action_button(
+                        .child(icon_action_button(
                             "rv-hb-preset-down",
-                            "-",
+                            UiIcon::Minus,
+                            14.0,
                             false,
                             palette,
                             UiAction::Dispatch(Command::ViewZoomTo(zoom_out_target)),
@@ -268,9 +275,10 @@ pub(super) fn render_hover_bar(
                             UiAction::Dispatch(Command::ViewFit),
                             cx,
                         ))
-                        .child(action_button(
+                        .child(icon_action_button(
                             "rv-hb-preset-up",
-                            "+",
+                            UiIcon::Plus,
+                            14.0,
                             false,
                             palette,
                             UiAction::Dispatch(Command::ViewZoomTo(zoom_in_target)),

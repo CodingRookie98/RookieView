@@ -7,8 +7,9 @@ use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb};
 use rv_core::{Command, FitPolicy, OverlayState, ResampleFilterKind, SortOrder, ViewSnapshot};
 
 use super::titlebar::TITLEBAR_HEIGHT;
-use super::{ChromeFrameParams, action_button};
+use super::{ChromeFrameParams, action_button, icon_action_button};
 use crate::i18n::Translator;
+use crate::icons::UiIcon;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, TopPanelKind, UiAction};
@@ -323,9 +324,10 @@ pub(super) fn render_active_top_panel(
                     .border_color(rgb(palette.surface_divider))
                     .pb_1()
                     .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
-                    .child(action_button(
+                    .child(icon_action_button(
                         "rv-panel-close",
-                        "✕",
+                        UiIcon::X,
+                        12.0,
                         false,
                         palette,
                         UiAction::CloseTopPanel,

@@ -6,6 +6,7 @@ use rv_core::{Command, OverlayState, SortOrder, ViewSnapshot};
 
 use super::ChromeFrameParams;
 use crate::i18n::Translator;
+use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, TopPanelKind, UiAction, UiModalKind};
@@ -68,49 +69,49 @@ pub(super) fn render_context_menu(
         .border_color(rgb(palette.surface_border))
         .child(quick_icon(
             "rv-cm-q-img",
-            "🖼",
+            UiIcon::Image,
             palette,
             UiAction::ToggleTopPanel(TopPanelKind::Image),
             cx,
         ))
         .child(quick_icon(
             "rv-cm-q-dir",
-            "📁",
+            UiIcon::Folder,
             palette,
             UiAction::RevealInExplorer,
             cx,
         ))
         .child(quick_icon(
             "rv-cm-q-copy",
-            "📋",
+            UiIcon::Copy,
             palette,
             UiAction::CopyImagePathToClipboard,
             cx,
         ))
         .child(quick_icon(
             "rv-cm-q-list",
-            "☰",
+            UiIcon::List,
             palette,
             UiAction::OpenModal(UiModalKind::FileNavigator),
             cx,
         ))
         .child(quick_icon(
             "rv-cm-q-edit",
-            "✏",
+            UiIcon::Pencil,
             palette,
             UiAction::OpenExternalEditor,
             cx,
         ))
         .child(quick_icon(
             "rv-cm-q-about",
-            "ⓘ",
+            UiIcon::Info,
             palette,
             UiAction::OpenModal(UiModalKind::About),
             cx,
         ))
         .child(quick_icon(
             "rv-cm-q-close",
-            "✕",
+            UiIcon::X,
             palette,
             UiAction::Dispatch(Command::CloseOverlays),
             cx,
@@ -344,7 +345,7 @@ fn menu_sep(palette: &ThemePalette) -> impl IntoElement {
 
 fn quick_icon(
     id: &'static str,
-    icon: &'static str,
+    glyph: UiIcon,
     palette: &ThemePalette,
     action: UiAction,
     cx: &mut Context<ViewerShell>,
@@ -353,7 +354,7 @@ fn quick_icon(
     div()
         .id(id)
         .w(px(30.0))
-        .h(px(26.0))
+        .h(px(30.0))
         .rounded_sm()
         .bg(rgb(palette.btn_bg))
         .text_color(rgb(palette.btn_text))
@@ -367,7 +368,7 @@ fn quick_icon(
             this.handle_ui_action(UiAction::Dispatch(Command::CloseOverlays), window, cx);
             this.handle_ui_action(action.clone(), window, cx);
         }))
-        .child(icon)
+        .child(icon(glyph, 16.0, palette.btn_text))
 }
 
 fn mini_rot_btn(
@@ -410,10 +411,12 @@ fn menu_row(
         .id(id)
         .px_2()
         .py(px(3.0))
+        .min_h(px(22.0))
         .rounded_sm()
         .flex()
         .items_center()
         .justify_between()
+        .gap_2()
         .cursor_pointer()
         .hover(move |s| s.bg(rgb(hover_bg)).text_color(rgb(hover_fg)))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

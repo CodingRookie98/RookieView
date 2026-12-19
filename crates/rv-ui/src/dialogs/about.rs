@@ -10,6 +10,7 @@ use rv_core::{
 };
 
 use crate::i18n::Translator;
+use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::{APP_AUTHOR, APP_REPO_URL, ThemePalette};
 use crate::ui_actions::UiAction;
@@ -230,19 +231,21 @@ pub fn render_about_modal(
                         .child(
                             div()
                                 .id("rv-about-close-x")
+                                .flex()
+                                .items_center()
+                                .justify_center()
                                 .px_2()
                                 .py_1()
                                 .rounded_sm()
                                 .bg(rgb(palette.btn_bg))
                                 .text_color(rgb(palette.btn_text))
-                                .text_xs()
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(rgb(close_hover)))
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.handle_ui_action(UiAction::CloseModal, window, cx);
                                 }))
-                                .child("×"),
+                                .child(icon(UiIcon::X, 12.0, palette.btn_text)),
                         ),
                 )
                 .child(

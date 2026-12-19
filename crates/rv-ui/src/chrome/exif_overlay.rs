@@ -8,6 +8,7 @@ use rv_core::{Command, FitPolicy, ImageMetadata, LoadState, ReadingMode, ViewSna
 use super::osd_and_status::{update_notice_exif_clearance, update_notice_visible};
 use super::{ChromeFrameParams, top_chrome_height};
 use crate::i18n::Translator;
+use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
@@ -71,21 +72,21 @@ pub(super) fn render_exif_overlay(
                 .pb_1()
                 .child(circle_btn(
                     "rv-exif-close",
-                    "✕",
+                    UiIcon::X,
                     palette,
                     UiAction::Dispatch(Command::ToggleExifOverlay),
                     cx,
                 ))
                 .child(circle_btn(
                     "rv-exif-copy",
-                    "⧉",
+                    UiIcon::Copy,
                     palette,
                     UiAction::CopyExifToClipboard,
                     cx,
                 ))
                 .child(circle_btn(
                     "rv-exif-nav",
-                    "☰",
+                    UiIcon::List,
                     palette,
                     UiAction::OpenModal(UiModalKind::FileNavigator),
                     cx,
@@ -268,7 +269,7 @@ fn meta_line(label: &str, value: &str, palette: &ThemePalette) -> gpui::Div {
 
 fn circle_btn(
     id: &'static str,
-    label: &'static str,
+    glyph: UiIcon,
     palette: &ThemePalette,
     action: UiAction,
     cx: &mut Context<ViewerShell>,
@@ -283,7 +284,6 @@ fn circle_btn(
         .flex()
         .items_center()
         .justify_center()
-        .text_xs()
         .text_color(rgb(palette.btn_text))
         .cursor_pointer()
         .hover(move |s| s.bg(rgb(hover_bg)))
@@ -291,7 +291,7 @@ fn circle_btn(
         .on_click(cx.listener(move |this, _, window, cx| {
             this.handle_ui_action(action.clone(), window, cx);
         }))
-        .child(label)
+        .child(icon(glyph, 13.0, palette.btn_text))
 }
 
 fn format_file_size(bytes: u64) -> String {
