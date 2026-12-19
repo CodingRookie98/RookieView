@@ -224,7 +224,7 @@ v010-smoke 只覆盖 T-03/T-05/T-06；T-01/T-02/T-04/T-07/T-08 在本轮未重�
 
 ### 9.4 仍未清零（正式发布前）
 
-1. **K3 视觉/交互仍 PARTIAL**；最终二进制尚未重跑全量 Tier 3（按 verification-policy 需清零或经用户显式豁免）。
+1. **Linux 暂缓 / K3 已显式豁免（2026-12-19 用户决策）**：`v0.1.0` 暂不做官方 Linux 支持，K3 视觉与交互验收显式豁免并暂缓（已在 `README.md` 与 `docs/guides/installation-and-data.md` 对外披露为“暂缓 / 实验性”）。Windows 最终二进制尚未重跑全量 Tier 3（A–J、T-01/02/04/07/08 等）；如需在发版前补跑或豁免，请以发布前最终确认为准。
 2. **合规/隐私议题已按方案 A 完成收口（`BL-022` Closed）**：已移除 S0 整屏截图并脱敏 25 个文件中的本机路径/用户名；新增 `docs/LICENSE-CC-BY-4.0` 正文与适用范围说明；补 `ChineseSimplified.LICENSE.txt`（MIT）与图标商标/非 Apache-2.0 授权边界；生成 `THIRD_PARTY_LICENSES.txt`（416 个 Win/Linux 构建 crate + MIT 译文原文，纳入 zip/Inno/tar.gz/install-user.sh）；公开入口“零 GPL”已精确化为“仅 Apache-2.0 兼容依赖”。已新建无历史污染的 orphan 分支 `clean-main`（原 `main` 保留在本地未改动）。注意：新增 `THIRD_PARTY_LICENSES.txt` 后，若对外发版需重新打包 zip/setup/tar.gz 以包含该文件（详见 release workflow）。
 3. **GitHub 侧动作未执行**：建仓、首次 CI 实跑（`ci.yml`）、`release.yml` 首次实跑；滚动 `update-manifest` release 尚未创建，默认更新 URL 仍会返回 404；K3/安装器交互路径等需在正式发布前确认。
 4. **未打 tag/未 push/未建仓**：需用户最终确认后执行（在合规议题决定之后）。

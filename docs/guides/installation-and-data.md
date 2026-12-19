@@ -24,7 +24,9 @@ RookieView 在 Windows（64 位 `x86_64`）上提供三种互不冲突的部署�
 
 ---
 
-## 2. Linux 用户级安装（Rootless / XDG）
+## 2. Linux 用户级安装（Rootless / XDG，暂缓 / 实验性）
+
+> **支持状态提示（`v0.1.0`）**：`v0.1.0` **暂不提供官方 Linux 桌面支持**。以下脚本与构建产物仅完成编译与 XDG 安装/卸载验证（K1/K2），GUI 视觉与交互验收（K3）已暂缓豁免，仅供开发者自行源码编译体验。
 
 Linux 版本通过仓库内置的用户级安装脚本 [`installer/linux/install-user.sh`](../../installer/linux/install-user.sh) 部署，无需 `root` 权限：
 

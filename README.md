@@ -1,30 +1,146 @@
-# RookieView
+<p align="center">
+  <img src="assets/icons/hicolor/128x128/apps/io.rookieview.RookieView.png" width="96" height="96" alt="RookieView icon" />
+</p>
 
-基于 **Rust + GPUI** 的极简跨平台高速本地看图器（功能复刻基线锁定：**BandiView v8.06 Professional，Build 35311，2026-12-09**，详见 [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)）。
+<h1 align="center">RookieView</h1>
+
+<p align="center">
+  基于 <strong>Rust + GPUI + wgpu</strong> 的轻量、高速、隐私优先本地看图器
+</p>
+
+<p align="center">
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.0-blue" alt="Version v0.1.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-green" alt="License Apache-2.0" /></a>
+  <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
+  <img src="https://img.shields.io/badge/Linux-Paused%20(Experimental)-orange" alt="Linux Paused" />
+</p>
+
+---
+
+**RookieView** 旨在提供一个启动快、渲染锐利、键盘优先、零遥测的开源本地看图器，长期功能基线对标 **BandiView v8.06 Professional**（`Build 35311`，详见 [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)）。
 
 - **作者**：`CodingRookie98` · **官方仓库**：[https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
+- **项目阶段**：`v0.1.0`（Windows x64 日常可用版，首次公开发布收口中）
 
-## 安装、目录布局与卸载
+---
 
-- 完整指南（Per-User / Per-Machine / 绿色便携版 `portable.flag` / Linux XDG 目录 / 日志脱敏 / 卸载数据保留策略）：[安装、目录布局与卸载指南](docs/guides/installation-and-data.md)
+## 平台支持状态
 
-## 运行环境要求
+| 平台 | 状态 | 说明 |
+| :--- | :---: | :--- |
+| **Windows 10 / 11 (`x86_64`)** | **主力支持** | 默认安装版（Per-User / Per-Machine）、绿色便携版与 CLI 伴随程序均已实测通过 |
+| **Linux (`x86_64`)** | **暂缓 / 实验性** | `v0.1.0` **暂不提供官方 Linux 支持**；编译与 XDG 安装脚本（K1/K2）已通过 WSL2 验证，但 **GUI 视觉与交互验收（K3）已暂缓豁免**，Linux 侧后续按需重启（跟踪项：`BL-024`） |
+| **macOS** | **暂未支持** | 暂无实测设备，仅保持核心模块（`rv-core` / `rv-image`）纯 Rust 零平台污染 |
 
-- **操作系统**：Windows 10 / Windows 11（64 位 `x86_64`），或 Linux `x86_64`（支持 XDG 用户级脚本 [`installer/linux/install-user.sh`](installer/linux/install-user.sh)）
-- **Windows C 运行库（CRT）**：需要系统已安装 **Microsoft Visual C++ 2015–2022 Redistributable (x64)**（`VCRUNTIME140.dll`）；若系统未安装，Windows 安装向导会主动检测并引导下载。
-  - **为什么保持动态链接（`/MD`）**：绝大多数日常 Windows PC 已预装该运行库；相比为了极少数全新裸机而使用静态 CRT（`+crt-static` / `/MT`），保持 `/MD` 更利于后续版本（`v0.2.0` 起）平滑接入 C/C++ 原生解码库（`LibRaw` 等）与系统扩展，避免跨 DLL 堆冲突。如果开源发布后用户对“零外部运行库裸机绿包”有明确需求，再按需评估切换静态链接或提供独立静态构建变体。
+---
+
+## 已实现功能（`v0.1.0`）
+
+### 图像解码与浏览
+- **10 种图像格式解码**：PNG、JPEG（`.jpg` / `.jpeg`）、BMP、WebP、GIF、TIFF、ICO、TGA、QOI、PNM（基于 `image 0.25.10`），自动修正 **EXIF 方向**，对损坏/空/伪造/超限文件具备非崩溃错误保护。
+- **高速同目录浏览**：单层目录扫描与自然文件名排序，支持 `Left`/`Right`、`Home`/`End`、`PageUp`/`PageDown`、`Ctrl+O` 原生文件对话框与拖拽打开。
+- **即时文件导航器（`Enter`）**：支持列表/网格双视图切换，按名称/日期/大小/类型排序与快速跳转。
+- **书签与照片文件夹**：`Ctrl+B` 本地书签面板，以及 `1..=20` 可配置槽位的「复制到照片文件夹（Copy to Photo Folder）」。
+
+### 阅读模式、交互与渲染
+- **GPU 加速视口（`wgpu`）**：Lanczos3 / Bicubic 高质量重采样、后台预解码预取池（Prefetch Pool）。
+- **视口操作与变换**：适应窗口（`0`）、`1:1` 原始大小（`1`）、光标锚定滚轮缩放、拖拽平移、90°/180° 旋转、水平/垂直翻转、全屏（`F11` / 双击，`Esc` 退出）。
+- **双页阅读模式**：支持 `L→R` / `R→L` 双页并排、封面单独显示（`cover_separate`）与左右互换（`7`）。
+- **动图与幻灯片**：GIF / 动画格式播放控制栏（播放/暂停、调速、分段进度条）与幻灯片模式（含进度徽章）。
+- **键鼠预设**：支持 `BandiViewDefault` 与 `ClassicZoom` 两套操作方案。
+
+### 界面、主题与本地化
+- **无边框自适应外壳**：32px 标题栏 + 34px 响应式菜单栏，支持隐藏外框（`Space`）、迷你标题栏（`Alt+Enter`）、全屏边缘自动显隐底部悬浮栏（带锁定与退出宽限）。
+- **明暗主题**：`System`（跟随系统外观实时切换，默认）、`Dark`（`#202020`）、`Light`（`#f3f4f6`）。
+- **信息浮层与提示**：左上角可切换 EXIF / 文件元数据面板（`Tab`），右上角缩放百分比与目录边界跳转提示（`↑`/`↓`），右键上下文菜单。
+- **双语国际化（Fluent）**：内置 **English** 与 **简体中文**（`Auto` 自动检测系统语言，运行时无缝切换）。
+- **应用图标与品牌资产**：全尺寸圆角透明图标，已嵌入 Windows EXE、任务栏、标题栏与安装向导。
+
+### 部署、CLI、更新与隐私
+- **三种 Windows 部署模式**：Per-User 默认安装（免 UAC）、Per-Machine 全机安装（可选）、绿色便携版（`portable.flag`），安装版与便携版完全隔离、互不干扰。
+- **双可执行程序**：主程序 `rookieview.exe`（GUI 子系统，双击启动无控制台黑框）+ 伴随命令行 `rookieview-cli.exe`（控制台子系统，用于脚本可靠捕获 `--version` 与退出码）。
+- **隐私优先本地诊断与更新**：纯本地运行、零遥测；默认日志路径脱敏（`<redacted>.<ext>`），支持 `5 MiB × 5` 轮转与崩溃报告（`crash-*.log`）；HTTPS 双频道（`Stable` / `Preview`）更新提示（带 24h 冷却与跳过版本）。
+
+> 完整版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+---
+
+## 规划中功能（Roadmap）
+
+以下能力按阶段逐步推进，**尚未在 `v0.1.0` 中实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
+
+| 计划版本 | 阶段主题 | 规划范围 |
+| :--- | :--- | :--- |
+| **`v0.2.0`** | 多格式扩展（P3） | HEIC、AVIF、JXL、EXR、RAW（CR2/CR3/NEF/ARW/DNG…）、PSD 等格式接入（含畸形样本回归与 fuzz 门禁） |
+| **`v0.3.0`** | 色彩管理与 HDR（P4） | `lcms2` ICC 色彩管理、HDR10 / PQ 输出链路 |
+| **`v0.4.0`** | 压缩包与漫画模式（P5） | ZIP/CBZ/RAR 等压缩包直看、Webtoon 长条滚动阅读 |
+| **`v0.5.0`** | 批量转换器与完整 CLI（P6） | 图像批量转换 / 缩放 / 格式导出与命令行管线 |
+| **`v0.6.0`** | 桌面系统集成（P7） | Windows Shell 扩展、右键菜单、打印与文件关联；按需评估恢复 Linux 桌面发行（`.deb` / AppImage 与 K3 验收） |
+| **`v0.9.0` – `v1.0.0`** | RC 与全量收尾（P8） | 12 页设置弹窗、完整命令面与 **BandiView v8.06** 全功能等价 |
+
+---
+
+## 安装与快速开始（Windows x64）
+
+- **运行环境**：Windows 10 / Windows 11（64 位 `x86_64`），需要 **Microsoft Visual C++ 2015–2022 Redistributable (x64)**（`VCRUNTIME140.dll`）；未安装时，安装向导会主动检测并引导下载。
+  - *为何暂不静态链接 CRT（`/MT`）*：绝大多数 Windows PC 已预装该运行库；保持 `/MD` 有利于 `v0.2.0` 起平滑接入 C/C++ 原生解码库（如 `LibRaw`），避免跨 DLL 堆冲突。
+- **安装向导**（`RookieView-v0.1.0-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据。
+- **绿色便携版**（`RookieView-v0.1.0-win-x64.zip`）：解压即用，内置空文件 `portable.flag`，配置/缓存/日志全部保存在 `<exe_dir>\data\`。
+- **脚本查询版本**：请调用控制台伴随程序 `rookieview-cli.exe --version`。
+
+完整目录布局、日志脱敏规则与卸载说明见：[安装、目录布局与卸载指南](docs/guides/installation-and-data.md)。
+
+> **Linux 用户说明**：`v0.1.0` 暂不正式支持 Linux 桌面版；仓库内仍保留 `installer/linux/install-user.sh` 供开发者自行源码编译体验，GUI 与视觉交互暂未完成验收。
+
+---
+
+## 界面预览
+
+> 正式产品展示截图待补充（将在选用无版权争议的高清风景/建筑示例图后，补充**深色主题 + EXIF 浮层**、**双页阅读模式**与**简体中文导航器**三张实机截图，避免使用测试色块或包含本地路径的 QA 截图）。
+
+---
+
+## 隐私与安全
+
+- **零遥测、零云端上传**：看图、书签与日志完全保留在本地。
+- **默认日志脱敏**：默认级别下本地目录与文件名记录为 `<redacted>.<ext>`，仅在显式开启 `--debug-log` / `RV_LOG=debug` 时输出详细诊断路径。
+- **安全漏洞报告**：请勿在公开 Issue 披露细节，参阅 [SECURITY.md](SECURITY.md)。
+
+---
+
+## 从源码构建与验证
+
+Windows 下建议使用仓库内置脚本（自动加载 MSVC `vcvars64.bat`，避免与 `link.exe` 冲突）：
+
+```powershell
+.\scripts\ci\local-check.ps1
+```
+
+该脚本依次执行：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`、`cargo test --workspace --locked` 和 `cargo build --release -p rv-app --locked`。
+
+依赖合规与公告审计：
+
+```powershell
+cargo deny --locked check
+cargo audit
+```
+
+---
 
 ## 开源治理模式（Open Source, Closed External PRs）
 
 RookieView 采用与 SQLite / Litestream 类似的**开源但关闭外部 PR** 治理模式：
-- 源代码以 `Apache-2.0` 完全开源，原创文档（范围见 [docs/index.md](docs/index.md)）以 [CC-BY-4.0](docs/LICENSE-CC-BY-4.0) 开源，欢迎审计代码、自由 Fork 与二次分发。
+- 源代码以 **`Apache-2.0`** 完全开源，欢迎审计代码、自由 Fork 与按许可再分发。
 - 项目由单人维护者 + AI 智能体团队统一维护，**不接收外部代码或翻译 Pull Request**。
-- 如需反馈 Bug（请附版本号与默认已脱敏的日志）、提出界面词条纠错/新语言需求或参与功能讨论，请前往 **GitHub Issues / Discussions**（详见 [CONTRIBUTING.md](CONTRIBUTING.md)）。
+- 欢迎通过 **GitHub Issues / Discussions** 反馈 Bug（附版本号与脱敏日志）、提交界面词条纠错/新语言诉求或讨论功能建议，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-## 文档与合规入口
+---
 
-- 安装与数据目录：[docs/guides/installation-and-data.md](docs/guides/installation-and-data.md) · 贡献与反馈指引：[CONTRIBUTING.md](CONTRIBUTING.md)
-- 文档总入口：[docs/index.md](docs/index.md) · 项目计划区：[docs/project/README.md](docs/project/README.md)
-- 更新日志：[CHANGELOG.md](CHANGELOG.md) · 开源许可：[LICENSE](LICENSE) · 归属声明：[NOTICE](NOTICE) · 第三方声明：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) · 第三方许可正文：[THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)
-- 前期工程评估：[BandiView 文档核对报告](docs/analysis/2026-12-16-bandiview-doc-crosscheck.md) · [Rust + GPUI 工程性深度评估](docs/analysis/2026-12-16-rust-gpui-engineering-assessment.md)
-- 参考资料：[docs/reference/README.md](docs/reference/README.md)
+## 许可证、归属与文档
+
+- **代码许可**：[`Apache-2.0`](LICENSE)（再分发与衍生作品必须保留 [`NOTICE`](NOTICE) 归属声明，详见 [`ATTRIBUTION.md`](ATTRIBUTION.md)）
+- **文档许可**：本项目原创文档采用 [`CC-BY-4.0`](docs/LICENSE-CC-BY-4.0)（具体适用范围见 [docs/index.md](docs/index.md)）
+- **第三方声明**：依赖与资产清单见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；完整许可原文见 [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt)（仅允许 Apache-2.0 兼容依赖，双许可依赖选用宽松分支）
+- **商标与图标**：[`TRADEMARK.md`](TRADEMARK.md) · [`assets/icons/README.md`](assets/icons/README.md)
+- **文档入口**：[docs/index.md](docs/index.md) · [更新日志](CHANGELOG.md) · [项目计划区](docs/project/README.md) · [路线图](docs/project/roadmap.md)

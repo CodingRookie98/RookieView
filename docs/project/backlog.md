@@ -25,7 +25,7 @@
 | **BL-016** | 2026-12-18 | 测试脚本 | `scripts/qa/s2-acceptance.ps1`（第 174/200/201/653 行）与 `scripts/qa/README.md` 硬编码期望 `RookieView 0.0.1`，版本升到 `0.1.0` 后其 version 检查会 FAIL；`v010-smoke.ps1` 未完整核查是否存在同类字符串 | Wave 6 交接 §5 | `v0.1.x` | Open |
 | **BL-019** | 2026-12-18 | 主题 / 渲染缓存 | 主题色存在多个独立消费点（GPUI 元素、GPU 清屏色、渲染缓存键），缺少统一的「主题变化 → 缓存失效」契约测试；需定期审计全仓硬编码色值，防止再出现 `F-01` 类遗漏 | Wave 6 R1 复盘（交接 §5） | `v0.1.x` | Open |
 | **BL-023** | 2026-12-19 | 更新器 / 诊断 | 更新器目前仅提示版本并打开链接，`verify_sha256` helper 未接入生产流程；网络失败/404 不写冷却时间戳也无退避（默认自动检查每次启动重试）。后续评估失败退避、签名清单/公钥与真正下载校验链路，或明确“仅版本提示”边界 | 2026-12-19 安全审计 | `v0.2.0` | Open |
-| **BL-024** | 2026-12-19 | 验收 / 平台 | 最终提交上补测 K3 交互/视觉（WSLg 下中文渲染、翻页缩放、Open Logs Folder）并在最终二进制上复跑必要 Tier 3 项；或在发布前取得用户显式豁免 | 2026-12-19 工程收口复验 | `v0.1.0` 公开前 | Open |
+| **BL-024** | 2026-12-19 | 验收 / 平台 | `v0.1.0` 暂缓官方 Linux 支持并豁免 K3（已在 README / 安装指南披露为实验性）；后续若重启 Linux 支持，需补测 K3 交互/视觉（WSLg 下中文渲染、翻页缩放、Open Logs Folder）；另确认 Windows 最终二进制是否补跑全量 Tier 3 | 2026-12-19 用户决策 | `v0.6.0` 或按需重启 | Open |
 | **BL-025** | 2026-12-19 | 发布自动化 / Linux 分发 | 后续加固：release.yml 下载既有 `channels.json` 时区分“无资产”与下载失败（避免仅剩余单频道）、publish job 增加并发互斥、update-manifest 用签出 commit 作 target、workflow_dispatch 输入经 env 传递、修复 build metadata 误判 preview；Linux tarball 可按需补齐 `install-user.sh`/desktop/metainfo/图标并说明直接运行方式 | R2 终审建议（2026-12-19） | `v0.1.x` / `v0.2.0` | Open |
 
 ---
