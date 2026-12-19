@@ -93,14 +93,14 @@ The following capabilities are **not yet implemented in `v0.1.0`** (see [docs/pr
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
-| **`v0.1.1` – `v0.1.2`** | Quick Polish | Toolbar `GPS` button (maps link), bottom-bar scrubber slider, `Move to Photo Folder` + open folder, `Date taken`/`Date created`/descending sort |
-| **`v0.2.0`** | Extended Formats & Thumbnails | HEIC, AVIF, JXL, EXR, RAW, PSD (dynamic LGPL / permissive deps), `Group RAW+JPG / PSD+CLIP`, full `Meta information` dialog, Navigator thumbnail strip |
+| **`v0.1.1` – `v0.1.2`** | Quick Polish & Basic Shell Reg. | Toolbar `GPS` button (maps link), bottom-bar scrubber slider, `Move to Photo Folder` + open folder, `Date taken`/`Date created`/descending sort, monochrome SVG icons, Windows `Open with` / Default Apps registration (10 supported formats, non-hijacking) & registry-only classic cascading `RookieView >` menu (`More options`) |
+| **`v0.2.0`** | Extended Formats & Thumbnails | HEIC, AVIF, JXL, EXR, RAW, PSD (dynamic LGPL / permissive deps), `Group RAW+JPG / PSD+CLIP`, full `Meta information` dialog, Navigator thumbnail strip, incremental format associations |
 | **`v0.3.0`** | Image Effects, Color & HDR | `Image` panel (interpolation selector, soften/sharpen, invert/gamma/brightness/grayscale/sepia, stretch small, fit W/H), `Zoom` panel (`Ctrl+K` lock, scroll lock), `lcms2` ICC & `HDR Settings` panel |
-| **`v0.4.0`** | Archives & Webtoon | Direct archive viewing (ZIP/CBZ/7Z/RAR… + nested/passwords), Webtoon vertical scroll + floating Minimap, archive/folder sort options |
-| **`v0.5.0`** | File Ops & Slideshow Polish | Context-menu quick icons, clipboard copy/paste, rename/delete confirm, reveal in Explorer, external editor (`Ctrl+E`), Slideshow intervals (`Ctrl+1~9`)/repeat/random/transitions |
-| **`v0.6.0`** | Batch Converter & CLI | Standalone `Image Conversion` dialog (queue, rotate/resize, checkerboard live preview & estimated size) + CLI batch pipeline |
-| **`v0.7.0`** | Desktop Integration & Print | Windows Shell thumbnails/context menu/associations/wallpaper, `Print` preview dialog; evaluate resuming Linux desktop packaging & `K3` acceptance |
-| **`v0.8.0` – `v1.0.0`** | Settings Center, RC & Parity | 11–12 tab `Configuration` dialog (single instance, snap window, boundary actions, custom hotkeys), fuzzing gates, and `v1.0.0` stability |
+| **`v0.4.0`** | Archives & Webtoon | Direct archive viewing (ZIP/CBZ/7Z/RAR… + nested/passwords), Webtoon vertical scroll + floating Minimap, archive/folder sort options, optional archive associations |
+| **`v0.5.0`** | File Ops & Slideshow Polish | In-app context-menu quick icons, clipboard copy/paste, rename/delete confirm, reveal in Explorer, external editor (`Ctrl+E`), Slideshow intervals (`Ctrl+1~9`)/repeat/random/transitions |
+| **`v0.6.0`** | Batch Converter & CLI | Standalone `Image Conversion` dialog (queue, rotate/resize, checkerboard live preview & estimated size) + CLI batch pipeline & Explorer menu action |
+| **`v0.7.0`** | Deep Shell Integration & Print | Windows Shell thumbnails (`IThumbnailProvider`), Win11 top-level `IExplorerCommand` + MSIX sparse package, wallpaper, `Print` preview dialog; evaluate resuming Linux desktop packaging & `K3` acceptance |
+| **`v0.8.0` – `v1.0.0`** | Settings Center, RC & Parity | 11–12 tab `Configuration` dialog (Association/Context Menu toggles, single instance, snap window, boundary actions, custom hotkeys), fuzzing gates, and `v1.0.0` stability |
 
 ---
 
