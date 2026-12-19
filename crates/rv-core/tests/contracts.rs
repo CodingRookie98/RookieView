@@ -10,8 +10,8 @@ use rv_core::{
     Command, DEFAULT_UPDATE_MANIFEST_URL, DecodedImage, DocumentList, Effect, EscAction, FitPolicy,
     FormatKind, ImageDecoder, ImageError, ImageMetadata, InputProfile, LanguagePreference,
     MetadataExtractor, NavBoundaryPolicy, OsdHint, ReadingMode, ResampleFilterKind, SortOrder,
-    ThemePreference, UpdateAsset, UpdateChannel, UpdateInfo, UpdateManifest, UpdateState,
-    ViewerSession,
+    ThemePreference, UpdateAsset, UpdateChannel, UpdateInfo, UpdateManifest, UpdateMode,
+    UpdateState, ViewerSession,
 };
 
 #[test]
@@ -63,7 +63,7 @@ fn app_config_default_matches_d08_locked_defaults() {
     assert_eq!(cfg.resample_filter, ResampleFilterKind::Lanczos3);
     assert_eq!(cfg.gpu_tile_budget_mib, 256);
     assert_eq!(cfg.prefetch_budget_mib, 192);
-    assert!(cfg.update_auto_check);
+    assert_eq!(cfg.update_mode, UpdateMode::CheckOnly);
     assert_eq!(cfg.update_manifest_url, DEFAULT_UPDATE_MANIFEST_URL);
     assert!(
         cfg.update_manifest_url.starts_with("https://"),
@@ -76,6 +76,9 @@ fn app_config_default_matches_d08_locked_defaults() {
     assert_eq!(cfg.skipped_version, None);
     assert_eq!(cfg.last_update_check_unix_secs, 0);
     assert!(!cfg.debug_log);
+    assert_eq!(cfg.last_seen_version, None);
+    assert_eq!(cfg.update_fail_count, 0);
+    assert_eq!(cfg.update_backoff_until_unix_secs, 0);
     assert!(DEFAULT_UPDATE_MANIFEST_URL.ends_with("/update-manifest/channels.json"));
 }
 
@@ -191,6 +194,7 @@ fn metadata_and_update_dtos_preserve_contract_fields() {
         channel: UpdateChannel::Preview,
         release_notes_url: manifest.release_notes_url,
         assets,
+        notes: None,
     };
     assert_eq!(info.channel, UpdateChannel::Preview);
     let state = UpdateState::Available(info);
@@ -340,6 +344,7 @@ fn session_dispatches_v010_infra_commands_to_effects_and_snapshot() {
         channel: UpdateChannel::Preview,
         release_notes_url: "https://example.invalid".to_owned(),
         assets: BTreeMap::new(),
+        notes: None,
     }));
     assert!(!session.snapshot().update_notice_dismissed);
 

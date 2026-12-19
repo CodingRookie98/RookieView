@@ -5,8 +5,11 @@ use std::path::PathBuf;
 
 use crate::LoadId;
 use crate::reading::{FitPolicy, OsdHint, ReadingMode, SortOrder};
-use crate::settings::{LanguagePreference, ResampleFilterKind, ThemePreference};
-use crate::update::UpdateChannel;
+use crate::settings::{
+    EscAction, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
+    ThemePreference,
+};
+use crate::update::{UpdateChannel, UpdateMode};
 
 /// User or system intent dispatched into [`crate::ViewerSession`].
 #[derive(Debug, Clone, PartialEq)]
@@ -127,8 +130,16 @@ pub enum Command {
     MoveToPhotoFolder(u8),
     /// Trigger an update manifest check.
     CheckForUpdates { manual: bool },
+    /// Start downloading and verifying the currently available update.
+    StartUpdateDownload,
+    /// Cancel an in-flight update download.
+    CancelUpdateDownload,
+    /// Apply the verified update and restart the application.
+    ApplyUpdateAndRestart,
     /// Dismiss the currently visible update notice.
     DismissUpdateNotice,
+    /// Dismiss the post-upgrade What's New banner.
+    DismissWhatsNew,
     /// Set and persist the preferred UI language.
     SetLanguage(LanguagePreference),
     /// Set and persist the UI color theme preference.
@@ -137,6 +148,31 @@ pub enum Command {
     SetUpdateChannel(UpdateChannel),
     /// Skip reminders for a specific remote version and persist the preference.
     SkipUpdateVersion(String),
+    /// Set and persist the update automation mode.
+    SetUpdateMode(UpdateMode),
+    /// Set and persist the keyboard/mouse input profile.
+    SetInputProfile(InputProfile),
+    /// Set and persist the Escape-key behavior.
+    SetEscAction(EscAction),
+    /// Set and persist the navigation boundary policy.
+    SetNavBoundary(NavBoundaryPolicy),
+    /// Set and persist verbose debug logging.
+    SetDebugLog(bool),
+    /// Set and persist GPU tile and prefetch cache budgets in MiB.
+    SetCacheBudgets {
+        gpu_tile_budget_mib: u32,
+        prefetch_budget_mib: u32,
+    },
+    /// Replace and persist the photo-folder list (de-duplicated, capped at 20).
+    SetPhotoFolders(Vec<PathBuf>),
+    /// Append one photo folder when under the 20-slot cap and not already present.
+    AddPhotoFolder(PathBuf),
+    /// Remove the photo folder at zero-based `index`.
+    RemovePhotoFolder(usize),
+    /// Set and persist the update manifest URL.
+    SetUpdateManifestUrl(String),
+    /// Restart the application without applying an update (e.g. after startup-only settings).
+    RestartApp,
     /// Open the resolved logs directory in the OS file manager.
     OpenLogsDir,
 }
@@ -178,6 +214,14 @@ pub enum Effect {
     PrefetchNeighbors(Vec<PathBuf>),
     /// Fetch the release update manifest over HTTPS.
     FetchUpdateManifest { manual: bool },
+    /// Download, verify, and stage the available update asset.
+    StartUpdateDownload,
+    /// Cancel the in-flight update download.
+    CancelUpdateDownload,
+    /// Apply the staged update and relaunch.
+    ApplyUpdateAndRestart,
+    /// Restart the application process.
+    RestartApp,
     /// Persist the updated [`crate::AppConfig`] to disk.
     PersistConfig,
     /// Open the application logs directory in the OS file manager.

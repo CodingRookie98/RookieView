@@ -7,8 +7,11 @@ use std::sync::Arc;
 
 use crate::metadata::ImageMetadata;
 use crate::reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
-use crate::settings::{LanguagePreference, NavBoundaryPolicy, ResampleFilterKind, ThemePreference};
-use crate::update::{UpdateChannel, UpdateState};
+use crate::settings::{
+    EscAction, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
+    ThemePreference,
+};
+use crate::update::{UpdateChannel, UpdateMode, UpdateState};
 use crate::{DecodedImage, ImageError, ImageTransform, LoadId, ViewportState};
 
 /// Target page slot for dual-page or single-page decoding.
@@ -128,6 +131,14 @@ pub struct ViewSnapshot<'a> {
     pub sort_order: SortOrder,
     /// Active navigation boundary policy.
     pub nav_boundary: NavBoundaryPolicy,
+    /// Active keyboard/mouse input profile.
+    pub input_profile: InputProfile,
+    /// Active Escape-key behavior.
+    pub esc_action: EscAction,
+    /// GPU tile cache budget in MiB.
+    pub gpu_tile_budget_mib: u32,
+    /// Neighbor prefetch cache budget in MiB.
+    pub prefetch_budget_mib: u32,
     /// Window always-on-top toggle state.
     pub always_on_top: bool,
     /// Mini title chrome toggle state.
@@ -158,12 +169,20 @@ pub struct ViewSnapshot<'a> {
     pub update_state: &'a UpdateState,
     /// Whether the user has dismissed the current update notice.
     pub update_notice_dismissed: bool,
+    /// Whether the post-upgrade What's New banner has been dismissed.
+    pub whats_new_dismissed: bool,
     /// Active UI language preference.
     pub language: &'a LanguagePreference,
     /// Active UI color theme preference.
     pub theme: ThemePreference,
     /// Active release update subscription channel.
     pub update_channel: UpdateChannel,
+    /// Active release update automation mode.
+    pub update_mode: UpdateMode,
+    /// Configured HTTPS update manifest URL.
+    pub update_manifest_url: &'a str,
+    /// Last application version acknowledged for What's New.
+    pub last_seen_version: Option<&'a str>,
     /// Version string marked as skipped for automatic update reminders, if any.
     pub skipped_version: Option<&'a str>,
     /// Whether verbose debug logging is enabled.

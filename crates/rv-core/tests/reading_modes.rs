@@ -551,6 +551,7 @@ fn overlays_bookmarks_photo_folders_prefetch_and_update_state_work() {
         channel: UpdateChannel::Stable,
         release_notes_url: "https://example.invalid".into(),
         assets: BTreeMap::new(),
+        notes: None,
     }));
     assert!(!session.snapshot().update_notice_dismissed);
     session.dispatch(Command::DismissUpdateNotice);

@@ -11,7 +11,7 @@ use crate::metadata::ImageMetadata;
 use crate::navigation::NavOutcome;
 use crate::ports::DateTakenProvider;
 use crate::reading::{BookmarkEntry, OsdHint, ReadingMode, SortOrder};
-use crate::settings::{AppConfig, NavBoundaryPolicy};
+use crate::settings::{AppConfig, NavBoundaryPolicy, normalize_photo_folders};
 pub use crate::snapshot::{
     AnimationState, LoadState, OverlayState, PageSlot, SlideshowState, ViewSnapshot,
 };
@@ -52,6 +52,7 @@ struct SessionAux {
     bookmarks: Vec<BookmarkEntry>,
     update_state: UpdateState,
     update_notice_dismissed: bool,
+    whats_new_dismissed: bool,
     pending_effects: Vec<Effect>,
 }
 
@@ -304,12 +305,34 @@ impl ViewerSession {
             | Command::CopyToPhotoFolder(_)
             | Command::MoveToPhotoFolder(_) => self.dispatch_bookmarks_and_folders(cmd),
             Command::CheckForUpdates { manual } => {
+                if matches!(
+                    self.aux.update_state,
+                    UpdateState::Downloading(_) | UpdateState::ReadyToInstall(_)
+                ) {
+                    return Vec::new();
+                }
                 self.aux.update_state = UpdateState::Checking;
                 self.aux.update_notice_dismissed = false;
                 vec![Effect::FetchUpdateManifest { manual }]
             }
+            Command::StartUpdateDownload => {
+                if matches!(
+                    self.aux.update_state,
+                    UpdateState::Downloading(_) | UpdateState::ReadyToInstall(_)
+                ) {
+                    Vec::new()
+                } else {
+                    vec![Effect::StartUpdateDownload]
+                }
+            }
+            Command::CancelUpdateDownload => vec![Effect::CancelUpdateDownload],
+            Command::ApplyUpdateAndRestart => vec![Effect::ApplyUpdateAndRestart],
             Command::DismissUpdateNotice => {
                 self.aux.update_notice_dismissed = true;
+                Vec::new()
+            }
+            Command::DismissWhatsNew => {
+                self.aux.whats_new_dismissed = true;
                 Vec::new()
             }
             Command::SetLanguage(pref) => {
@@ -329,6 +352,62 @@ impl ViewerSession {
                 self.aux.update_notice_dismissed = true;
                 vec![Effect::PersistConfig]
             }
+            Command::SetUpdateMode(mode) => {
+                self.config.update_mode = mode;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetInputProfile(profile) => {
+                self.config.input_profile = profile;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetEscAction(action) => {
+                self.config.esc_action = action;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetNavBoundary(policy) => {
+                self.config.nav_boundary = policy;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetDebugLog(enabled) => {
+                self.config.debug_log = enabled;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetCacheBudgets {
+                gpu_tile_budget_mib,
+                prefetch_budget_mib,
+            } => {
+                self.config.gpu_tile_budget_mib = gpu_tile_budget_mib;
+                self.config.prefetch_budget_mib = prefetch_budget_mib;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetPhotoFolders(folders) => {
+                self.config.photo_folders = normalize_photo_folders(folders);
+                vec![Effect::PersistConfig]
+            }
+            Command::AddPhotoFolder(folder) => {
+                if folder.as_os_str().is_empty()
+                    || self.config.photo_folders.len() >= crate::settings::MAX_PHOTO_FOLDERS
+                    || self.config.photo_folders.contains(&folder)
+                {
+                    Vec::new()
+                } else {
+                    self.config.photo_folders.push(folder);
+                    vec![Effect::PersistConfig]
+                }
+            }
+            Command::RemovePhotoFolder(index) => {
+                if index < self.config.photo_folders.len() {
+                    self.config.photo_folders.remove(index);
+                    vec![Effect::PersistConfig]
+                } else {
+                    Vec::new()
+                }
+            }
+            Command::SetUpdateManifestUrl(url) => {
+                self.config.update_manifest_url = url.trim().to_owned();
+                vec![Effect::PersistConfig]
+            }
+            Command::RestartApp => vec![Effect::RestartApp],
             Command::OpenLogsDir => vec![Effect::OpenLogsDir],
         }
     }
@@ -472,6 +551,10 @@ impl ViewerSession {
             resample_filter: self.config.resample_filter,
             sort_order: self.sort_order,
             nav_boundary: self.config.nav_boundary,
+            input_profile: self.config.input_profile,
+            esc_action: self.config.esc_action,
+            gpu_tile_budget_mib: self.config.gpu_tile_budget_mib,
+            prefetch_budget_mib: self.config.prefetch_budget_mib,
             always_on_top: self.chrome.always_on_top,
             mini_title: self.chrome.mini_title,
             hide_chrome: self.chrome.hide_chrome,
@@ -487,9 +570,13 @@ impl ViewerSession {
             photo_folders: &self.config.photo_folders,
             update_state: &self.aux.update_state,
             update_notice_dismissed: self.aux.update_notice_dismissed,
+            whats_new_dismissed: self.aux.whats_new_dismissed,
             language: &self.config.language,
             theme: self.config.theme,
             update_channel: self.config.update_channel,
+            update_mode: self.config.update_mode,
+            update_manifest_url: &self.config.update_manifest_url,
+            last_seen_version: self.config.last_seen_version.as_deref(),
             skipped_version: self.config.skipped_version.as_deref(),
             debug_log: self.config.debug_log,
         }

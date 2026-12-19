@@ -3,7 +3,10 @@
 
 use std::path::PathBuf;
 
-use crate::update::UpdateChannel;
+use crate::update::{UpdateChannel, UpdateMode};
+
+/// Maximum number of configurable photo-folder slots.
+pub const MAX_PHOTO_FOLDERS: usize = 20;
 
 /// Default HTTPS URL for checking published RookieView update manifests.
 pub const DEFAULT_UPDATE_MANIFEST_URL: &str =
@@ -83,7 +86,7 @@ pub struct AppConfig {
     pub resample_filter: ResampleFilterKind,
     pub gpu_tile_budget_mib: u32,
     pub prefetch_budget_mib: u32,
-    pub update_auto_check: bool,
+    pub update_mode: UpdateMode,
     pub update_manifest_url: String,
     pub photo_folders: Vec<PathBuf>,
     pub language: LanguagePreference,
@@ -92,6 +95,9 @@ pub struct AppConfig {
     pub skipped_version: Option<String>,
     pub last_update_check_unix_secs: u64,
     pub debug_log: bool,
+    pub last_seen_version: Option<String>,
+    pub update_fail_count: u32,
+    pub update_backoff_until_unix_secs: u64,
 }
 
 impl Default for AppConfig {
@@ -103,7 +109,7 @@ impl Default for AppConfig {
             resample_filter: ResampleFilterKind::default(),
             gpu_tile_budget_mib: 256,
             prefetch_budget_mib: 192,
-            update_auto_check: true,
+            update_mode: UpdateMode::default(),
             update_manifest_url: DEFAULT_UPDATE_MANIFEST_URL.to_owned(),
             photo_folders: Vec::new(),
             language: LanguagePreference::default(),
@@ -112,6 +118,25 @@ impl Default for AppConfig {
             skipped_version: None,
             last_update_check_unix_secs: 0,
             debug_log: false,
+            last_seen_version: None,
+            update_fail_count: 0,
+            update_backoff_until_unix_secs: 0,
         }
     }
+}
+
+/// Normalizes photo-folder entries: drops empty paths, de-duplicates preserving order,
+/// and caps the result at [`MAX_PHOTO_FOLDERS`].
+pub fn normalize_photo_folders(folders: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for folder in folders {
+        if out.len() >= MAX_PHOTO_FOLDERS {
+            break;
+        }
+        if folder.as_os_str().is_empty() || out.iter().any(|existing| existing == &folder) {
+            continue;
+        }
+        out.push(folder);
+    }
+    out
 }

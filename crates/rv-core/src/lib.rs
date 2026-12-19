@@ -23,13 +23,20 @@ pub use reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
 pub use session::ViewerSession;
 pub use settings::{
     AppConfig, DEFAULT_UPDATE_MANIFEST_URL, EscAction, InputProfile, LanguagePreference,
-    NavBoundaryPolicy, ResampleFilterKind, ThemePreference,
+    MAX_PHOTO_FOLDERS, NavBoundaryPolicy, ResampleFilterKind, ThemePreference,
+    normalize_photo_folders,
 };
 pub use snapshot::{
     AnimationState, LoadState, OverlayState, PageSlot, SlideshowState, ViewSnapshot,
 };
 pub use transform::ImageTransform;
-pub use update::{AppPaths, UpdateAsset, UpdateChannel, UpdateInfo, UpdateManifest, UpdateState};
+pub use update::{
+    AppPaths, LocalizedReleaseNotes, UPDATE_FAILURE_BACKOFF_SECS, UPDATE_SIGNING_PUBLIC_KEY_B64,
+    UPDATE_SIGNING_PUBLIC_KEY_HEX, UpdateAsset, UpdateChannel, UpdateCheckOutcome,
+    UpdateDownloadProgress, UpdateInfo, UpdateManifest, UpdateMode, UpdateNotes, UpdateState,
+    WhatsNewPresentation, decide_whats_new_presentation, should_show_whats_new,
+    update_backoff_secs_for_failure, version_is_newer,
+};
 pub use viewport::{MAX_ZOOM, MIN_ZOOM, ViewMode, ViewportState, WHEEL_ZOOM_STEP};
 
 use std::fmt;
