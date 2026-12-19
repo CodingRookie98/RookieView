@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 
 //! Headless L1/L2 tests for tile pyramid planning, dual-page layout splitting,
 //! byte-budgeted LRU cache eviction, 4K adaptive filter selection, and optional GPU smoke checks.

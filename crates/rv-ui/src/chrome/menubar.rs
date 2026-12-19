@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Top responsive menubar (no wrapping, whole-item hiding by viewport width) and top-right
 //! settings/utility panels (`Bookmarks`, `Group`, `Zoom`, `Image`, `Slideshow`, `Copy to`).
 

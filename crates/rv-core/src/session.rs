@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Core viewer session state machine coordinating document navigation, async `LoadId` fencing,
 //! geometric transform, and viewport state.
 

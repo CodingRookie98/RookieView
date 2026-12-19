@@ -6,7 +6,7 @@ Thank you for your interest in RookieView!
 
 RookieView follows the **Open Source, Closed External PRs** model (similar to SQLite and Litestream):
 
-- **Open Source**: RookieView source code is licensed under the **Apache License, Version 2.0** (`Apache-2.0`, see [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE)). Original project documentation under `docs/` (excluding third-party reference summaries in `docs/reference/` and scripts in `docs/project/evidence/`) is licensed under **[CC-BY-4.0](./docs/LICENSE-CC-BY-4.0)**. Anyone is welcome to read and audit the source code, build from source, report issues, and freely fork the project under Apache-2.0.
+- **Open Source**: RookieView source code is licensed under the **GNU General Public License, Version 3.0 only** (`GPL-3.0-only`, see [`LICENSE`](./LICENSE) and [`NOTICE`](./NOTICE)). Original project documentation under `docs/` (excluding third-party reference summaries in `docs/reference/` and scripts in `docs/project/evidence/`) is licensed under **[CC-BY-4.0](./docs/LICENSE-CC-BY-4.0)**. Anyone is welcome to read and audit the source code, build from source, report issues, and fork the project under `GPL-3.0-only`.
 - **No External Pull Requests**: RookieView is developed and maintained by a solo maintainer together with an AI agent fleet. To keep architecture, parity baseline alignment (BandiView v8.06 Professional), license hygiene, and verification velocity consistent, **we do not accept external code or translation Pull Requests**.
 
 ## How to Help via GitHub Issues & Discussions
@@ -40,5 +40,5 @@ If you fork RookieView or audit builds locally on Windows (PowerShell 5.1+), you
 
 ## Third-Party License Hygiene
 
-- RookieView allows **Apache-2.0-compatible dependencies only** (no copyleft-only GPL/LGPL/AGPL crates; for dual-licensed crates such as `self_cell`, RookieView elects the permissive branch; zero `tokio`).
+- RookieView restricts its third-party dependencies to **permissive, GPL-3.0-compatible crates only** (no external copyleft-only GPL/LGPL/AGPL crates; for dual-licensed crates such as `self_cell`, RookieView elects the permissive `Apache-2.0` branch; zero `tokio`). Keeping the dependency graph permissive preserves clean solo-maintainer copyright lineage.
 - See [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md), [`THIRD_PARTY_LICENSES.txt`](./THIRD_PARTY_LICENSES.txt), and [`ATTRIBUTION.md`](./ATTRIBUTION.md) for third-party component notices and verbatim license texts.

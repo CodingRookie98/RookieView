@@ -31,6 +31,10 @@ First feature-complete release of **RookieView** targeting clean-room feature pa
 - **Installers & Cross-Platform Support (`installer/`, `docs/guides/`)**:
   - Bilingual (`English` / `简体中文`) Inno Setup 6 Windows installer supporting Per-User (default, zero-UAC) and Per-Machine installs, optional user data cleanup on uninstall, plus Linux `x86_64` build & XDG user install script (`installer/linux/install-user.sh`).
 
+### Changed
+
+- **Licensing (`ADR-0008`)**: Switched project source code license from `Apache-2.0` to **`GPL-3.0-only`** prior to first public release (`docs/` original documentation remains `CC-BY-4.0`). Third-party dependencies remain strictly permissive (`Apache-2.0`/GPL-3.0-compatible; no external copyleft-only GPL/LGPL/AGPL crates) to preserve clean solo-maintainer copyright lineage.
+
 ### Fixed
 
 - **Windows Launches, CLI & Icon Compatibility**: The main `rookieview.exe` release executable now uses the Windows GUI subsystem, so launching from Explorer no longer opens an accompanying console window. A console-subsystem companion `rookieview-cli.exe` ships beside it for reliable scripted output (`rookieview-cli.exe --version`); it forwards arguments and relays the child exit code. Sub-256 px ICO frames are now stored as 32-bit DIBs (256 px stays PNG) for broader Windows shell/installer compatibility.

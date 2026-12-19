@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! rv-ui — GPUI adapter layer isolating GPUI 0.3.0 from core domain logic.
 
 pub mod chrome;

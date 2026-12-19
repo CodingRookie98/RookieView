@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Top-left non-blocking EXIF / file metadata overlay (persists in fullscreen).
 
 use fluent_bundle::FluentValue;

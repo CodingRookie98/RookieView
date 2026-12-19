@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Pure in-memory navigation and core value-type contract tests (zero disk I/O).
 
 use std::path::PathBuf;

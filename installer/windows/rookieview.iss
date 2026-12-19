@@ -1,4 +1,4 @@
-﻿; SPDX-License-Identifier: Apache-2.0
+﻿; SPDX-License-Identifier: GPL-3.0-only
 ; RookieView Windows Installer Script (Inno Setup 6)
 ; Per-User (no UAC) by default; Per-Machine optional via dialog.
 ; Intentionally DOES NOT create portable.flag so installed and portable copies coexist cleanly.

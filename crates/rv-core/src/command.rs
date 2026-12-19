@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Unified command and side-effect vocabulary for [`crate::ViewerSession`].
 
 use std::path::PathBuf;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Top-right `Copy to Photo Folder` (slots 1..=20) panel.
 
 use std::path::{Path, PathBuf};

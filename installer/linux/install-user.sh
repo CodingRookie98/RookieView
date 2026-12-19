@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-only
 # Rootless user-level installer/uninstaller for RookieView on Linux (XDG directories).
 
 set -euo pipefail

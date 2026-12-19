@@ -1,5 +1,5 @@
-# SPDX-License-Identifier: Apache-2.0
-# Automated dependency license, ban, and advisory policy for RookieView (ADR-0003 / D-16).
+# SPDX-License-Identifier: GPL-3.0-only
+# Automated dependency license, ban, and advisory policy for RookieView (ADR-0008 / D-16).
 
 [graph]
 targets = [
@@ -30,6 +30,15 @@ allow = [
     "BSL-1.0",
     "0BSD",
     "Unlicense",
+]
+exceptions = [
+    # RookieView's own workspace crates are GPL-3.0-only (ADR-0008).
+    # Global `allow` stays strictly permissive so external GPL/LGPL/AGPL crates remain rejected.
+    { allow = ["GPL-3.0-only"], name = "rv-app" },
+    { allow = ["GPL-3.0-only"], name = "rv-core" },
+    { allow = ["GPL-3.0-only"], name = "rv-image" },
+    { allow = ["GPL-3.0-only"], name = "rv-render" },
+    { allow = ["GPL-3.0-only"], name = "rv-ui" },
 ]
 
 [bans]

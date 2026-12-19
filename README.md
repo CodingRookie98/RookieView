@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.0-blue" alt="Version v0.1.0" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-green" alt="License Apache-2.0" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
   <img src="https://img.shields.io/badge/Linux-Paused%20(Experimental)-orange" alt="Linux Paused" />
@@ -131,7 +131,7 @@ cargo audit
 ## 开源治理模式（Open Source, Closed External PRs）
 
 RookieView 采用与 SQLite / Litestream 类似的**开源但关闭外部 PR** 治理模式：
-- 源代码以 **`Apache-2.0`** 完全开源，欢迎审计代码、自由 Fork 与按许可再分发。
+- 源代码以 **`GPL-3.0-only`** 完全开源，欢迎审计代码、自由 Fork 与按许可再分发。
 - 项目由单人维护者 + AI 智能体团队统一维护，**不接收外部代码或翻译 Pull Request**。
 - 欢迎通过 **GitHub Issues / Discussions** 反馈 Bug（附版本号与脱敏日志）、提交界面词条纠错/新语言诉求或讨论功能建议，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
@@ -139,8 +139,8 @@ RookieView 采用与 SQLite / Litestream 类似的**开源但关闭外部 PR** �
 
 ## 许可证、归属与文档
 
-- **代码许可**：[`Apache-2.0`](LICENSE)（再分发与衍生作品必须保留 [`NOTICE`](NOTICE) 归属声明，详见 [`ATTRIBUTION.md`](ATTRIBUTION.md)）
+- **代码许可**：[`GPL-3.0-only`](LICENSE)（详见 [ADR-0008](docs/project/decisions/0008-relicense-gpl-3.0-only.md)；保留 [`NOTICE`](NOTICE) 与署名要求见 [`ATTRIBUTION.md`](ATTRIBUTION.md)。如需闭源商业授权，可联系维护者单独洽谈）
 - **文档许可**：本项目原创文档采用 [`CC-BY-4.0`](docs/LICENSE-CC-BY-4.0)（具体适用范围见 [docs/index.md](docs/index.md)）
-- **第三方声明**：依赖与资产清单见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；完整许可原文见 [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt)（仅允许 Apache-2.0 兼容依赖，双许可依赖选用宽松分支）
+- **第三方声明**：依赖与资产清单见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)；完整许可原文见 [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt)（第三方依赖仍严格保持宽松/GPL-3.0 兼容，双许可依赖选用宽松分支如 `Apache-2.0`）
 - **商标与图标**：[`TRADEMARK.md`](TRADEMARK.md) · [`assets/icons/README.md`](assets/icons/README.md)
 - **文档入口**：[docs/index.md](docs/index.md) · [更新日志](CHANGELOG.md) · [项目计划区](docs/project/README.md) · [路线图](docs/project/roadmap.md)

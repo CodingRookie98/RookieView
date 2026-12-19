@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Pixel-buffer geometric transforms (flip first, then clockwise quarter-turn rotation).
 
 use rv_core::{DecodedImage, ImageError, ImageTransform};

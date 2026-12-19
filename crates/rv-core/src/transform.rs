@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Pure image geometric transform state: quarter-turn clockwise rotation and horizontal/vertical flips.
 //!
 //! Transform order is fixed as **flip first, then rotate**: horizontal and vertical flips

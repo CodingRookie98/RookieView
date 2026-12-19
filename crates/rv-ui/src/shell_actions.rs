@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! UI action dispatch, clipboard/OS helpers, sibling-folder navigation, and file copy helpers
 //! extracted from `shell.rs` to keep every file well under the 1000-line limit.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Bottom centered floating hover control pill bar (`130px` zone + `150ms` leave grace).
 
 use fluent_bundle::FluentValue;

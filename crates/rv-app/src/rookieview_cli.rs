@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Console-subsystem launcher for scripted invocations on Windows.
 //!
 //! `rookieview.exe` release builds use the Windows GUI subsystem so launching

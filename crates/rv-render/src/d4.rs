@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 
 //! Internal D4 orientation UV mapping, shader parameter encoding, and lightweight `block_on` helper.
 

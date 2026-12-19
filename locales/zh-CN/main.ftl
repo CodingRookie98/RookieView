@@ -1,5 +1,5 @@
 # RookieView — 简体中文 (Simplified Chinese)
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-only
 
 ## 空状态与窗口标题
 empty-open-prompt = RookieView v{ $version } — 请打开图片文件或文件夹
@@ -173,7 +173,7 @@ dialog-about-title = 关于 RookieView
 dialog-about-version = RookieView v{ $version }
 dialog-about-author = 作者：{ $author }
 dialog-about-repo = 开源仓库
-dialog-about-license = 开源协议：Apache-2.0
+dialog-about-license = 开源协议：GPL-3.0-only
 dialog-about-stack = 技术栈：Rust + GPUI + wgpu
 dialog-about-tagline = 纯净、高速的桌面图像浏览器。
 dialog-about-open-logs = 打开日志文件夹

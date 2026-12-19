@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Bad-input coverage: empty, truncated, corrupt, fake-extension, mismatched-format, and
 //! over-limit inputs for every format, plus path-level error taxonomy and panic containment.
 

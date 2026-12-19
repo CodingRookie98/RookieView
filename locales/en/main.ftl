@@ -1,5 +1,5 @@
 # RookieView — English (Source of Truth)
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-only
 
 ## Empty & Window Title
 empty-open-prompt = RookieView v{ $version } — open an image path or folder
@@ -173,7 +173,7 @@ dialog-about-title = About RookieView
 dialog-about-version = RookieView v{ $version }
 dialog-about-author = Author: { $author }
 dialog-about-repo = Repository
-dialog-about-license = License: Apache-2.0
+dialog-about-license = License: GPL-3.0-only
 dialog-about-stack = Stack: Rust + GPUI + wgpu
 dialog-about-tagline = Clean-room, high-speed image viewer.
 dialog-about-open-logs = Open Logs Folder

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Image EXIF/file metadata and streaming animation frame DTOs.
 
 use std::sync::Arc;

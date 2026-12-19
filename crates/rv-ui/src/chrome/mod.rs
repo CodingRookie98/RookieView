@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Main window visual chrome (custom titlebar, responsive menubar, 130px hover bottom bar,
 //! EXIF overlay, context menu, OSD, error state, and update notice).
 

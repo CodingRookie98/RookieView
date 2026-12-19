@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 // Cross-platform WGSL tile renderer supporting Bilinear, Bicubic (Catmull-Rom), Lanczos3,
 // GPU-side D4 orientation transforms, and optional transparent checkerboard backing.
 

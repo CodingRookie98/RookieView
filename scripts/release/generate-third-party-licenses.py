@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-only
 """Generate THIRD_PARTY_LICENSES.txt from Cargo.lock and local crate sources.
 
 Covers all normal + build third-party dependencies for Windows x64 and Linux x64,

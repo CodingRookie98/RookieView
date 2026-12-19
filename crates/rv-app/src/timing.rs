@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! 轻量计时埋点：只在 `RV_TIMING` 非空且不为 `0` 时向 stderr 打印，
 //! 默认完全静默，不影响正常输出。
 

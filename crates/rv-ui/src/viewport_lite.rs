@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! GPUI `RenderImage` conversion (RGBA8 -> BGRA8) and `(LoadId, ImageTransform)` cache.
 
 use std::sync::Arc;

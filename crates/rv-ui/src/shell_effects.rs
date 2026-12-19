@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Helper types, telemetry/port definitions, animation stream stepping, and session utilities
 //! extracted from `shell.rs` to keep the GPUI view module focused and concise.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Pure table-driven keyboard and wheel input router configured by [`InputProfile`] and
 //! [`EscAction`].
 

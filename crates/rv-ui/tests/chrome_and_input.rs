@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Tests for window title formatting, responsive menubar thresholds, hover visibility state
 //! transitions, context menu clamping, and BandiViewDefault keyboard bindings.
 

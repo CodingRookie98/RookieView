@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Floating context menu at `(x, y)` clamped within the viewport.
 
 use gpui::{AnyElement, Context, MouseButton, SharedString, div, prelude::*, px, rgb};

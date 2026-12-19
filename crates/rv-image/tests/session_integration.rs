@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! L2 headless end-to-end integration suite: drives `ViewerSession` with `DefaultDecoder`
 //! and real five-format / EXIF / corrupt fixtures across the full open -> decode -> transform ->
 //! viewport -> navigation -> error-recovery lifecycle.

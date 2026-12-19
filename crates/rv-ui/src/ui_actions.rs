@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Shared UI chrome/dialog state and action vocabulary bridging `chrome`, `modes`, `dialogs`,
 //! and [`crate::ViewerShell`].
 

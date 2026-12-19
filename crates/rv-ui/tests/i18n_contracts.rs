@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! CI-grade FTL AST and i18n runtime contract tests.
 
 use std::collections::{BTreeMap, BTreeSet};

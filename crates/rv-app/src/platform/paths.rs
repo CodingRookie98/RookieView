@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Cross-platform application directory resolution with portable mode override.
 
 use std::path::{Path, PathBuf};

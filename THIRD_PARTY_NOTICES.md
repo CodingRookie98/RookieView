@@ -13,7 +13,7 @@ cargo tree --locked --target x86_64-unknown-linux-gnu -e normal,build --prefix n
 cargo metadata --format-version 1 --locked
 ```
 ### Summary & Dual-Platform License Compliance Audit
-- **Workspace crates**: `5` (`rv-app`, `rv-core`, `rv-image`, `rv-render`, `rv-ui`, all `0.1.0`, `Apache-2.0`).
+- **Workspace crates**: `5` (`rv-app`, `rv-core`, `rv-image`, `rv-render`, `rv-ui`, all `0.1.0`, `GPL-3.0-only`).
 - **Direct third-party crates**: `17` across `rv-app`, `rv-image`, `rv-render`, and `rv-ui` (`rv-core` remains pure `std` with **0** third-party crates).
 - **Windows x64 (`x86_64-pc-windows-msvc`) built third-party crates**: **345** (`0` unspecified licenses, `0` copyleft-only GPL/LGPL/AGPL, `0` active `tokio`).
 - **Linux x64 (`x86_64-unknown-linux-gnu`) built third-party crates**: **387** (`0` unspecified licenses, `0` copyleft-only GPL/LGPL/AGPL, `0` active `tokio`).

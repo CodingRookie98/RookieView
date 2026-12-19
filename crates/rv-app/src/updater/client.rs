@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Synchronous HTTPS update manifest fetcher, SemVer comparison, and SHA-256 verification.
 
 use std::collections::BTreeMap;

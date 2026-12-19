@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Table-driven Decoder Contract Suite covering all 10 FormatKind variants:
 //! positive roundtrips, sniffing, declared-format cross-checking, and bad inputs.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: GPL-3.0-only
 """Generate RookieView icon assets from the user-supplied Gemini artwork.
 
 The source is a 2048x2048 JPEG: a dark navy rounded-square tile with a gradient

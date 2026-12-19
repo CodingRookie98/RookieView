@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Viewport state and math for image display.
 //!
 //! Coordinate system: `(0, 0)` is the top-left corner of the viewport; `offset_*` is the

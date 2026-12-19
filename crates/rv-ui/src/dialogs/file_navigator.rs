@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! `Enter` file navigator modal with List/Grid toggle, sorting, and windowed slicing.
 
 use std::ops::Range;

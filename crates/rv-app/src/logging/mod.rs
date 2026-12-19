@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Local rotating file logging, path redaction, and synchronous panic crash dumps.
 
 use std::any::Any;

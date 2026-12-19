@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Application composition helpers: logging, platform paths, JSON persistence, and update checking.
 
 pub mod logging;

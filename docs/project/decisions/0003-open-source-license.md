@@ -1,6 +1,6 @@
 # ADR-0003：开源许可证采用 Apache-2.0 + NOTICE
 
-- **状态**: Accepted
+- **状态**: Superseded by [ADR-0008](./0008-relicense-gpl-3.0-only.md)（2026-12-19 首次公开发布前切换为 `GPL-3.0-only`）
 - **日期**: 2026-12-16
 - **决策人**: 用户（2026-12-16 确认「Apache 2.0 and NOTICE」）
 - **来源**: [D-03 许可证追加讨论](./2026-12-16-d03-license-followup.md)

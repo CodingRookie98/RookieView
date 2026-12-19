@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Bottom-left playback control bar for animated images (GIF/WebP).
 
 use gpui::{AnyElement, Context, MouseButton, SharedString, div, prelude::*, px, rgb, rgba};

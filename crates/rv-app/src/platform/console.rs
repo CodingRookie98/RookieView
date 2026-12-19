@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Console reattachment for Windows GUI-subsystem release builds.
 
 /// Reattaches stdout/stderr to the launching terminal when one exists.

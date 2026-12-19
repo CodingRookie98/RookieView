@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! EXIF orientation coverage: JPEG values 1-8 (dimensions and pixel order), PNG/WebP EXIF,
 //! and an invalid orientation value falling back to the identity transform.
 

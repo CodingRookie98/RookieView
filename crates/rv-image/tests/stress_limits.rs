@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Heavy memory and exhaustive byte-prefix truncation stress tests separated from fast unit/L2 runs.
 
 mod common;

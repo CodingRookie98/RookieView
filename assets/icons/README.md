@@ -7,7 +7,7 @@ This directory holds the processed production icon assets for RookieView.
 - **Source artwork**: user-supplied Gemini-generated image, `<icon-source-image>.jpg` (2048×2048 JPEG, 2026-12-19).
 - The source is kept outside the repository; the vector-free, processed master and exports are committed here.
 - The artwork uses RookieView's accepted cool gradient palette (cyan → blue → violet → magenta) on a deep navy rounded tile, with the eye inside the R bowl.
-- **Trademark / relicensing boundary**: The processed icon assets serve as RookieView's brand identity and are **not** granted under the `Apache-2.0` code license (see [`TRADEMARK.md`](../../TRADEMARK.md) and `Apache-2.0` §6). Forks and derivative distributions should replace them with their own distinct icon and branding. AI-generated source imagery is disclosed here for transparency; copyright eligibility of raw AI-generated outputs may vary by jurisdiction.
+- **Trademark / relicensing boundary**: The processed icon assets serve as RookieView's brand identity and are **not** granted under the `GPL-3.0-only` code license (see [`TRADEMARK.md`](../../TRADEMARK.md)). Forks and derivative distributions should replace them with their own distinct icon and branding. AI-generated source imagery is disclosed here for transparency; copyright eligibility of raw AI-generated outputs may vary by jurisdiction.
 
 ## Processing
 

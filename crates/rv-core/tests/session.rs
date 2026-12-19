@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Behavioral contract tests for `rv_core::ViewerSession`, `Command`, `Effect`, and `LoadState`.
 
 use std::path::PathBuf;

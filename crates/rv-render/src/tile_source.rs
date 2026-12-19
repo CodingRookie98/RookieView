@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 
 //! Tile pixel source trait and CPU/procedural helpers for on-demand GPU upload.
 

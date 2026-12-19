@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Unit/integration tests for `rv_ui::modes` and `rv_ui::dialogs` pure helpers.
 
 use std::path::{Path, PathBuf};

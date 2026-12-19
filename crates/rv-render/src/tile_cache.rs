@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 
 //! Tile pyramid coordinate planning, dual-page layout splitting, 4K adaptive filter selection,
 //! and bounded-memory LRU tile cache (GPU-agnostic, headless L1 testable).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Application configuration, key/mouse input presets, and boundary policies.
 
 use std::path::PathBuf;

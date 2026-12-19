@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Reading-mode selector (`Single`, `Dual L->R`, `Dual R->L`, cover toggle) and multi-window controls.
 
 use std::path::Path;

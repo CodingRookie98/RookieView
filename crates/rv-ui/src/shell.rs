@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! GPUI viewer shell: translates input events into `rv_core::Command`, executes side effects
 //! (latest-wins primary/secondary decoding, prefetching, metadata, animation streaming,
 //! slideshow, GPU surface presentation), and renders pure `ViewSnapshot` state.

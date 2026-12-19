@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Public contract tests for `rv-core` v0.1.0 domain models, defaults, and object-safe ports.
 
 use std::collections::BTreeMap;

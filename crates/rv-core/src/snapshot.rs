@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Public read-only session snapshot and state projection types for [`crate::ViewerSession`].
 
 use std::borrow::Cow;

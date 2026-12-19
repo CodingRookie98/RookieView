@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Custom top window titlebar with drag region, truncated title, and window control buttons.
 
 use std::sync::{Arc, OnceLock};

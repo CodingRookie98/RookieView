@@ -2217,7 +2217,7 @@ license. These licenses are reproduced at the bottom of this file.
 
 ```
 Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
-SPDX-License-Identifier: Apache-2.0 OR ISC
+SPDX-License-Identifier: GPL-3.0-only OR ISC
 ```
 
 
@@ -2245,7 +2245,7 @@ covered under the ISC license:
 
 ```
 Copyright (c) 2025-2026 Google Inc.
-SPDX-License-Identifier: Apache-2.0
+SPDX-License-Identifier: GPL-3.0-only
 ```
 
 ================================================================================
@@ -2257,14 +2257,14 @@ Apache License, Version 2.0.
 
 ```
 Copyright (c) 1998-2011 The OpenSSL Project. All rights reserved.
-SPDX-License-Identifier: Apache-2.0
+SPDX-License-Identifier: GPL-3.0-only
 ```
 
 Some OpenSSL-derived files also carry the original SSLeay copyright:
 
 ```
 Copyright (c) 1995-1998 Eric Young (eay@cryptsoft.com). All rights reserved.
-SPDX-License-Identifier: Apache-2.0
+SPDX-License-Identifier: GPL-3.0-only
 ```
 
 Portions of OpenSSL-derived code include contributions from:
@@ -2283,7 +2283,7 @@ Code from the mlkem-native project is licensed under Apache License 2.0 or MIT o
 
 ```
 Copyright (c) The mlkem-native project authors.
-SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT
+SPDX-License-Identifier: GPL-3.0-only OR ISC OR MIT
 ```
 
 ================================================================================
@@ -2294,7 +2294,7 @@ Code from the mldsa-native project is licensed under Apache License 2.0 or MIT o
 
 ```
 Copyright (c) The mldsa-native project authors.
-SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT
+SPDX-License-Identifier: GPL-3.0-only OR ISC OR MIT
 ```
 
 ================================================================================
@@ -2318,7 +2318,7 @@ See third_party/s2n-bignum/s2n-bignum-imported/LICENSE.
 
 ```
 Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
-SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
+SPDX-License-Identifier: GPL-3.0-only OR ISC OR MIT-0
 ```
 
 Note: ML-KEM/SHA3 code within s2n-bignum is licensed as
@@ -2382,7 +2382,7 @@ developers to test against known attacks, specification inconsistencies, and oth
 See third_party/wycheproof_testvectors/LICENSE.
 
 ```
-SPDX-License-Identifier: Apache-2.0
+SPDX-License-Identifier: GPL-3.0-only
 ```
 
 

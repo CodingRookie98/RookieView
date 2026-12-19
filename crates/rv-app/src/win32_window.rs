@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! Minimal Win32 window actions used by the rv-app composition root.
 
 use std::ffi::c_void;

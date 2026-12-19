@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: Apache-2.0
+// SPDX-License-Identifier: GPL-3.0-only
 //! rv-image — 10-format decode facade, GIF/WebP animation streaming, EXIF extraction, and prefetch pool.
 //!
 //! # Contract

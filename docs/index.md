@@ -2,7 +2,7 @@
 
 > 当前版本：**v0.1.0**（发布收口阶段）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
 >
-> **文档许可与适用范围**：本项目原创文档（`docs/guides/`、`docs/project/`、`docs/analysis/` 等）采用 **[CC-BY-4.0](LICENSE-CC-BY-4.0)** 许可；`docs/reference/` 中引用的外部资料、第三方摘要与事实记录保留各自原始权属与许可；`docs/project/evidence/` 中的脚本代码随仓库遵循 `Apache-2.0`。
+> **文档许可与适用范围**：本项目原创文档（`docs/guides/`、`docs/project/`、`docs/analysis/` 等）采用 **[CC-BY-4.0](LICENSE-CC-BY-4.0)** 许可；`docs/reference/` 中引用的外部资料、第三方摘要与事实记录保留各自原始权属与许可；`docs/project/evidence/` 中的脚本代码随仓库遵循 `GPL-3.0-only`。
 
 ## 用户与贡献者
 
@@ -14,7 +14,7 @@
 ## 架构与工程规范
 
 - [架构设计](project/architecture.md)
-- [决策索引（ADR-0001 ~ ADR-0007）](project/decisions/index.md)
+- [决策索引（ADR-0001 ~ ADR-0008）](project/decisions/index.md)
 - [长期目标与路线图](project/roadmap.md) · [长线目标书](project/long-horizon-goal.md)
 - [分级验收规范（Tier 0–3）](project/verification-policy.md)
 - [工程规范与防踩坑手册](project/engineering-playbook.md)
