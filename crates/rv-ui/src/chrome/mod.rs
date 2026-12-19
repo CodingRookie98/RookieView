@@ -31,7 +31,7 @@ pub use hover_bar::{
 pub use menubar::{MenuVisibility, visible_menu_items};
 pub use osd_and_status::{
     UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, update_notice_exif_clearance,
-    update_notice_reserved_height, update_notice_visible,
+    update_notice_reserved_height, update_notice_visible, whats_new_banner_visible,
 };
 
 /// Whether a top-bar dropdown/panel should be rendered (independent of chrome visibility).
@@ -82,6 +82,17 @@ pub fn render_chrome_layers(
         osd_and_status::render_update_notice(snap, top_visible, tr, palette, cx)
     {
         layers.push(update_layer);
+    }
+    if let Some(banner_layer) = osd_and_status::render_whats_new_banner(
+        snap,
+        ui,
+        top_visible,
+        params.view_w,
+        tr,
+        palette,
+        cx,
+    ) {
+        layers.push(banner_layer);
     }
     if let Some(osd_layer) =
         osd_and_status::render_osd_and_toast(snap, ui, top_visible, tr, palette)
@@ -378,6 +389,7 @@ pub(crate) fn compose_shell_root(
         ui,
         params.version,
         params.view_w,
+        params.view_h,
         params.translator,
         palette,
         cx,

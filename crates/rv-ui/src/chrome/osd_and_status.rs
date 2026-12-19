@@ -9,7 +9,7 @@ use super::{action_button, top_chrome_height};
 use crate::i18n::Translator;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
-use crate::ui_actions::{ShellUiState, UiAction};
+use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
 
 /// Viewport width at or below which the update notice may overlap the EXIF overlay.
 pub const UPDATE_NOTICE_NARROW_WIDTH: f32 = 640.0;
@@ -28,6 +28,11 @@ const UPDATE_NOTICE_MAX_ROWS: f32 = 5.0;
 /// Whether the non-modal update notice is currently rendered for `snap`.
 pub fn update_notice_visible(snap: &ViewSnapshot<'_>) -> bool {
     !snap.update_notice_dismissed && matches!(snap.update_state, UpdateState::Available(_))
+}
+
+/// Whether the non-blocking post-upgrade What's New banner should be rendered.
+pub fn whats_new_banner_visible(ui: &ShellUiState) -> bool {
+    ui.whats_new_banner_visible && ui.whats_new_notes.is_some()
 }
 
 /// Conservative height reserved for the wrap-capable update notice at `view_w`.
@@ -209,7 +214,6 @@ pub(super) fn render_update_notice(
     };
 
     let top_offset = top_chrome_height(snap, top_visible) + UPDATE_NOTICE_TOP_GAP;
-    let url = info.release_notes_url.clone();
     let version = info.version.clone();
     let channel_badge = match info.channel {
         UpdateChannel::Stable => tr.t("update-channel-stable"),
@@ -254,10 +258,10 @@ pub(super) fn render_update_notice(
                     .child(headline)
                     .child(action_button(
                         "rv-upd-open",
-                        tr.t("update-release-notes"),
+                        tr.t("update-view-details"),
                         true,
                         palette,
-                        UiAction::OpenReleaseUrl(url),
+                        UiAction::OpenModal(UiModalKind::Update),
                         cx,
                     ))
                     .child(action_button(
@@ -274,6 +278,78 @@ pub(super) fn render_update_notice(
                         false,
                         palette,
                         UiAction::Dispatch(Command::DismissUpdateNotice),
+                        cx,
+                    )),
+            )
+            .into_any_element(),
+    )
+}
+
+pub(super) fn render_whats_new_banner(
+    snap: &ViewSnapshot<'_>,
+    ui: &ShellUiState,
+    top_visible: bool,
+    view_w: f32,
+    tr: &Translator,
+    palette: &ThemePalette,
+    cx: &mut Context<ViewerShell>,
+) -> Option<AnyElement> {
+    if !whats_new_banner_visible(ui) {
+        return None;
+    }
+    let notes = ui.whats_new_notes.as_ref()?;
+    let version = notes.version.clone();
+    let mut top_offset = top_chrome_height(snap, top_visible) + UPDATE_NOTICE_TOP_GAP;
+    if update_notice_visible(snap) {
+        top_offset += update_notice_reserved_height(view_w);
+    }
+    let headline = tr.t_args(
+        "whats-new-banner",
+        &[("version", FluentValue::from(version.as_str()))],
+    );
+    Some(
+        div()
+            .id("rv-whats-new-banner")
+            .occlude()
+            .absolute()
+            .top(px(top_offset))
+            .left(px(0.0))
+            .w_full()
+            .px_2()
+            .flex()
+            .justify_center()
+            .child(
+                div()
+                    .max_w_full()
+                    .px_3()
+                    .py_1()
+                    .rounded_lg()
+                    .bg(rgb(0x14532d))
+                    .border_1()
+                    .border_color(rgb(0x22c55e))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(rgb(0xffffff))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(headline)
+                    .child(action_button(
+                        "rv-whats-new-view",
+                        tr.t("whats-new-view-changes"),
+                        true,
+                        palette,
+                        UiAction::OpenModal(UiModalKind::WhatsNew),
+                        cx,
+                    ))
+                    .child(action_button(
+                        "rv-whats-new-dismiss",
+                        tr.t("whats-new-dismiss"),
+                        false,
+                        palette,
+                        UiAction::DismissWhatsNew,
                         cx,
                     )),
             )

@@ -4,8 +4,9 @@
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use gpui::{App, AsyncApp, Context, PathPromptOptions, WeakEntity, Window};
@@ -13,7 +14,8 @@ use rv_core::ports::{AnimatedImageStream, AnimationOpener, MetadataExtractor};
 use rv_core::{
     AppConfig, BookmarkEntry, Command, DecodedImage, DocumentList, Effect, FormatKind,
     ImageDecoder, ImageError, ImageTransform, LoadId, LoadState, ReadingMode, ResampleFilterKind,
-    UpdateState, ViewerSession,
+    UpdateCheckOutcome, UpdateDownloadProgress, UpdateInfo, UpdateState, ViewerSession,
+    WhatsNewPresentation,
 };
 
 use super::ViewerShell;
@@ -88,7 +90,40 @@ pub struct SurfaceProviderInit {
 pub type SurfaceProviderPoller = Box<dyn FnMut() -> Option<Result<SurfaceProviderInit, String>>>;
 
 /// Blocking update-manifest check callback invoked on a background thread.
-pub type UpdateCheckerFn = Arc<dyn Fn(&AppConfig, bool) -> UpdateState + Send + Sync>;
+pub type UpdateCheckerFn = Arc<dyn Fn(&AppConfig, bool) -> UpdateCheckOutcome + Send + Sync>;
+
+/// Event emitted by a background update download while it runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateDownloadEvent {
+    /// Streaming progress update.
+    Progress {
+        version: String,
+        downloaded_bytes: u64,
+        total_bytes: u64,
+    },
+    /// Asset downloaded, size-checked, SHA-256-verified, and staged.
+    Verified { version: String },
+    /// Download, verification, or extraction failed.
+    Failed(String),
+    /// Download was cancelled by the user.
+    Cancelled,
+}
+
+/// Handle returned by [`StartUpdateDownloadFn`] to observe progress and cancel.
+pub struct UpdateDownloadHandle {
+    pub events: Receiver<UpdateDownloadEvent>,
+    pub cancel: Arc<AtomicBool>,
+}
+
+/// Starts a background verified download and returns its event/cancel handle.
+pub type StartUpdateDownloadFn =
+    Arc<dyn Fn(&AppConfig, &UpdateInfo) -> Result<UpdateDownloadHandle, String> + Send + Sync>;
+
+/// Applies a verified update; `Ok(true)` means the shell should close so the helper runs.
+pub type ApplyUpdateFn = Arc<dyn Fn(&AppConfig, &UpdateInfo) -> Result<bool, String> + Send + Sync>;
+
+/// Restarts the app without an update; `Ok(true)` means the shell should close.
+pub type RestartAppFn = Arc<dyn Fn(&AppConfig) -> Result<bool, String> + Send + Sync>;
 
 /// Application configuration persistence callback invoked when settings change.
 pub type PersistConfigFn = Arc<dyn Fn(&AppConfig) + Send + Sync>;
@@ -159,7 +194,13 @@ pub struct ShellConfig {
     pub metadata_extractor: Option<Arc<dyn MetadataExtractor>>,
     pub animation_opener: Option<Arc<dyn AnimationOpener>>,
     pub update_checker: Option<UpdateCheckerFn>,
-    pub initial_update_rx: Option<Receiver<UpdateState>>,
+    pub initial_update_rx: Option<Receiver<UpdateCheckOutcome>>,
+    pub start_update_download: Option<StartUpdateDownloadFn>,
+    pub apply_update: Option<ApplyUpdateFn>,
+    pub restart_app: Option<RestartAppFn>,
+    pub startup_whats_new: WhatsNewPresentation,
+    pub auto_apply_on_exit_allowed: bool,
+    pub ready_update: Option<Arc<Mutex<Option<UpdateInfo>>>>,
     pub persist_bookmarks: Option<PersistBookmarksFn>,
     pub persist_config: Option<PersistConfigFn>,
     pub open_logs_dir: Option<OpenLogsDirFn>,
@@ -192,6 +233,12 @@ impl ShellConfig {
             animation_opener: None,
             update_checker: None,
             initial_update_rx: None,
+            start_update_download: None,
+            apply_update: None,
+            restart_app: None,
+            startup_whats_new: WhatsNewPresentation::None,
+            auto_apply_on_exit_allowed: false,
+            ready_update: None,
             persist_bookmarks: None,
             persist_config: None,
             open_logs_dir: None,
@@ -407,7 +454,7 @@ impl ViewerShell {
 
     pub(super) fn start_initial_update_listener(
         &mut self,
-        rx: Receiver<UpdateState>,
+        rx: Receiver<UpdateCheckOutcome>,
         cx: &mut Context<Self>,
     ) {
         self.initial_update_task = Some(cx.spawn(
@@ -416,9 +463,9 @@ impl ViewerShell {
                     .background_executor()
                     .spawn(async move { rx.recv().ok() })
                     .await;
-                if let Some(state) = state {
+                if let Some(outcome) = state {
                     let _ = this.update(cx, |view, cx| {
-                        view.handle_update_check_result(state, cx);
+                        view.handle_update_check_result(outcome, cx);
                     });
                 }
             },
@@ -573,24 +620,295 @@ impl ViewerShell {
 
     pub(super) fn handle_update_check_result(
         &mut self,
-        state: UpdateState,
+        outcome: UpdateCheckOutcome,
         cx: &mut Context<Self>,
     ) {
-        if matches!(state, UpdateState::UpToDate | UpdateState::Available(_)) {
-            let now_secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
-            if now_secs > 0 {
-                let mut next_cfg = self.session.config().clone();
-                next_cfg.last_update_check_unix_secs = now_secs;
-                self.session.apply_config(next_cfg);
-                if let Some(persist) = &self.persist_config {
-                    persist(self.session.config());
+        if outcome.attempted {
+            let mut next_cfg = self.session.config().clone();
+            next_cfg.last_update_check_unix_secs = outcome.checked_at_unix_secs;
+            next_cfg.update_fail_count = outcome.next_fail_count;
+            next_cfg.update_backoff_until_unix_secs = outcome.next_backoff_until_unix_secs;
+            self.session.apply_config(next_cfg);
+            if let Some(persist) = &self.persist_config {
+                persist(self.session.config());
+            }
+        }
+        let current_state = self.session.snapshot().update_state.clone();
+        if matches!(
+            current_state,
+            UpdateState::Downloading(_) | UpdateState::ReadyToInstall(_)
+        ) {
+            // Never let an in-flight or background check overwrite an active download or
+            // a verified update that is waiting for Restart & Update.
+            cx.notify();
+            return;
+        }
+        if let UpdateState::Available(info) = &outcome.state {
+            self.ui_state.update_info = Some(info.clone());
+        }
+        self.set_ready_update(None);
+        self.session.on_update_state(outcome.state);
+        if self.session.config().update_mode.auto_download()
+            && self.start_update_download.is_some()
+            && matches!(
+                self.session.snapshot().update_state,
+                UpdateState::Available(_)
+            )
+        {
+            self.spawn_update_download(cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn spawn_update_download(&mut self, cx: &mut Context<Self>) {
+        if self.update_cancel.is_some() {
+            return;
+        }
+        if !matches!(
+            self.session.snapshot().update_state,
+            UpdateState::Available(_) | UpdateState::Failed(_)
+        ) {
+            return;
+        }
+        let Some(info) = self.ui_state.update_info.clone() else {
+            return;
+        };
+        let Some(starter) = self.start_update_download.clone() else {
+            self.session.on_update_state(UpdateState::Failed(
+                "Update downloader is not available.".to_owned(),
+            ));
+            cx.notify();
+            return;
+        };
+        let cfg = self.session.config().clone();
+        let handle = match starter(&cfg, &info) {
+            Ok(handle) => handle,
+            Err(err) => {
+                self.session.on_update_state(UpdateState::Failed(err));
+                cx.notify();
+                return;
+            }
+        };
+        let UpdateDownloadHandle { events, cancel } = handle;
+        self.update_cancel = Some(Arc::clone(&cancel));
+        self.set_ready_update(None);
+        self.session
+            .on_update_state(UpdateState::Downloading(UpdateDownloadProgress {
+                version: info.version,
+                downloaded_bytes: 0,
+                total_bytes: 0,
+            }));
+        cx.notify();
+        self.update_download_task = Some(cx.spawn(
+            async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(40))
+                        .await;
+                    let mut batch = Vec::new();
+                    let mut terminal = false;
+                    let mut disconnected = false;
+                    loop {
+                        match events.try_recv() {
+                            Ok(event) => {
+                                let is_terminal = matches!(
+                                    event,
+                                    UpdateDownloadEvent::Verified { .. }
+                                        | UpdateDownloadEvent::Failed(_)
+                                        | UpdateDownloadEvent::Cancelled
+                                );
+                                batch.push(event);
+                                if is_terminal {
+                                    terminal = true;
+                                    break;
+                                }
+                            }
+                            Err(TryRecvError::Empty) => break,
+                            Err(TryRecvError::Disconnected) => {
+                                disconnected = true;
+                                break;
+                            }
+                        }
+                    }
+                    if disconnected && !terminal {
+                        batch.push(UpdateDownloadEvent::Failed(
+                            "Update download stopped unexpectedly.".to_owned(),
+                        ));
+                        terminal = true;
+                    }
+                    if !batch.is_empty()
+                        && this
+                            .update(cx, |view, cx| {
+                                for event in batch {
+                                    view.handle_update_download_event(event, cx);
+                                }
+                            })
+                            .is_err()
+                    {
+                        return;
+                    }
+                    if terminal {
+                        return;
+                    }
+                }
+            },
+        ));
+    }
+
+    pub(super) fn cancel_update_download(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancel) = &self.update_cancel {
+            cancel.store(true, Ordering::SeqCst);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn handle_update_download_event(
+        &mut self,
+        event: UpdateDownloadEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            UpdateDownloadEvent::Progress {
+                version,
+                downloaded_bytes,
+                total_bytes,
+            } => {
+                self.session
+                    .on_update_state(UpdateState::Downloading(UpdateDownloadProgress {
+                        version,
+                        downloaded_bytes,
+                        total_bytes,
+                    }));
+            }
+            UpdateDownloadEvent::Verified { version } => {
+                self.update_cancel = None;
+                if let Some(info) = self
+                    .ui_state
+                    .update_info
+                    .clone()
+                    .filter(|info| info.version == version)
+                {
+                    self.set_ready_update(Some(info.clone()));
+                    self.session
+                        .on_update_state(UpdateState::ReadyToInstall(info));
+                }
+            }
+            UpdateDownloadEvent::Failed(err) => {
+                self.update_cancel = None;
+                self.set_ready_update(None);
+                self.session.on_update_state(UpdateState::Failed(err));
+            }
+            UpdateDownloadEvent::Cancelled => {
+                self.update_cancel = None;
+                self.set_ready_update(None);
+                if let Some(info) = self.ui_state.update_info.clone() {
+                    self.session.on_update_state(UpdateState::Available(info));
+                } else {
+                    self.session.on_update_state(UpdateState::Idle);
                 }
             }
         }
-        self.session.on_update_state(state);
         cx.notify();
+    }
+
+    fn current_update_info(&self) -> Option<UpdateInfo> {
+        self.ui_state
+            .update_info
+            .clone()
+            .or_else(|| match self.session.snapshot().update_state {
+                UpdateState::ReadyToInstall(info) | UpdateState::Available(info) => {
+                    Some(info.clone())
+                }
+                _ => None,
+            })
+    }
+
+    pub(super) fn set_ready_update(&self, info: Option<UpdateInfo>) {
+        if let Some(slot) = &self.ready_update
+            && let Ok(mut guard) = slot.lock()
+        {
+            *guard = info;
+        }
+    }
+
+    pub(super) fn apply_update_and_restart(&mut self, cx: &mut Context<Self>) {
+        let Some(info) = self.current_update_info() else {
+            return;
+        };
+        let Some(apply) = self.apply_update.clone() else {
+            self.session.on_update_state(UpdateState::Failed(
+                "Update installer is not available.".to_owned(),
+            ));
+            cx.notify();
+            return;
+        };
+        let cfg = self.session.config().clone();
+        match apply(&cfg, &info) {
+            Ok(true) => {
+                self.skip_next_exit_auto_apply = true;
+                self.update_cancel = None;
+                self.set_ready_update(None);
+                cx.quit();
+            }
+            Ok(false) => cx.notify(),
+            Err(err) => {
+                self.set_ready_update(None);
+                self.session.on_update_state(UpdateState::Failed(err));
+                cx.notify();
+            }
+        }
+    }
+
+    pub(super) fn restart_app_now(&mut self, cx: &mut Context<Self>) {
+        let Some(restart) = self.restart_app.clone() else {
+            return;
+        };
+        let cfg = self.session.config().clone();
+        match restart(&cfg) {
+            Ok(true) => {
+                self.skip_next_exit_auto_apply = true;
+                self.update_cancel = None;
+                self.set_ready_update(None);
+                cx.quit();
+            }
+            Ok(false) => cx.notify(),
+            Err(err) => {
+                self.show_ui_toast(err, cx);
+            }
+        }
+    }
+
+    pub(super) fn try_auto_apply_on_exit(&mut self) -> bool {
+        if std::mem::take(&mut self.skip_next_exit_auto_apply) {
+            return false;
+        }
+        if !self.auto_apply_on_exit_allowed
+            || !self.session.config().update_mode.auto_apply_on_exit()
+        {
+            return false;
+        }
+        let Some(info) = self
+            .ready_update
+            .as_ref()
+            .and_then(|slot| slot.lock().ok().and_then(|mut guard| guard.take()))
+        else {
+            return false;
+        };
+        let Some(apply) = self.apply_update.clone() else {
+            self.set_ready_update(Some(info));
+            return false;
+        };
+        let cfg = self.session.config().clone();
+        match apply(&cfg, &info) {
+            Ok(true) => {
+                self.session.on_update_state(UpdateState::Idle);
+                true
+            }
+            _ => {
+                self.set_ready_update(Some(info));
+                false
+            }
+        }
     }
 
     pub(super) fn finish_decode(

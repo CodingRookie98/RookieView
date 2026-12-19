@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use fluent_bundle::FluentValue;
-use gpui::{AsyncApp, ClipboardItem, Context, MouseDownEvent, MouseMoveEvent, WeakEntity, Window};
+use gpui::{
+    AsyncApp, ClipboardItem, Context, MouseDownEvent, MouseMoveEvent, PathPromptOptions,
+    WeakEntity, Window,
+};
 use rv_core::{Command, ImageMetadata, ViewSnapshot};
 
 use super::ViewerShell;
@@ -46,16 +49,35 @@ impl ViewerShell {
                     self.ui_state.file_nav_selected =
                         self.session.snapshot().current_index.unwrap_or(0);
                 }
+                if modal == UiModalKind::WhatsNew
+                    && self.ui_state.whats_new_notes.is_none()
+                    && let Some(notes) = crate::dialogs::embedded_release_notes()
+                    && notes.version == self.version
+                {
+                    self.ui_state.whats_new_notes = Some(notes);
+                }
                 self.ui_state.active_modal = modal;
                 self.ui_state.active_top_panel = None;
                 cx.notify();
             }
             UiAction::CloseModal => {
-                if self.ui_state.active_modal != UiModalKind::None {
+                if self.ui_state.active_modal == UiModalKind::WhatsNew {
+                    self.dismiss_whats_new(cx);
+                } else if self.ui_state.active_modal != UiModalKind::None {
                     self.ui_state.active_modal = UiModalKind::None;
                     cx.notify();
                 }
             }
+            UiAction::SetSettingsSection(section) => {
+                self.ui_state.settings_section = section;
+                cx.notify();
+            }
+            UiAction::ToggleUpdateAdvanced => {
+                self.ui_state.show_update_advanced = !self.ui_state.show_update_advanced;
+                cx.notify();
+            }
+            UiAction::PickPhotoFolder => self.pick_photo_folder(cx),
+            UiAction::DismissWhatsNew => self.dismiss_whats_new(cx),
             UiAction::SetFileNavView(mode) => {
                 self.ui_state.file_nav_view = mode;
                 cx.notify();
@@ -129,6 +151,45 @@ impl ViewerShell {
             }
             UiAction::OpenDirectory(path) => open_directory_in_os(&path),
         }
+    }
+
+    pub(super) fn pick_photo_folder(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(self.translator.t("settings-photo-folders-add").into()),
+        });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.dispatch_command(Command::AddPhotoFolder(path.clone()), window, cx);
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn dismiss_whats_new(&mut self, cx: &mut Context<Self>) {
+        self.ui_state.whats_new_banner_visible = false;
+        if self.ui_state.active_modal == UiModalKind::WhatsNew {
+            self.ui_state.active_modal = UiModalKind::None;
+        }
+        let _ = self.session.dispatch(Command::DismissWhatsNew);
+        let version = self.version;
+        let mut next_cfg = self.session.config().clone();
+        if next_cfg.last_seen_version.as_deref() != Some(version) {
+            next_cfg.last_seen_version = Some(version.to_owned());
+            self.session.apply_config(next_cfg);
+            if let Some(persist) = &self.persist_config {
+                persist(self.session.config());
+            }
+        }
+        cx.notify();
     }
 
     pub(super) fn show_ui_toast(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
@@ -572,7 +633,7 @@ pub fn move_file_without_overwrite(src: &Path, dest_dir: &Path) -> Result<PathBu
         }
         Err(_) => {
             copy_file_exclusive(src, &target)?;
-            if let Err(source) = std::fs::remove_file(src) {
+            if let Err(source) = remove_readonly_tolerant(src) {
                 let _ = std::fs::remove_file(&target);
                 return Err(MoveFileError::Io {
                     path: src.to_path_buf(),
@@ -620,7 +681,118 @@ pub(crate) fn copy_file_exclusive(src: &Path, target: &Path) -> Result<(), MoveF
             source,
         });
     }
+    if let Ok(metadata) = source.metadata()
+        && let Err(source) = std::fs::set_permissions(target, metadata.permissions())
+    {
+        drop(dest);
+        let _ = std::fs::remove_file(target);
+        return Err(MoveFileError::Io {
+            path: target.to_path_buf(),
+            source,
+        });
+    }
     Ok(())
+}
+
+/// Removes `path` after a copy; clears a read-only attribute if Windows denies deletion.
+fn remove_readonly_tolerant(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            let metadata = std::fs::metadata(path)?;
+            if metadata.permissions().readonly() {
+                make_writable(path)?;
+                return std::fs::remove_file(path);
+            }
+            Err(err)
+        }
+        other => other,
+    }
+}
+
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::permissions_set_readonly_false,
+        reason = "Windows read-only attribute removal is needed before deleting a moved read-only source"
+    )
+)]
+fn make_writable(path: &Path) -> std::io::Result<()> {
+    let metadata = std::fs::metadata(path)?;
+    let mut permissions = metadata.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = permissions.mode();
+        permissions.set_mode(mode | 0o200);
+    }
+    #[cfg(windows)]
+    {
+        permissions.set_readonly(false);
+    }
+    std::fs::set_permissions(path, permissions)
+}
+
+#[cfg(test)]
+mod copy_permission_tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "rv-copy-exclusive-{label}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn copy_file_exclusive_preserves_read_only_attribute_and_contents() {
+        let dir = temp_dir("readonly");
+        let src = dir.join("src.bin");
+        let target = dir.join("dest.bin");
+        std::fs::write(&src, b"payload").expect("write src");
+        let mut permissions = std::fs::metadata(&src).expect("meta").permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&src, permissions).expect("set readonly");
+
+        copy_file_exclusive(&src, &target).expect("copy");
+        assert_eq!(std::fs::read(&target).expect("read target"), b"payload");
+        assert!(
+            std::fs::metadata(&target)
+                .expect("target meta")
+                .permissions()
+                .readonly(),
+            "copied file must retain the source read-only attribute"
+        );
+
+        let _ = make_writable(&target);
+        let _ = make_writable(&src);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copy_file_exclusive_keeps_writable_source_writable() {
+        let dir = temp_dir("writable");
+        let src = dir.join("src.bin");
+        let target = dir.join("dest.bin");
+        std::fs::write(&src, b"payload").expect("write src");
+        let _ = make_writable(&src);
+
+        copy_file_exclusive(&src, &target).expect("copy");
+        assert!(
+            !std::fs::metadata(&target)
+                .expect("target meta")
+                .permissions()
+                .readonly(),
+            "copied file must stay writable when the source is writable"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 fn find_sibling_image_folder(current_file: &Path, next: bool) -> Option<PathBuf> {

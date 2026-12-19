@@ -12,7 +12,7 @@ use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, TopPanelKind, UiAction, UiModalKind};
 
 const MENU_WIDTH: f32 = 284.0;
-const MENU_HEIGHT: f32 = 528.0;
+const MENU_HEIGHT: f32 = 556.0;
 
 /// Label for the context menu row toggling window chrome visibility.
 pub fn chrome_toggle_label(hide_chrome: bool) -> &'static str {
@@ -314,6 +314,14 @@ pub(super) fn render_context_menu(
                 "",
                 palette,
                 UiAction::Dispatch(Command::CheckForUpdates { manual: true }),
+                cx,
+            ))
+            .child(menu_row(
+                "rv-cm-settings",
+                tr.t("menu-settings"),
+                "Ctrl+,",
+                palette,
+                UiAction::OpenModal(UiModalKind::Settings),
                 cx,
             ))
             .child(menu_row(

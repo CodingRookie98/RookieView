@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use rv_core::{Command, LoadState, ViewSnapshot};
+use rv_core::{Command, LoadState, UpdateInfo, UpdateNotes, ViewSnapshot};
 
 /// Top-bar dropdown / side panel currently open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +24,20 @@ pub enum UiModalKind {
     None,
     FileNavigator,
     About,
+    Settings,
+    Update,
+    WhatsNew,
+}
+
+/// Categories shown in the left navigation rail of the Settings dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub enum SettingsSection {
+    #[default]
+    General,
+    ViewInput,
+    PhotoFolders,
+    Updates,
+    Diagnostics,
 }
 
 /// Display layout inside the `Enter` file navigator dialog.
@@ -53,6 +67,16 @@ pub struct ShellUiState {
     pub scrubber_dragging: bool,
     /// Last list index dispatched by the active scrubber drag (de-duplicates jumps).
     pub scrubber_last_index: Option<usize>,
+    /// Currently selected Settings dialog category.
+    pub settings_section: SettingsSection,
+    /// Whether the advanced update-manifest URL row is expanded.
+    pub show_update_advanced: bool,
+    /// Latest known update payload, retained across download/apply state transitions.
+    pub update_info: Option<UpdateInfo>,
+    /// Embedded bilingual notes for the post-upgrade What's New dialog/banner.
+    pub whats_new_notes: Option<UpdateNotes>,
+    /// Whether the non-blocking post-upgrade What's New banner is visible.
+    pub whats_new_banner_visible: bool,
 }
 
 impl ShellUiState {
@@ -128,4 +152,12 @@ pub enum UiAction {
     OpenMap { lat: f64, lon: f64 },
     /// Open a local directory in the OS file manager.
     OpenDirectory(PathBuf),
+    /// Select a Settings category in the left navigation rail.
+    SetSettingsSection(SettingsSection),
+    /// Expand or collapse the advanced update manifest URL row.
+    ToggleUpdateAdvanced,
+    /// Prompt for a directory and append it to `photo_folders`.
+    PickPhotoFolder,
+    /// Dismiss the post-upgrade What's New modal or banner.
+    DismissWhatsNew,
 }

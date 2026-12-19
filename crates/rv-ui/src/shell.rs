@@ -11,6 +11,7 @@ mod shell_effects;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use gpui::{
@@ -19,7 +20,10 @@ use gpui::{
     rgb,
 };
 use rv_core::ports::{AnimationOpener, MetadataExtractor};
-use rv_core::{Command, Effect, ImageDecoder, LoadId, LoadState, OverlayState, ViewerSession};
+use rv_core::{
+    Command, Effect, ImageDecoder, LoadId, LoadState, OverlayState, ViewerSession,
+    WhatsNewPresentation,
+};
 
 use crate::chrome::{
     ChromeFrameParams, NonReadyLayer, classify_non_ready, compose_shell_root,
@@ -31,7 +35,7 @@ use crate::input::InputRouter;
 use crate::presenter::{GpuiFramePresenter, SurfaceRenderRequest, physical_viewport_size};
 use crate::theme::{ThemePalette, is_dark_appearance};
 use crate::title::format_window_title_localized;
-use crate::ui_actions::{ShellUiState, UiAction};
+use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
 
 pub use shell_actions::{
     MoveFileError, move_file_without_overwrite, open_directory_in_os, open_map_url,
@@ -42,9 +46,11 @@ use shell_effects::{
     rv_timing_enabled,
 };
 pub use shell_effects::{
-    NeighborPrefetcher, NoopTelemetry, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn,
-    PixelTransformFn, PrefetchedDecode, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry,
-    SpawnWindowFn, SurfaceProviderInit, SurfaceProviderPoller, ToggleMaximizeFn, UpdateCheckerFn,
+    ApplyUpdateFn, NeighborPrefetcher, NoopTelemetry, OpenLogsDirFn, PersistBookmarksFn,
+    PersistConfigFn, PixelTransformFn, PrefetchedDecode, RestartAppFn, SetAlwaysOnTopFn,
+    ShellConfig, ShellTelemetry, SpawnWindowFn, StartUpdateDownloadFn, SurfaceProviderInit,
+    SurfaceProviderPoller, ToggleMaximizeFn, UpdateCheckerFn, UpdateDownloadEvent,
+    UpdateDownloadHandle,
 };
 
 /// GPUI root view isolating GPUI 0.3.0 event handling, background task scheduling, and rendering.
@@ -73,6 +79,14 @@ pub struct ViewerShell {
     pub(super) animation_opener: Option<Arc<dyn AnimationOpener>>,
     pub(super) active_animation: Option<ActiveAnimation>,
     pub(super) update_checker: Option<UpdateCheckerFn>,
+    start_update_download: Option<StartUpdateDownloadFn>,
+    apply_update: Option<ApplyUpdateFn>,
+    restart_app: Option<RestartAppFn>,
+    pub(super) auto_apply_on_exit_allowed: bool,
+    pub(super) skip_next_exit_auto_apply: bool,
+    pub(super) ready_update: Option<Arc<std::sync::Mutex<Option<rv_core::UpdateInfo>>>>,
+    pub(super) update_cancel: Option<Arc<AtomicBool>>,
+    pub(super) update_download_task: Option<Task<()>>,
     persist_bookmarks: Option<PersistBookmarksFn>,
     persist_config: Option<PersistConfigFn>,
     open_logs_dir: Option<OpenLogsDirFn>,
@@ -129,6 +143,21 @@ impl ViewerShell {
         let translator = Translator::from_preference(&config.app_config.language);
         let os_is_dark = is_dark_appearance(window.appearance());
         let initial_update_rx = config.initial_update_rx;
+        let startup_whats_new = config.startup_whats_new;
+        let mut ui_state = ShellUiState::default();
+        if matches!(
+            startup_whats_new,
+            WhatsNewPresentation::Modal | WhatsNewPresentation::Banner
+        ) && let Some(notes) = crate::dialogs::embedded_release_notes()
+            && notes.version == config.version
+        {
+            ui_state.whats_new_notes = Some(notes);
+            match startup_whats_new {
+                WhatsNewPresentation::Modal => ui_state.active_modal = UiModalKind::WhatsNew,
+                WhatsNewPresentation::Banner => ui_state.whats_new_banner_visible = true,
+                WhatsNewPresentation::None => {}
+            }
+        }
 
         let mut shell = Self {
             session,
@@ -155,6 +184,14 @@ impl ViewerShell {
             animation_opener: config.animation_opener,
             active_animation: None,
             update_checker: config.update_checker,
+            start_update_download: config.start_update_download,
+            apply_update: config.apply_update,
+            restart_app: config.restart_app,
+            auto_apply_on_exit_allowed: config.auto_apply_on_exit_allowed,
+            skip_next_exit_auto_apply: false,
+            ready_update: config.ready_update,
+            update_cancel: None,
+            update_download_task: None,
             persist_bookmarks: config.persist_bookmarks,
             persist_config: config.persist_config,
             open_logs_dir: config.open_logs_dir,
@@ -165,7 +202,7 @@ impl ViewerShell {
             set_always_on_top: config.set_always_on_top,
             toggle_maximize: config.toggle_maximize,
             on_first_frame: config.on_first_frame,
-            ui_state: ShellUiState::default(),
+            ui_state,
             active_primary_decode_task: None,
             active_secondary_decode_task: None,
             active_primary_metadata_task: None,
@@ -345,9 +382,14 @@ impl ViewerShell {
 
         let cmd_for_anim = cmd.clone();
         let is_language_change = matches!(cmd, Command::SetLanguage(_));
+        let is_input_config_change =
+            matches!(cmd, Command::SetInputProfile(_) | Command::SetEscAction(_));
         let effects = self.session.dispatch(cmd);
         if is_language_change {
             self.translator = Translator::from_preference(&self.session.config().language);
+        }
+        if is_input_config_change {
+            self.input_router = InputRouter::from_config(self.session.config());
         }
         let target_frame = self.session.snapshot().animation.current_frame;
         let _anim_stepped = self.step_manual_animation_command(&cmd_for_anim, target_frame);
@@ -475,6 +517,7 @@ impl ViewerShell {
                 }
                 Effect::ExitApp => {
                     if cx.windows().len() <= 1 {
+                        let _ = self.try_auto_apply_on_exit();
                         cx.defer(|cx| cx.quit());
                     } else if let Some(win) = window.as_deref_mut() {
                         win.remove_window();
@@ -532,6 +575,10 @@ impl ViewerShell {
                         open_logs();
                     }
                 }
+                Effect::StartUpdateDownload => self.spawn_update_download(cx),
+                Effect::CancelUpdateDownload => self.cancel_update_download(cx),
+                Effect::ApplyUpdateAndRestart => self.apply_update_and_restart(cx),
+                Effect::RestartApp => self.restart_app_now(cx),
             }
         }
     }
@@ -786,6 +833,12 @@ impl Render for ViewerShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_title_if_changed(window);
         let _ = self.poll_surface_provider();
+        // Fire the startup-first-frame hook on every first render path (empty screen,
+        // loading/error, and image-ready) so post-update cleanup/seen marking never depend
+        // on an image being loaded.
+        if let Some(cb) = self.on_first_frame.take() {
+            cb();
+        }
 
         let viewport = window.viewport_size();
         let view_w = if viewport.width.as_f32() > 0.0 {
@@ -971,9 +1024,6 @@ impl Render for ViewerShell {
 
         let source: ImageSource = render_image.into();
         self.telemetry.schedule_first_frame(window);
-        if let Some(cb) = self.on_first_frame.take() {
-            cb();
-        }
 
         let (lx, ly, lw, lh) = if self.rendered_via_surface {
             (0.0, 0.0, view_w, view_h)

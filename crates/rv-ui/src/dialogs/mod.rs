@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Modal dialogs (`Enter` file navigator, `About`) and top-bar utility panels (`Bookmarks`,
-//! `CopyToFolder`).
+//! Modal dialogs (`Enter` file navigator, `About`, `Settings`, `Update`, `What's New`)
+//! and top-bar utility panels (`Bookmarks`, `CopyToFolder`).
 
 mod about;
 mod bookmarks;
 mod file_navigator;
 mod photo_folders;
+mod settings;
+mod update;
 
 use gpui::{AnyElement, Context};
 use rv_core::ViewSnapshot;
@@ -27,13 +29,27 @@ pub use photo_folders::{
     MAX_PHOTO_FOLDER_SLOTS, format_photo_folder_name, photo_folder_slot_number,
     render_photo_folders_panel, valid_photo_folder_slots,
 };
+pub use settings::{
+    RESERVED_SETTINGS_SLOTS, SETTINGS_SECTIONS, SettingsSectionSpec, mode_after_toggle,
+    render_settings_modal,
+};
+pub use update::{
+    EMBEDDED_RELEASE_NOTES_JSON, download_percent_label, embedded_release_notes,
+    format_bytes_human, localized_note_groups, parse_update_notes_json, preferred_update_asset,
+    render_update_dialog, render_whats_new_modal,
+};
 
-/// Render the currently active modal dialog (`FileNavigator` / `About`), if open.
+/// Render the currently active modal dialog, if open.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "modal dispatcher forwards snapshot, ui state, version, viewport, translator, palette, and context"
+)]
 pub fn render_active_modal(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
     version: &str,
     view_w: f32,
+    view_h: f32,
     tr: &Translator,
     palette: &ThemePalette,
     cx: &mut Context<ViewerShell>,
@@ -46,5 +62,12 @@ pub fn render_active_modal(
         UiModalKind::About => Some(about::render_about_modal(
             snap, version, view_w, tr, palette, cx,
         )),
+        UiModalKind::Settings => Some(settings::render_settings_modal(
+            snap, ui, view_w, view_h, tr, palette, cx,
+        )),
+        UiModalKind::Update => Some(update::render_update_dialog(
+            snap, ui, view_w, tr, palette, cx,
+        )),
+        UiModalKind::WhatsNew => Some(update::render_whats_new_modal(ui, view_w, tr, palette, cx)),
     }
 }

@@ -497,6 +497,9 @@ impl InputRouter {
             if key.eq_ignore_ascii_case("c") {
                 return Some(UiAction::CopyImagePathToClipboard);
             }
+            if key == "," || key.eq_ignore_ascii_case("comma") {
+                return Some(UiAction::OpenModal(UiModalKind::Settings));
+            }
             if key.eq_ignore_ascii_case("enter") {
                 return Some(UiAction::RevealInExplorer);
             }

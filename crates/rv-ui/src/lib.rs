@@ -17,6 +17,7 @@ pub mod viewport_lite;
 pub use chrome::{
     scrubber_fill_fraction, scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed,
     update_notice_exif_clearance, update_notice_reserved_height, update_notice_visible,
+    whats_new_banner_visible,
 };
 pub use input::{InputAction, InputRouter};
 pub use presenter::{
