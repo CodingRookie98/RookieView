@@ -43,6 +43,12 @@ jobs:
           $channel = if ($version -match '-') { 'preview' } else { 'stable' }
           "RELEASE_CHANNEL=$channel" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Validate release notes
+        shell: pwsh
+        run: |
+          $notes = "release-notes/v$env:RELEASE_VERSION.json"
+          python scripts/release/generate-latest-json.py --check-release-notes "$notes" --version "$env:RELEASE_VERSION"
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -92,6 +98,13 @@ jobs:
           VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           if [ "$TAG" != "v$VERSION" ]; then echo "Release tag '$TAG' does not match Cargo.toml workspace version 'v$VERSION'." >&2; exit 1; fi
           echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Validate release notes
+        run: |
+          set -euo pipefail
+          python3 scripts/release/generate-latest-json.py \
+            --check-release-notes "release-notes/v${RELEASE_VERSION}.json" \
+            --version "${RELEASE_VERSION}"
 
       - name: Install Linux system dependencies
         run: |
@@ -144,6 +157,9 @@ jobs:
     name: Publish GitHub release and rolling update manifest
     needs: [windows-x64, linux-x64]
     runs-on: ubuntu-latest
+    concurrency:
+      group: release-publish-${{ github.repository }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -174,6 +190,50 @@ jobs:
           echo "RELEASE_VERSION=${TAG#v}" >> "$GITHUB_ENV"
           echo "RELEASE_CHANNEL=$CHANNEL" >> "$GITHUB_ENV"
 
+      - name: Render release notes
+        run: |
+          set -euo pipefail
+          notes_json="release-notes/v${RELEASE_VERSION}.json"
+          notes_md="dist/RELEASE_NOTES_v${RELEASE_VERSION}.md"
+          python3 scripts/release/generate-latest-json.py \
+            --release-notes "$notes_json" \
+            --version "$RELEASE_VERSION" \
+            --emit-release-notes-md "$notes_md"
+          if [ ! -s "$notes_md" ]; then
+            echo "::error::Rendered release notes file is missing or empty: $notes_md" >&2
+            exit 1
+          fi
+          echo "RELEASE_NOTES_MD=$notes_md" >> "$GITHUB_ENV"
+
+      - name: Check existing product release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release_exists="no"
+          attempt=1
+          while true; do
+            view_status=0
+            gh release view "$RELEASE_TAG" --json tagName >/dev/null 2> .release-view-error.txt || view_status=$?
+            if [ "$view_status" -eq 0 ]; then
+              release_exists="yes"
+              break
+            fi
+            view_error="$(cat .release-view-error.txt)"
+            if printf '%s\n' "$view_error" | grep -Eiq 'HTTP 404|not found'; then
+              break
+            fi
+            if [ "$attempt" -ge 3 ]; then
+              echo "::error::Failed to query release ${RELEASE_TAG} after ${attempt} attempts: ${view_error}" >&2
+              exit "$view_status"
+            fi
+            echo "::warning::Transient release lookup error (attempt ${attempt}/3): ${view_error}" >&2
+            attempt=$((attempt + 1))
+            sleep $((attempt * 2))
+          done
+          rm -f .release-view-error.txt
+          echo "PRODUCT_RELEASE_EXISTS=$release_exists" >> "$GITHUB_ENV"
+
       - name: Compute combined SHA-256 manifest
         run: |
           set -euo pipefail
@@ -189,11 +249,33 @@ jobs:
           set -euo pipefail
           extra=()
           if [ "$RELEASE_CHANNEL" = "preview" ]; then extra+=(--prerelease); fi
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" dist/RookieView-v*-win-x64.zip dist/RookieView-v*-win-x64-setup.exe dist/RookieView-v*-linux-x64.tar.gz dist/SHA256SUMS.txt --clobber
-          else
-            gh release create "$RELEASE_TAG" dist/RookieView-v*-win-x64.zip dist/RookieView-v*-win-x64-setup.exe dist/RookieView-v*-linux-x64.tar.gz dist/SHA256SUMS.txt --title "RookieView $RELEASE_TAG" --notes-file CHANGELOG.md --verify-tag "${extra[@]}"
+          notes_file="${RELEASE_NOTES_MD:-dist/RELEASE_NOTES_v${RELEASE_VERSION}.md}"
+          if [ ! -s "$notes_file" ]; then
+            echo "::error::Rendered release notes file is missing or empty: $notes_file" >&2
+            exit 1
           fi
+          release_assets=(
+            dist/RookieView-v*-win-x64.zip
+            dist/RookieView-v*-win-x64-setup.exe
+            dist/RookieView-v*-linux-x64.tar.gz
+            dist/SHA256SUMS.txt
+          )
+          case "${PRODUCT_RELEASE_EXISTS:-}" in
+            yes)
+              gh release upload "$RELEASE_TAG" "${release_assets[@]}" --clobber
+              gh release edit "$RELEASE_TAG" --notes-file "$notes_file"
+              ;;
+            no)
+              gh release create "$RELEASE_TAG" "${release_assets[@]}" \
+                --title "RookieView $RELEASE_TAG" \
+                --notes-file "$notes_file" \
+                --verify-tag "${extra[@]}"
+              ;;
+            *)
+              echo "::error::Missing PRODUCT_RELEASE_EXISTS state; refusing to publish." >&2
+              exit 1
+              ;;
+          esac
 
       - name: Fetch previous rolling update manifest
         env:
@@ -201,30 +283,128 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .update-manifest
-          if gh release view update-manifest >/dev/null 2>&1; then
-            gh release download update-manifest --pattern channels.json --dir .update-manifest || true
+          rm -f .update-manifest/channels.json .update-manifest/channels.json.sig \
+            .update-manifest/release.json .update-manifest/api-error.txt
+
+          release_status="exists"
+          attempt=1
+          while true; do
+            status=0
+            gh api -H "Accept: application/vnd.github+json" \
+              "repos/${GITHUB_REPOSITORY}/releases/tags/update-manifest" \
+              > .update-manifest/release.json 2> .update-manifest/api-error.txt || status=$?
+            if [ "$status" -eq 0 ]; then
+              break
+            fi
+            api_error="$(cat .update-manifest/api-error.txt)"
+            if printf '%s\n' "$api_error" | grep -Eiq 'HTTP 404|not found'; then
+              release_status="missing"
+              rm -f .update-manifest/release.json
+              break
+            fi
+            if [ "$attempt" -ge 3 ]; then
+              echo "::error::Failed to query update-manifest release after ${attempt} attempts: ${api_error}" >&2
+              exit "$status"
+            fi
+            echo "::warning::Transient update-manifest API error (attempt ${attempt}/3): ${api_error}" >&2
+            attempt=$((attempt + 1))
+            sleep $((attempt * 2))
+          done
+
+          asset_status="missing"
+          if [ "$release_status" = "exists" ]; then
+            asset_status="$(python3 -c 'import json, sys; data = json.load(open(sys.argv[1], encoding="utf-8")); assets = data.get("assets", []) if isinstance(data, dict) else []; print("present" if any(isinstance(a, dict) and a.get("name") == "channels.json" for a in assets) else "missing")' .update-manifest/release.json)"
           fi
 
-      - name: Generate channels.json
+          if [ "$asset_status" = "present" ]; then
+            attempt=1
+            while true; do
+              status=0
+              rm -f .update-manifest/channels.json
+              gh release download update-manifest --pattern channels.json --dir .update-manifest || status=$?
+              if [ "$status" -eq 0 ]; then
+                break
+              fi
+              if [ "$attempt" -ge 3 ]; then
+                echo "::error::Failed to download existing channels.json after ${attempt} attempts" >&2
+                exit "$status"
+              fi
+              echo "::warning::Transient failure downloading channels.json (attempt ${attempt}/3)" >&2
+              attempt=$((attempt + 1))
+              sleep $((attempt * 2))
+            done
+            if [ ! -s .update-manifest/channels.json ]; then
+              echo "::error::Existing channels.json asset was downloaded but is missing or empty" >&2
+              exit 1
+            fi
+            echo "UPDATE_MANIFEST_RELEASE_EXISTS=yes" >> "$GITHUB_ENV"
+            echo "Fetched existing rolling manifest channels.json."
+          elif [ "$release_status" = "missing" ]; then
+            echo "UPDATE_MANIFEST_RELEASE_EXISTS=no" >> "$GITHUB_ENV"
+            echo "update-manifest release does not exist; generating a fresh manifest."
+          else
+            echo "UPDATE_MANIFEST_RELEASE_EXISTS=yes" >> "$GITHUB_ENV"
+            echo "update-manifest release exists without channels.json; generating a fresh manifest."
+          fi
+          rm -f .update-manifest/release.json .update-manifest/api-error.txt
+
+      - name: Generate signed channels.json
+        env:
+          RV_UPDATE_SIGNING_KEY: ${{ secrets.RV_UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          args=(--schema-version 2 --channel "$RELEASE_CHANNEL" --version "$RELEASE_VERSION"
+          if [ -z "${RV_UPDATE_SIGNING_KEY:-}" ]; then
+            echo "::error::RV_UPDATE_SIGNING_KEY secret is missing or empty; refusing to publish an unsigned manifest." >&2
+            exit 1
+          fi
+          rm -f .update-manifest/channels.json.sig
+          args=(
+            --schema-version 2
+            --channel "$RELEASE_CHANNEL"
+            --version "$RELEASE_VERSION"
             --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
-            --artifacts-dir dist --checksums dist/SHA256SUMS.txt
+            --artifacts-dir dist
+            --checksums dist/SHA256SUMS.txt
+            --release-notes "release-notes/v${RELEASE_VERSION}.json"
             --output .update-manifest/channels.json
-            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+            --published-at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            --require-signature
+          )
           if [ -f .update-manifest/channels.json ]; then
             args+=(--existing-channels .update-manifest/channels.json)
           fi
           python3 scripts/release/generate-latest-json.py "${args[@]}"
-          cat .update-manifest/channels.json
+          if [ ! -s .update-manifest/channels.json ] || [ ! -s .update-manifest/channels.json.sig ]; then
+            echo "::error::Signed manifest generation did not produce channels.json and channels.json.sig." >&2
+            exit 1
+          fi
 
       - name: Publish rolling update manifest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if ! gh release view update-manifest >/dev/null 2>&1; then
-            gh release create update-manifest --target "$GITHUB_SHA" --title "RookieView Update Manifest (rolling)" --notes "Rolling in-app update manifest. Not a product release." --latest=false
-          fi
-          gh release upload update-manifest .update-manifest/channels.json --clobber
+          manifest=".update-manifest/channels.json"
+          signature=".update-manifest/channels.json.sig"
+          for file in "$manifest" "$signature"; do
+            if [ ! -s "$file" ]; then
+              echo "::error::Missing required rolling manifest artifact: $file" >&2
+              exit 1
+            fi
+          done
+          case "${UPDATE_MANIFEST_RELEASE_EXISTS:-}" in
+            yes)
+              ;;
+            no)
+              gh release create update-manifest \
+                --target "$GITHUB_SHA" \
+                --title "RookieView Update Manifest (rolling)" \
+                --notes "Rolling in-app update manifest. Not a product release." \
+                --latest=false
+              ;;
+            *)
+              echo "::error::Missing UPDATE_MANIFEST_RELEASE_EXISTS state; refusing to publish." >&2
+              exit 1
+              ;;
+          esac
+          gh release upload update-manifest "$manifest" "$signature" --clobber

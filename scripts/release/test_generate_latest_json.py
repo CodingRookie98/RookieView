@@ -3,13 +3,21 @@
 
 from __future__ import annotations
 
+import base64
+import contextlib
+import copy
 import hashlib
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 MODULE_PATH = Path(__file__).resolve().parent / "generate-latest-json.py"
 
@@ -24,9 +32,147 @@ def load_module():
     return module
 
 
+def find_openssl() -> str | None:
+    candidates = [
+        os.environ.get("RV_OPENSSL"),
+        shutil.which("openssl"),
+        r"C:\Users\hui\workspace\tools\Git\usr\bin\openssl.exe",
+    ]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        if Path(candidate).is_file():
+            return candidate
+        resolved = shutil.which(candidate)
+        if resolved:
+            return resolved
+    return None
+
+
+OPENSSL_BIN = find_openssl()
+
+
+def make_notes(version: str = "0.1.2") -> dict:
+    return {
+        "version": version,
+        "published_at": "2026-12-19T00:00:00Z",
+        "en": {
+            "added": ["English added item"],
+            "changed": ["English changed item"],
+            "fixed": ["English fixed item"],
+        },
+        "zh-CN": {
+            "added": ["中文新增项"],
+            "changed": ["中文变更项"],
+            "fixed": ["中文修复项"],
+        },
+    }
+
+
+def write_json(path: Path, payload: object) -> None:
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def write_release_artifact(directory: Path, version: str = "0.1.2") -> Path:
+    filename = f"RookieView-v{version}-win-x64.zip"
+    payload = f"portable-{version}-payload".encode("utf-8")
+    (directory / filename).write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    sums_path = directory / "SHA256SUMS.txt"
+    sums_path.write_text(f"{digest}  {filename}\n", encoding="utf-8")
+    return sums_path
+
+
+def generate_keypair(openssl: str, directory: Path) -> tuple[Path, Path]:
+    private_key = directory / "ed25519-private.pem"
+    public_key = directory / "ed25519-public.pem"
+    subprocess.run(
+        [openssl, "genpkey", "-algorithm", "Ed25519", "-out", str(private_key)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [openssl, "pkey", "-in", str(private_key), "-pubout", "-out", str(public_key)],
+        check=True,
+        capture_output=True,
+    )
+    return private_key, public_key
+
+
+def verify_signature(
+    openssl: str,
+    public_key: Path,
+    manifest_path: Path,
+    signature: bytes,
+    directory: Path,
+) -> subprocess.CompletedProcess:
+    signature_path = directory / "verify-signature.bin"
+    signature_path.write_bytes(signature)
+    return subprocess.run(
+        [
+            openssl,
+            "pkeyutl",
+            "-verify",
+            "-rawin",
+            "-pubin",
+            "-inkey",
+            str(public_key),
+            "-in",
+            str(manifest_path),
+            "-sigfile",
+            str(signature_path),
+        ],
+        capture_output=True,
+        check=False,
+    )
+
+
 class GenerateLatestJsonTests(unittest.TestCase):
     def setUp(self) -> None:
         self.mod = load_module()
+        env_patch = mock.patch.dict(os.environ, {}, clear=False)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        os.environ.pop("RV_UPDATE_SIGNING_KEY", None)
+
+    def _run_main(self, argv: list[str]) -> tuple[int, str]:
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            exit_code = self.mod.main(argv)
+        return exit_code, stderr.getvalue()
+
+    def _manifest_args(
+        self,
+        tmp_dir: Path,
+        *,
+        output: Path | str,
+        notes_path: Path | None = None,
+        schema_version: int = 1,
+        channel: str = "stable",
+    ) -> list[str]:
+        argv: list[str] = []
+        if schema_version == 2:
+            argv.extend(["--schema-version", "2", "--channel", channel])
+        argv.extend(
+            [
+                "--version",
+                "0.1.2",
+                "--base-url",
+                "https://github.com/rookieview/RookieView/releases/download/v0.1.2",
+                "--published-at",
+                "2026-12-19T00:00:00Z",
+                "--artifacts-dir",
+                str(tmp_dir),
+                "--output",
+                str(output),
+            ]
+        )
+        if notes_path is not None:
+            argv.extend(["--release-notes", str(notes_path)])
+        return argv
 
     def test_parse_sha256sums_valid_and_binary_marker(self) -> None:
         digest_a = "a" * 64
@@ -372,6 +518,357 @@ class GenerateLatestJsonTests(unittest.TestCase):
                     channel="preview",
                     existing_channels_path=tmp_dir / "missing.json",
                 )
+
+
+
+    def test_release_notes_validation_errors(self) -> None:
+        notes = make_notes()
+        self.mod.validate_release_notes(notes, expected_version="v0.1.2")
+
+        cases: dict[str, tuple[dict, str | None]] = {}
+        missing_zh = copy.deepcopy(notes)
+        del missing_zh["zh-CN"]
+        cases["missing zh-CN"] = (missing_zh, "0.1.2")
+
+        unknown_locale = copy.deepcopy(notes)
+        unknown_locale["fr"] = copy.deepcopy(notes["en"])
+        cases["unknown locale"] = (unknown_locale, "0.1.2")
+
+        empty_locale = copy.deepcopy(notes)
+        empty_locale["zh-CN"] = {"added": [], "changed": [], "fixed": []}
+        cases["empty zh-CN entries"] = (empty_locale, "0.1.2")
+
+        empty_item = copy.deepcopy(notes)
+        empty_item["en"]["added"] = [" "]
+        cases["empty entry string"] = (empty_item, "0.1.2")
+
+        bad_category = copy.deepcopy(notes)
+        bad_category["en"]["misc"] = ["unexpected"]
+        cases["unknown category"] = (bad_category, "0.1.2")
+
+        bad_category_type = copy.deepcopy(notes)
+        bad_category_type["en"]["fixed"] = "not a list"
+        cases["category not array"] = (bad_category_type, "0.1.2")
+
+        bad_date = copy.deepcopy(notes)
+        bad_date["published_at"] = "not-a-timestamp"
+        cases["bad published_at"] = (bad_date, "0.1.2")
+
+        cases["version mismatch"] = (copy.deepcopy(notes), "0.1.3")
+
+        for case_name, (bad_notes, expected_version) in cases.items():
+            with self.subTest(case=case_name):
+                with self.assertRaises(ValueError):
+                    self.mod.validate_release_notes(
+                        bad_notes, expected_version=expected_version
+                    )
+
+    def test_notes_embedding_v1_and_v2_and_legacy_manifests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            write_release_artifact(tmp_dir)
+            notes = make_notes()
+            notes_path = tmp_dir / "notes.json"
+            write_json(notes_path, notes)
+
+            v1_path = tmp_dir / "latest.json"
+            exit_code, stderr = self._run_main(
+                self._manifest_args(tmp_dir, output=v1_path, notes_path=notes_path)
+            )
+            self.assertEqual(exit_code, 0, stderr)
+            manifest_v1 = json.loads(v1_path.read_text(encoding="utf-8"))
+            self.mod.validate_manifest(manifest_v1)
+            self.assertEqual(manifest_v1["notes"], notes)
+            legacy_v1 = copy.deepcopy(manifest_v1)
+            del legacy_v1["notes"]
+            self.mod.validate_manifest(legacy_v1)
+
+            v2_path = tmp_dir / "channels.json"
+            exit_code, stderr = self._run_main(
+                self._manifest_args(
+                    tmp_dir,
+                    output=v2_path,
+                    notes_path=notes_path,
+                    schema_version=2,
+                )
+            )
+            self.assertEqual(exit_code, 0, stderr)
+            manifest_v2 = json.loads(v2_path.read_text(encoding="utf-8"))
+            self.mod.validate_manifest(manifest_v2)
+            self.assertEqual(manifest_v2["channels"]["stable"]["notes"], notes)
+            self.assertIsNone(manifest_v2["channels"].get("preview"))
+
+    def test_check_release_notes_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            notes_path = tmp_dir / "notes.json"
+            write_json(notes_path, make_notes())
+
+            exit_code, stderr = self._run_main(
+                ["--check-release-notes", str(notes_path), "--version", "v0.1.2"]
+            )
+            self.assertEqual(exit_code, 0, stderr)
+
+            exit_code, stderr = self._run_main(
+                ["--check-release-notes", str(notes_path), "--version", "0.1.3"]
+            )
+            self.assertNotEqual(exit_code, 0)
+            self.assertIn("does not match", stderr)
+
+    def test_emit_bilingual_release_notes_markdown(self) -> None:
+        notes = make_notes()
+        notes["en"]["changed"] = []
+        notes["zh-CN"]["fixed"] = []
+        expected = (
+            "# RookieView v0.1.2\n"
+            "\n"
+            "## English\n"
+            "\n"
+            "### Added\n"
+            "- English added item\n"
+            "\n"
+            "### Fixed\n"
+            "- English fixed item\n"
+            "\n"
+            "## 简体中文\n"
+            "\n"
+            "### 新增\n"
+            "- 中文新增项\n"
+            "\n"
+            "### 变更\n"
+            "- 中文变更项\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            notes_path = tmp_dir / "notes.json"
+            write_json(notes_path, notes)
+            markdown_path = tmp_dir / "dist" / "RELEASE_NOTES_v0.1.2.md"
+            exit_code, stderr = self._run_main(
+                [
+                    "--release-notes",
+                    str(notes_path),
+                    "--version",
+                    "0.1.2",
+                    "--emit-release-notes-md",
+                    str(markdown_path),
+                ]
+            )
+            self.assertEqual(exit_code, 0, stderr)
+            raw = markdown_path.read_bytes()
+            self.assertTrue(raw)
+            self.assertNotIn(b"\r", raw)
+            self.assertTrue(raw.endswith(b"\n"))
+            self.assertEqual(raw.decode("utf-8"), expected)
+
+            full_notes_path = tmp_dir / "full-notes.json"
+            write_json(full_notes_path, make_notes())
+            combined_path = tmp_dir / "check-and-render.md"
+            exit_code, stderr = self._run_main(
+                [
+                    "--check-release-notes",
+                    str(full_notes_path),
+                    "--version",
+                    "0.1.2",
+                    "--emit-release-notes-md",
+                    str(combined_path),
+                ]
+            )
+            self.assertEqual(exit_code, 0, stderr)
+            combined = combined_path.read_text(encoding="utf-8")
+            self.assertIn("### Changed", combined)
+            self.assertIn("### 修复", combined)
+
+    def test_signing_missing_key_fails_without_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            write_release_artifact(tmp_dir)
+            notes_path = tmp_dir / "notes.json"
+            write_json(notes_path, make_notes())
+            output_path = tmp_dir / "channels.json"
+            argv = self._manifest_args(
+                tmp_dir, output=output_path, notes_path=notes_path
+            )
+            argv.append("--require-signature")
+
+            os.environ.pop("RV_UPDATE_SIGNING_KEY", None)
+            exit_code, stderr = self._run_main(argv)
+            self.assertNotEqual(exit_code, 0)
+            self.assertIn("no signing key", stderr)
+            self.assertFalse(output_path.exists())
+            self.assertFalse(Path(str(output_path) + ".sig").exists())
+
+            with mock.patch.dict(os.environ, {"RV_UPDATE_SIGNING_KEY": "   "}):
+                exit_code, stderr = self._run_main(argv)
+            self.assertNotEqual(exit_code, 0)
+            self.assertIn("no signing key", stderr)
+            self.assertFalse(output_path.exists())
+            self.assertFalse(Path(str(output_path) + ".sig").exists())
+
+    def test_signing_missing_openssl_fails_without_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            write_release_artifact(tmp_dir)
+            notes_path = tmp_dir / "notes.json"
+            write_json(notes_path, make_notes())
+            key_path = tmp_dir / "dummy-key.pem"
+            key_path.write_text("dummy key material\n", encoding="utf-8")
+            output_path = tmp_dir / "channels.json"
+            argv = self._manifest_args(
+                tmp_dir, output=output_path, notes_path=notes_path
+            )
+            argv.extend(
+                [
+                    "--require-signature",
+                    "--sign-key-file",
+                    str(key_path),
+                    "--openssl",
+                    "definitely-not-openssl-for-rookieview-tests",
+                ]
+            )
+            exit_code, stderr = self._run_main(argv)
+            self.assertNotEqual(exit_code, 0)
+            self.assertIn("OpenSSL executable not found", stderr)
+            self.assertFalse(output_path.exists())
+            self.assertFalse(Path(str(output_path) + ".sig").exists())
+
+    def test_signing_refuses_stdout_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            write_release_artifact(tmp_dir)
+            notes_path = tmp_dir / "notes.json"
+            write_json(notes_path, make_notes())
+            key_path = tmp_dir / "dummy-key.pem"
+            key_path.write_text("dummy key material\n", encoding="utf-8")
+            argv = self._manifest_args(tmp_dir, output="-", notes_path=notes_path)
+            argv.extend(["--sign-key-file", str(key_path)])
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                exit_code = self.mod.main(argv)
+            self.assertNotEqual(exit_code, 0)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertIn("cannot sign stdout", stderr.getvalue())
+
+
+    @unittest.skipUnless(OPENSSL_BIN, "OpenSSL executable not available")
+    def test_sign_manifest_roundtrip_and_tamper_detection(self) -> None:
+        assert OPENSSL_BIN is not None
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            write_release_artifact(tmp_dir)
+            notes_path = tmp_dir / "notes.json"
+            write_json(notes_path, make_notes())
+            private_key, public_key = generate_keypair(OPENSSL_BIN, tmp_dir)
+            output_path = tmp_dir / "channels.json"
+            argv = self._manifest_args(
+                tmp_dir, output=output_path, notes_path=notes_path, schema_version=2
+            )
+            argv.extend(
+                [
+                    "--require-signature",
+                    "--sign-key-file",
+                    str(private_key),
+                    "--openssl",
+                    OPENSSL_BIN,
+                ]
+            )
+            exit_code, stderr = self._run_main(argv)
+            self.assertEqual(exit_code, 0, stderr)
+            self.assertTrue(output_path.is_file())
+            signature_file = Path(str(output_path) + ".sig")
+            self.assertTrue(signature_file.is_file())
+
+            signature_text = signature_file.read_text(encoding="ascii")
+            self.assertTrue(signature_text.endswith("\n"))
+            signature = base64.b64decode(signature_text.strip(), validate=True)
+            self.assertEqual(len(signature), 64)
+
+            verified = verify_signature(
+                OPENSSL_BIN, public_key, output_path, signature, tmp_dir
+            )
+            self.assertEqual(
+                verified.returncode,
+                0,
+                verified.stderr.decode("utf-8", errors="replace"),
+            )
+
+            tampered_path = tmp_dir / "tampered.json"
+            tampered_path.write_bytes(output_path.read_bytes() + b" ")
+            rejected = verify_signature(
+                OPENSSL_BIN, public_key, tampered_path, signature, tmp_dir
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+
+    @unittest.skipUnless(OPENSSL_BIN, "OpenSSL executable not available")
+    def test_sign_manifest_with_env_key_variants(self) -> None:
+        assert OPENSSL_BIN is not None
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            write_release_artifact(tmp_dir)
+            notes_path = tmp_dir / "notes.json"
+            write_json(notes_path, make_notes())
+            private_key, public_key = generate_keypair(OPENSSL_BIN, tmp_dir)
+            variants = {
+                "pem-content": private_key.read_text(encoding="utf-8"),
+                "file-path": str(private_key),
+                "base64-pem": base64.b64encode(private_key.read_bytes()).decode("ascii"),
+            }
+            for name, env_value in variants.items():
+                with self.subTest(variant=name):
+                    output_path = tmp_dir / f"channels-{name}.json"
+                    argv = self._manifest_args(
+                        tmp_dir,
+                        output=output_path,
+                        notes_path=notes_path,
+                        schema_version=2,
+                    )
+                    argv.extend(["--require-signature", "--openssl", OPENSSL_BIN])
+                    with mock.patch.dict(
+                        os.environ, {"RV_UPDATE_SIGNING_KEY": env_value}
+                    ):
+                        exit_code, stderr = self._run_main(argv)
+                    self.assertEqual(exit_code, 0, stderr)
+                    signature_file = Path(str(output_path) + ".sig")
+                    signature = base64.b64decode(
+                        signature_file.read_text(encoding="ascii").strip(),
+                        validate=True,
+                    )
+                    self.assertEqual(len(signature), 64)
+                    verified = verify_signature(
+                        OPENSSL_BIN, public_key, output_path, signature, tmp_dir
+                    )
+                    self.assertEqual(
+                        verified.returncode,
+                        0,
+                        verified.stderr.decode("utf-8", errors="replace"),
+                    )
+
+    @unittest.skipUnless(OPENSSL_BIN, "OpenSSL executable not available")
+    def test_signing_invalid_or_empty_key_fails_without_outputs(self) -> None:
+        assert OPENSSL_BIN is not None
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            write_release_artifact(tmp_dir)
+            notes_path = tmp_dir / "notes.json"
+            write_json(notes_path, make_notes())
+            invalid_key = tmp_dir / "invalid.pem"
+            invalid_key.write_text("not a private key\n", encoding="utf-8")
+            empty_key = tmp_dir / "empty.pem"
+            empty_key.write_text("", encoding="utf-8")
+            for name, key_path in (("invalid", invalid_key), ("empty", empty_key)):
+                with self.subTest(case=name):
+                    output_path = tmp_dir / f"channels-{name}.json"
+                    argv = self._manifest_args(
+                        tmp_dir, output=output_path, notes_path=notes_path
+                    )
+                    argv.extend(
+                        ["--sign-key-file", str(key_path), "--openssl", OPENSSL_BIN]
+                    )
+                    exit_code, stderr = self._run_main(argv)
+                    self.assertNotEqual(exit_code, 0)
+                    self.assertTrue(stderr)
+                    self.assertFalse(output_path.exists())
+                    self.assertFalse(Path(str(output_path) + ".sig").exists())
 
 
 if __name__ == "__main__":

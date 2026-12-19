@@ -62,6 +62,18 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Validate release notes
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          if [ -z "$VERSION" ]; then
+            echo "::error::Could not read workspace version from Cargo.toml." >&2
+            exit 1
+          fi
+          python3 scripts/release/generate-latest-json.py \
+            --check-release-notes "release-notes/v${VERSION}.json" \
+            --version "$VERSION"
+
       - name: Install Linux system dependencies
         run: |
           sudo apt-get update

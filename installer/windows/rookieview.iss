@@ -1,4 +1,4 @@
-﻿; SPDX-License-Identifier: GPL-3.0-only
+; SPDX-License-Identifier: GPL-3.0-only
 ; RookieView Windows Installer Script (Inno Setup 6)
 ; Per-User (no UAC) by default; Per-Machine optional via dialog.
 ; Intentionally DOES NOT create portable.flag so installed and portable copies coexist cleanly.
@@ -6,7 +6,7 @@
 ; is written only by this installer via [Registry]; the app itself never touches the registry.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.1"
+#define AppVersion "0.1.2"
 #endif
 
 #ifndef RepoRoot
@@ -61,6 +61,11 @@ WizardStyle=modern
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} {#AppVersion}
 ChangesAssociations=yes
+; The app holds the same named mutex for its lifetime and releases it just before launching
+; an update installer; Inno waits/asks to close RookieView when another instance still holds it.
+AppMutex=RookieViewSingleMutex
+CloseApplications=yes
+RestartApplications=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -307,6 +312,20 @@ const
 
 var
   ShouldDeleteUserData: Boolean;
+  RelaunchAfterUpdate: Boolean;
+
+function HasCmdParam(const Param: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if UpperCase(ParamStr(I)) = UpperCase(Param) then
+    begin
+      Result := True;
+      Exit;
+    end;
+end;
 
 function IsVcRedistInstalled(): Boolean;
 var
@@ -327,6 +346,7 @@ var
   Choice: Integer;
 begin
   Result := True;
+  RelaunchAfterUpdate := HasCmdParam('/RVPOSTUPDATE=1');
   if IsVcRedistInstalled() then
     Exit;
 
@@ -346,6 +366,25 @@ begin
   begin
     ShellExec('open', VcRedistDownloadUrl, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
     Result := False;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ErrorCode: Integer;
+begin
+  if (CurStep = ssPostInstall) and RelaunchAfterUpdate then
+  begin
+    // In-app silent updates pass /RVPOSTUPDATE=1: relaunch the freshly installed app so it
+    // starts with --post-update (and runs What's New plus post-update cleanup).
+    ExecAsOriginalUser(
+      ExpandConstant('{app}\{#MyAppExeName}'),
+      '--post-update',
+      ExpandConstant('{app}'),
+      SW_SHOWNORMAL,
+      False,
+      ErrorCode
+    );
   end;
 end;
 

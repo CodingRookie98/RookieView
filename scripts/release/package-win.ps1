@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 <#
 .SYNOPSIS
-    Package RookieView Windows release artifacts (portable zip + optional Inno Setup 6 installer + SHA256SUMS.txt).
+    Package RookieView Windows release artifacts (portable zip with update helper + optional Inno Setup 6 installer + SHA256SUMS.txt).
 .PARAMETER Version
     Release SemVer version (e.g. 0.1.0 or v0.1.0).
 .PARAMETER ExePath
@@ -79,6 +79,11 @@ if (-not (Test-Path -LiteralPath $CliExePath -PathType Leaf)) {
     throw "Console companion executable not found at '$CliExePath'. Build the rv-app package to produce both binaries."
 }
 
+$UpdaterExePath = Join-Path (Split-Path -Parent $ResolvedExePath) "rookieview-updater.exe"
+if (-not (Test-Path -LiteralPath $UpdaterExePath -PathType Leaf)) {
+    throw "Portable update helper not found at '$UpdaterExePath'. Build the rv-app package to produce all binaries."
+}
+
 if ([string]::IsNullOrWhiteSpace($OutputDir)) {
     $OutputDir = Join-Path $RepoRoot "dist"
 }
@@ -103,7 +108,7 @@ foreach ($doc in $ComplianceFiles) {
 
 $ProducedArtifacts = [System.Collections.Generic.List[string]]::new()
 
-# 1. Portable ZIP (explicitly includes portable.flag + compliance docs + both executables)
+# 1. Portable ZIP (explicitly includes portable.flag + compliance docs + app/CLI/update-helper executables)
 $ZipName = "RookieView-v$CleanVersion-win-x64.zip"
 $ZipPath = Join-Path $ResolvedOutputDir $ZipName
 $StageDir = Join-Path ([System.IO.Path]::GetTempPath()) ("rookieview-portable-" + [guid]::NewGuid().ToString("N"))
@@ -112,6 +117,7 @@ try {
     New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
     Copy-Item -LiteralPath $ResolvedExePath -Destination (Join-Path $StageDir "rookieview.exe") -Force
     Copy-Item -LiteralPath $CliExePath -Destination (Join-Path $StageDir "rookieview-cli.exe") -Force
+    Copy-Item -LiteralPath $UpdaterExePath -Destination (Join-Path $StageDir "rookieview-updater.exe") -Force
     foreach ($doc in $ComplianceFiles) {
         Copy-Item -LiteralPath (Join-Path $RepoRoot $doc) -Destination (Join-Path $StageDir $doc) -Force
     }
