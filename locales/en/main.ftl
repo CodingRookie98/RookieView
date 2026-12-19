@@ -7,7 +7,7 @@ empty-no-supported-images = No supported images in this folder
 
 ## Menubar
 menu-file = File
-menu-exif = ⓘ EXIF
+menu-exif = EXIF
 menu-gps = GPS
 menu-bookmarks = Bookmarks
 menu-group = Group
@@ -17,7 +17,7 @@ menu-hdr-unchecked = [ ] HDR
 menu-image = Image
 menu-slideshow = Slideshow
 menu-copy-to = Copy to
-menu-pin = 📌 Pin
+menu-pin = Pin
 menu-open = Open…
 menu-open-logs = Open Logs Folder
 menu-check-updates = Check for Updates
@@ -62,7 +62,7 @@ panel-resample-lanczos3 = Lanczos3
 
 panel-section-transform = Transform
 panel-transform-ccw = ↺ CCW
-panel-transform-cw = ↻ CW
+panel-transform-cw = CW
 panel-transform-180 = 180°
 panel-transform-flip-h = Flip H
 panel-transform-flip-v = Flip V
@@ -93,8 +93,8 @@ panel-slideshow-badge = Slideshow: { $secs }s
 ## Bottom Hover Bar
 hover-open = Open
 hover-select = Select
-hover-lock = 📌 Lock
-hover-locked = 📌 Locked
+hover-lock = Lock
+hover-locked = Locked
 hover-zoom-pct = { $pct }%
 
 ## EXIF Overlay & Clipboard

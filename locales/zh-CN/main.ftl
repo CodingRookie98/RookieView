@@ -7,7 +7,7 @@ empty-no-supported-images = 当前文件夹中没有受支持的图片
 
 ## 顶部菜单栏
 menu-file = 文件
-menu-exif = ⓘ EXIF
+menu-exif = EXIF
 menu-gps = GPS
 menu-bookmarks = 书签
 menu-group = 排序
@@ -17,7 +17,7 @@ menu-hdr-unchecked = [ ] HDR
 menu-image = 图像
 menu-slideshow = 幻灯片
 menu-copy-to = 复制到
-menu-pin = 📌 置顶
+menu-pin = 置顶
 menu-open = 打开…
 menu-open-logs = 打开日志文件夹
 menu-check-updates = 检查更新
@@ -62,7 +62,7 @@ panel-resample-lanczos3 = Lanczos3
 
 panel-section-transform = 图像变换
 panel-transform-ccw = ↺ 逆时针
-panel-transform-cw = ↻ 顺时针
+panel-transform-cw = 顺时针
 panel-transform-180 = 180°
 panel-transform-flip-h = 水平翻转
 panel-transform-flip-v = 垂直翻转
@@ -93,8 +93,8 @@ panel-slideshow-badge = 幻灯片：{ $secs } 秒
 ## 底部悬停工具栏
 hover-open = 打开
 hover-select = 浏览
-hover-lock = 📌 锁定
-hover-locked = 📌 已锁定
+hover-lock = 锁定
+hover-locked = 已锁定
 hover-zoom-pct = { $pct }%
 
 ## EXIF 浮层与剪贴板
