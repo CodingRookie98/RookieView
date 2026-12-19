@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Atomic JSON persistence for `AppConfig` and `BookmarkEntry` lists.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -8,13 +9,23 @@ use std::path::{Path, PathBuf};
 
 use rv_core::{
     AppConfig, AppPaths, BookmarkEntry, EscAction, InputProfile, LanguagePreference,
-    NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel,
+    NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel, UpdateMode,
 };
 use serde::de::{self, DeserializeOwned, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 const CONFIG_FILE_NAME: &str = "config.json";
 const BOOKMARKS_FILE_NAME: &str = "bookmarks.json";
+
+/// Result of loading `config.json`, preserving whether the file already existed before the load.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigLoadInfo {
+    /// Parsed configuration (or defaults when missing/corrupt).
+    pub config: AppConfig,
+    /// Whether a `config.json` file existed on disk at load time (true also for corrupt files
+    /// that were backed up), used to distinguish fresh installs from upgrades for What's New.
+    pub config_existed: bool,
+}
 
 /// Persistent JSON store backed by resolved [`AppPaths`].
 #[derive(Debug, Clone)]
@@ -36,14 +47,32 @@ impl ConfigStore {
     /// Loads `config.json`, backing up corrupt files to `config.json.bak` and
     /// falling back to [`AppConfig::default()`].
     pub fn load_config(&self) -> AppConfig {
+        self.load_config_info().config
+    }
+
+    /// Loads `config.json` and reports whether the file existed before loading.
+    pub fn load_config_info(&self) -> ConfigLoadInfo {
         let path = self.paths.config_dir.join(CONFIG_FILE_NAME);
-        load_json_with_backup(&path, AppConfigDto::into_domain, AppConfig::default)
+        let config_existed = fs::metadata(&path)
+            .map(|meta| meta.is_file())
+            .unwrap_or(false);
+        let config = load_json_with_backup(&path, AppConfigDto::into_domain, AppConfig::default);
+        ConfigLoadInfo {
+            config,
+            config_existed,
+        }
     }
 
     /// Atomically writes `cfg` to `config.json` via a same-directory `.tmp` file.
+    /// Unknown fields already present in the on-disk file are preserved.
     pub fn save_config(&self, cfg: &AppConfig) -> io::Result<()> {
         let path = self.paths.config_dir.join(CONFIG_FILE_NAME);
-        let dto = AppConfigDto::from_domain(cfg);
+        let mut dto = AppConfigDto::from_domain(cfg);
+        if let Ok(existing_bytes) = fs::read(&path)
+            && let Ok(existing) = serde_json::from_slice::<AppConfigDto>(&existing_bytes)
+        {
+            dto.extra = existing.extra;
+        }
         write_atomic_json(&path, &dto)
     }
 
@@ -383,6 +412,38 @@ impl From<ThemePreferenceDto> for ThemePreference {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum UpdateModeDto {
+    Manual,
+    #[default]
+    CheckOnly,
+    AutoDownload,
+    AutoApplyOnExit,
+}
+
+impl From<UpdateMode> for UpdateModeDto {
+    fn from(value: UpdateMode) -> Self {
+        match value {
+            UpdateMode::Manual => Self::Manual,
+            UpdateMode::CheckOnly => Self::CheckOnly,
+            UpdateMode::AutoDownload => Self::AutoDownload,
+            UpdateMode::AutoApplyOnExit => Self::AutoApplyOnExit,
+        }
+    }
+}
+
+impl From<UpdateModeDto> for UpdateMode {
+    fn from(value: UpdateModeDto) -> Self {
+        match value {
+            UpdateModeDto::Manual => Self::Manual,
+            UpdateModeDto::CheckOnly => Self::CheckOnly,
+            UpdateModeDto::AutoDownload => Self::AutoDownload,
+            UpdateModeDto::AutoApplyOnExit => Self::AutoApplyOnExit,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct AppConfigDto {
@@ -392,7 +453,10 @@ struct AppConfigDto {
     resample_filter: ResampleFilterKindDto,
     gpu_tile_budget_mib: u32,
     prefetch_budget_mib: u32,
-    update_auto_check: bool,
+    /// Legacy v0.1.1 boolean, still written (derived from `update_mode`) for older readers.
+    update_auto_check: Option<bool>,
+    /// v0.1.2 automation mode; takes precedence over `update_auto_check` when present.
+    update_mode: Option<UpdateModeDto>,
     update_manifest_url: String,
     photo_folders: Vec<PathBuf>,
     #[serde(default)]
@@ -407,11 +471,43 @@ struct AppConfigDto {
     last_update_check_unix_secs: u64,
     #[serde(default)]
     debug_log: bool,
+    #[serde(default)]
+    last_seen_version: Option<String>,
+    #[serde(default)]
+    update_fail_count: u32,
+    #[serde(default)]
+    update_backoff_until_unix_secs: u64,
+    /// Unknown fields from newer/older config versions preserved across load/save.
+    #[serde(flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
 }
 
 impl Default for AppConfigDto {
     fn default() -> Self {
-        Self::from_domain(&AppConfig::default())
+        // Raw defaults for missing fields. Keep update_auto_check/update_mode as None so
+        // legacy configs without update_mode can migrate from update_auto_check correctly.
+        Self {
+            input_profile: InputProfile::BandiViewDefault.into(),
+            esc_action: EscAction::ExitApp.into(),
+            nav_boundary: NavBoundaryPolicy::StopWithHint.into(),
+            resample_filter: ResampleFilterKind::Lanczos3.into(),
+            gpu_tile_budget_mib: 256,
+            prefetch_budget_mib: 192,
+            update_auto_check: None,
+            update_mode: None,
+            update_manifest_url: rv_core::DEFAULT_UPDATE_MANIFEST_URL.to_owned(),
+            photo_folders: Vec::new(),
+            language: LanguagePreferenceDto::Auto,
+            theme: ThemePreferenceDto::System,
+            update_channel: UpdateChannelDto::Stable,
+            skipped_version: None,
+            last_update_check_unix_secs: 0,
+            debug_log: false,
+            last_seen_version: None,
+            update_fail_count: 0,
+            update_backoff_until_unix_secs: 0,
+            extra: BTreeMap::new(),
+        }
     }
 }
 
@@ -424,7 +520,8 @@ impl AppConfigDto {
             resample_filter: cfg.resample_filter.into(),
             gpu_tile_budget_mib: cfg.gpu_tile_budget_mib,
             prefetch_budget_mib: cfg.prefetch_budget_mib,
-            update_auto_check: cfg.update_auto_check,
+            update_auto_check: Some(cfg.update_mode.compatible_auto_check()),
+            update_mode: Some(cfg.update_mode.into()),
             update_manifest_url: cfg.update_manifest_url.clone(),
             photo_folders: cfg.photo_folders.clone(),
             language: cfg.language.clone().into(),
@@ -433,10 +530,18 @@ impl AppConfigDto {
             skipped_version: cfg.skipped_version.clone(),
             last_update_check_unix_secs: cfg.last_update_check_unix_secs,
             debug_log: cfg.debug_log,
+            last_seen_version: cfg.last_seen_version.clone(),
+            update_fail_count: cfg.update_fail_count,
+            update_backoff_until_unix_secs: cfg.update_backoff_until_unix_secs,
+            extra: BTreeMap::new(),
         }
     }
 
     fn into_domain(self) -> AppConfig {
+        let update_mode = match self.update_mode {
+            Some(mode) => mode.into(),
+            None => UpdateMode::from_auto_check(self.update_auto_check.unwrap_or(true)),
+        };
         AppConfig {
             input_profile: self.input_profile.into(),
             esc_action: self.esc_action.into(),
@@ -444,7 +549,7 @@ impl AppConfigDto {
             resample_filter: self.resample_filter.into(),
             gpu_tile_budget_mib: self.gpu_tile_budget_mib,
             prefetch_budget_mib: self.prefetch_budget_mib,
-            update_auto_check: self.update_auto_check,
+            update_mode,
             update_manifest_url: self.update_manifest_url,
             photo_folders: self.photo_folders,
             language: self.language.into(),
@@ -453,6 +558,9 @@ impl AppConfigDto {
             skipped_version: self.skipped_version,
             last_update_check_unix_secs: self.last_update_check_unix_secs,
             debug_log: self.debug_log,
+            last_seen_version: self.last_seen_version,
+            update_fail_count: self.update_fail_count,
+            update_backoff_until_unix_secs: self.update_backoff_until_unix_secs,
         }
     }
 }

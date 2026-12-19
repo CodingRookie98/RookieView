@@ -5,3 +5,5 @@ pub mod logging;
 pub mod persistence;
 pub mod platform;
 pub mod updater;
+pub mod updater_runtime;
+pub mod updater_swap;

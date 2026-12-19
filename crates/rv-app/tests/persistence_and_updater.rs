@@ -4,17 +4,53 @@ use std::error::Error;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use ring::rand::SystemRandom;
+use ring::signature::{Ed25519KeyPair, KeyPair};
 use rv_app::persistence::ConfigStore;
 use rv_app::platform::resolve_app_paths;
-use rv_app::updater::{ManifestTransport, UpdateChecker, UreqTransport, verify_sha256};
+use rv_app::updater::{
+    ManifestTransport, UpdateChecker, UreqTransport, verify_ed25519_message, verify_sha256,
+};
 use rv_core::{
     AppConfig, AppPaths, BookmarkEntry, EscAction, InputProfile, LanguagePreference,
-    NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel, UpdateState,
+    NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel, UpdateMode, UpdateState,
 };
+
+struct TestSigner {
+    pair: Ed25519KeyPair,
+    public_b64: String,
+}
+
+fn test_signer() -> &'static TestSigner {
+    static SIGNER: OnceLock<TestSigner> = OnceLock::new();
+    SIGNER.get_or_init(|| {
+        let rng = SystemRandom::new();
+        let pkcs8 = match Ed25519KeyPair::generate_pkcs8(&rng) {
+            Ok(doc) => doc,
+            Err(err) => panic!("generate keypair failed: {err:?}"),
+        };
+        let pair = match Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()) {
+            Ok(pair) => pair,
+            Err(err) => panic!("parse keypair failed: {err:?}"),
+        };
+        let public_b64 = STANDARD.encode(pair.public_key().as_ref());
+        TestSigner { pair, public_b64 }
+    })
+}
+
+fn sign_b64(bytes: &[u8]) -> String {
+    STANDARD.encode(test_signer().pair.sign(bytes).as_ref())
+}
+
+fn new_checker(transport: StubTransport) -> UpdateChecker<StubTransport> {
+    UpdateChecker::with_public_key_b64(transport, &test_signer().public_b64)
+}
 
 struct TempTestDir {
     path: PathBuf,
@@ -62,27 +98,37 @@ impl Drop for TempTestDir {
 
 struct StubTransport {
     called: Arc<AtomicBool>,
-    response: Result<Vec<u8>, String>,
+    manifest: Result<Vec<u8>, String>,
+    signature: Result<Vec<u8>, String>,
 }
 
 impl StubTransport {
     fn ok(bytes: Vec<u8>) -> (Self, Arc<AtomicBool>) {
-        let called = Arc::new(AtomicBool::new(false));
-        (
-            Self {
-                called: Arc::clone(&called),
-                response: Ok(bytes),
-            },
-            called,
-        )
+        let signature = sign_b64(&bytes).into_bytes();
+        Self::with_parts(Ok(bytes), Ok(signature))
+    }
+
+    fn ok_with_signature(
+        bytes: Vec<u8>,
+        signature: Result<Vec<u8>, String>,
+    ) -> (Self, Arc<AtomicBool>) {
+        Self::with_parts(Ok(bytes), signature)
     }
 
     fn err(msg: &str) -> (Self, Arc<AtomicBool>) {
+        Self::with_parts(Err(msg.to_owned()), Err(msg.to_owned()))
+    }
+
+    fn with_parts(
+        manifest: Result<Vec<u8>, String>,
+        signature: Result<Vec<u8>, String>,
+    ) -> (Self, Arc<AtomicBool>) {
         let called = Arc::new(AtomicBool::new(false));
         (
             Self {
                 called: Arc::clone(&called),
-                response: Err(msg.to_owned()),
+                manifest,
+                signature,
             },
             called,
         )
@@ -97,7 +143,17 @@ impl ManifestTransport for StubTransport {
         _timeout: Duration,
     ) -> Result<Vec<u8>, String> {
         self.called.store(true, Ordering::SeqCst);
-        self.response.clone()
+        self.manifest.clone()
+    }
+
+    fn fetch_signature_bytes(
+        &self,
+        _url: &str,
+        _max_bytes: usize,
+        _timeout: Duration,
+    ) -> Result<Vec<u8>, String> {
+        self.called.store(true, Ordering::SeqCst);
+        self.signature.clone()
     }
 }
 
@@ -142,13 +198,35 @@ fn corrupt_config_json_falls_back_to_default_and_preserves_backup() -> Result<()
     fs::write(&config_path, corrupt_payload)?;
 
     let store = ConfigStore::new(paths.clone());
-    let loaded = store.load_config();
-    assert_eq!(loaded, AppConfig::default());
+    let info = store.load_config_info();
+    assert_eq!(info.config, AppConfig::default());
+    assert!(
+        info.config_existed,
+        "corrupt config file still counts as existing"
+    );
 
     let backup_path = paths.config_dir.join("config.json.bak");
     assert!(backup_path.exists(), "corrupt config should be backed up");
     let backup_contents = fs::read_to_string(&backup_path)?;
     assert_eq!(backup_contents, corrupt_payload);
+    Ok(())
+}
+
+#[test]
+fn config_load_info_distinguishes_fresh_install_from_existing_config() -> Result<(), Box<dyn Error>>
+{
+    let dir = TempTestDir::new("load_info")?;
+    let paths = dir.app_paths();
+    let store = ConfigStore::new(paths);
+
+    let fresh = store.load_config_info();
+    assert!(!fresh.config_existed);
+    assert_eq!(fresh.config, AppConfig::default());
+
+    store.save_config(&fresh.config)?;
+    let existing = store.load_config_info();
+    assert!(existing.config_existed);
+    assert_eq!(existing.config, fresh.config);
     Ok(())
 }
 
@@ -165,7 +243,7 @@ fn config_and_bookmarks_roundtrip_and_corrupt_bookmarks_backup() -> Result<(), B
         resample_filter: ResampleFilterKind::Bicubic,
         gpu_tile_budget_mib: 512,
         prefetch_budget_mib: 128,
-        update_auto_check: false,
+        update_mode: UpdateMode::Manual,
         update_manifest_url: "https://mirror.example.com/latest.json".to_owned(),
         photo_folders: vec![PathBuf::from("photos/fav")],
         ..AppConfig::default()
@@ -189,16 +267,50 @@ fn config_and_bookmarks_roundtrip_and_corrupt_bookmarks_backup() -> Result<(), B
 }
 
 #[test]
+fn unknown_config_fields_survive_load_and_save() -> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("unknown_fields")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    let raw = r##"{
+        "update_mode": "check_only",
+        "update_auto_check": true,
+        "future_setting": {"enabled": true, "level": 3},
+        "another_future_key": [1, 2, 3]
+    }"##;
+    fs::write(&config_path, raw)?;
+
+    let store = ConfigStore::new(paths);
+    let loaded = store.load_config();
+    store.save_config(&loaded)?;
+
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(
+        saved["future_setting"]["enabled"],
+        serde_json::Value::Bool(true)
+    );
+    assert_eq!(saved["future_setting"]["level"], serde_json::Value::from(3));
+    assert_eq!(saved["another_future_key"][2], serde_json::Value::from(3));
+    assert_eq!(
+        saved["update_mode"],
+        serde_json::Value::String("check_only".to_owned())
+    );
+    assert_eq!(saved["update_auto_check"], serde_json::Value::Bool(true));
+    Ok(())
+}
+
+#[test]
 fn updater_rejects_non_https_url() {
     let (transport, called) = StubTransport::ok(b"{}".to_vec());
-    let checker = UpdateChecker::new(transport);
+    let checker = new_checker(transport);
     let cfg = AppConfig {
         update_manifest_url: "http://example.com/latest.json".to_owned(),
         ..AppConfig::default()
     };
 
-    let state = checker.check("0.0.1", &cfg, true);
-    assert!(matches!(state, UpdateState::Unavailable(_)));
+    let outcome = checker.check("0.0.1", &cfg, true);
+    assert!(matches!(outcome.state, UpdateState::Unavailable(_)));
+    assert!(outcome.failed);
     assert!(
         !called.load(Ordering::SeqCst),
         "non-https URL must be rejected before calling transport"
@@ -214,7 +326,7 @@ fn updater_rejects_non_https_url() {
 
 #[test]
 fn updater_detects_newer_semver_and_verifies_sha256() {
-    let manifest_json = r#"{
+    let manifest_json = r##"{
         "schema_version": 1,
         "version": "0.2.0",
         "published_at": "2026-12-31T00:00:00Z",
@@ -227,15 +339,15 @@ fn updater_detects_newer_semver_and_verifies_sha256() {
                 "size": 12345678
             }
         }
-    }"#;
+    }"##;
 
     let (transport, called) = StubTransport::ok(manifest_json.as_bytes().to_vec());
-    let checker = UpdateChecker::new(transport);
+    let checker = new_checker(transport);
     let cfg = AppConfig::default();
 
-    let state = checker.check("0.1.0", &cfg, true);
+    let outcome = checker.check("0.1.0", &cfg, true);
     assert!(called.load(Ordering::SeqCst));
-    match state {
+    match outcome.state {
         UpdateState::Available(info) => {
             assert_eq!(info.version, "0.2.0");
             let Some(asset) = info.assets.get("windows-x64-installer") else {
@@ -249,8 +361,14 @@ fn updater_detects_newer_semver_and_verifies_sha256() {
         other => panic!("expected Available, got {other:?}"),
     }
 
-    assert_eq!(checker.check("0.2.0", &cfg, true), UpdateState::UpToDate);
-    assert_eq!(checker.check("0.3.0", &cfg, true), UpdateState::UpToDate);
+    assert_eq!(
+        checker.check("0.2.0", &cfg, true).state,
+        UpdateState::UpToDate
+    );
+    assert_eq!(
+        checker.check("0.3.0", &cfg, true).state,
+        UpdateState::UpToDate
+    );
 }
 
 #[test]
@@ -258,31 +376,31 @@ fn updater_handles_timeout_and_oversized_manifest_without_panic() {
     let cfg = AppConfig::default();
 
     let (timeout_transport, _) = StubTransport::err("operation timed out");
-    let timeout_checker = UpdateChecker::new(timeout_transport);
+    let timeout_checker = new_checker(timeout_transport);
     assert!(matches!(
-        timeout_checker.check("0.1.0", &cfg, true),
+        timeout_checker.check("0.1.0", &cfg, true).state,
         UpdateState::Unavailable(_)
     ));
 
     let (oversized_transport, _) = StubTransport::ok(vec![b' '; 64 * 1024 + 1]);
-    let oversized_checker = UpdateChecker::new(oversized_transport);
+    let oversized_checker = new_checker(oversized_transport);
     assert!(matches!(
-        oversized_checker.check("0.1.0", &cfg, true),
+        oversized_checker.check("0.1.0", &cfg, true).state,
         UpdateState::Unavailable(_)
     ));
 
     let (bad_json_transport, _) = StubTransport::ok(b"{corrupt".to_vec());
-    let bad_json_checker = UpdateChecker::new(bad_json_transport);
+    let bad_json_checker = new_checker(bad_json_transport);
     assert!(matches!(
-        bad_json_checker.check("0.1.0", &cfg, true),
+        bad_json_checker.check("0.1.0", &cfg, true).state,
         UpdateState::Unavailable(_)
     ));
 
-    let bad_schema = br#"{"schema_version":99,"version":"0.2.0"}"#.to_vec();
+    let bad_schema = br##"{"schema_version":99,"version":"0.2.0"}"##.to_vec();
     let (bad_schema_transport, _) = StubTransport::ok(bad_schema);
-    let bad_schema_checker = UpdateChecker::new(bad_schema_transport);
+    let bad_schema_checker = new_checker(bad_schema_transport);
     assert!(matches!(
-        bad_schema_checker.check("0.1.0", &cfg, true),
+        bad_schema_checker.check("0.1.0", &cfg, true).state,
         UpdateState::Unavailable(_)
     ));
 }
@@ -290,31 +408,32 @@ fn updater_handles_timeout_and_oversized_manifest_without_panic() {
 #[test]
 fn updater_does_not_call_transport_when_auto_check_disabled() {
     let (transport, called) = StubTransport::ok(
-        br#"{"schema_version":1,"version":"9.9.9","published_at":"","release_notes_url":"","assets":{}}"#
+        br##"{"schema_version":1,"version":"9.9.9","published_at":"","release_notes_url":"","assets":{}}"##
             .to_vec(),
     );
-    let checker = UpdateChecker::new(transport);
+    let checker = new_checker(transport);
     let cfg = AppConfig {
-        update_auto_check: false,
+        update_mode: UpdateMode::Manual,
         ..AppConfig::default()
     };
 
-    let auto_state = checker.check("0.1.0", &cfg, false);
-    assert_eq!(auto_state, UpdateState::Idle);
+    let auto = checker.check("0.1.0", &cfg, false);
+    assert_eq!(auto.state, UpdateState::Idle);
+    assert!(!auto.attempted);
     assert!(
         !called.load(Ordering::SeqCst),
         "auto check disabled must not call transport"
     );
 
-    let manual_state = checker.check("0.1.0", &cfg, true);
-    assert!(matches!(manual_state, UpdateState::Available(_)));
+    let manual = checker.check("0.1.0", &cfg, true);
+    assert!(matches!(manual.state, UpdateState::Available(_)));
     assert!(
         called.load(Ordering::SeqCst),
         "manual check must still call transport"
     );
 }
 
-const SAMPLE_V2_MANIFEST: &str = r#"{
+const SAMPLE_V2_MANIFEST: &str = r##"{
     "schema_version": 2,
     "generated_at": "2026-12-20T00:00:00Z",
     "channels": {
@@ -345,25 +464,23 @@ const SAMPLE_V2_MANIFEST: &str = r#"{
             }
         }
     }
-}"#;
+}"##;
 
 #[test]
 fn updater_v2_stable_channel_ignores_preview_and_selects_stable() {
     let (transport, _) = StubTransport::ok(SAMPLE_V2_MANIFEST.as_bytes().to_vec());
-    let checker = UpdateChecker::new(transport);
+    let checker = new_checker(transport);
     let cfg = AppConfig {
         update_channel: UpdateChannel::Stable,
         ..AppConfig::default()
     };
 
-    // On 0.1.0, Stable channel ignores 0.2.0-preview.1.
     assert_eq!(
-        checker.check_at("0.1.0", &cfg, false, 1_000_000),
+        checker.check_at("0.1.0", &cfg, false, 1_000_000).state,
         UpdateState::UpToDate
     );
 
-    // On 0.0.9, Stable channel picks 0.1.0 with Stable badge.
-    match checker.check_at("0.0.9", &cfg, false, 1_000_000) {
+    match checker.check_at("0.0.9", &cfg, false, 1_000_000).state {
         UpdateState::Available(info) => {
             assert_eq!(info.version, "0.1.0");
             assert_eq!(info.channel, UpdateChannel::Stable);
@@ -376,13 +493,13 @@ fn updater_v2_stable_channel_ignores_preview_and_selects_stable() {
 #[test]
 fn updater_v2_preview_channel_picks_higher_of_stable_and_preview() {
     let (transport, _) = StubTransport::ok(SAMPLE_V2_MANIFEST.as_bytes().to_vec());
-    let checker = UpdateChecker::new(transport);
+    let checker = new_checker(transport);
     let cfg = AppConfig {
         update_channel: UpdateChannel::Preview,
         ..AppConfig::default()
     };
 
-    match checker.check_at("0.1.0", &cfg, false, 1_000_000) {
+    match checker.check_at("0.1.0", &cfg, false, 1_000_000).state {
         UpdateState::Available(info) => {
             assert_eq!(info.version, "0.2.0-preview.1");
             assert_eq!(info.channel, UpdateChannel::Preview);
@@ -391,8 +508,7 @@ fn updater_v2_preview_channel_picks_higher_of_stable_and_preview() {
         other => panic!("expected Available(Preview 0.2.0-preview.1), got {other:?}"),
     }
 
-    // When Stable 0.2.0 > Preview 0.2.0-preview.1 in SemVer, Preview channel picks Stable 0.2.0.
-    let stable_newer_v2 = r#"{
+    let stable_newer_v2 = r##"{
         "schema_version": 2,
         "generated_at": "2026-12-25T00:00:00Z",
         "channels": {
@@ -409,10 +525,13 @@ fn updater_v2_preview_channel_picks_higher_of_stable_and_preview() {
                 "assets": {}
             }
         }
-    }"#;
+    }"##;
     let (transport2, _) = StubTransport::ok(stable_newer_v2.as_bytes().to_vec());
-    let checker2 = UpdateChecker::new(transport2);
-    match checker2.check_at("0.2.0-preview.1", &cfg, false, 1_000_000) {
+    let checker2 = new_checker(transport2);
+    match checker2
+        .check_at("0.2.0-preview.1", &cfg, false, 1_000_000)
+        .state
+    {
         UpdateState::Available(info) => {
             assert_eq!(info.version, "0.2.0");
             assert_eq!(info.channel, UpdateChannel::Stable);
@@ -420,8 +539,7 @@ fn updater_v2_preview_channel_picks_higher_of_stable_and_preview() {
         other => panic!("expected Available(Stable 0.2.0), got {other:?}"),
     }
 
-    // Preview == null falls back to Stable if Stable > local.
-    let preview_null_v2 = r#"{
+    let preview_null_v2 = r##"{
         "schema_version": 2,
         "generated_at": "2026-12-25T00:00:00Z",
         "channels": {
@@ -433,10 +551,10 @@ fn updater_v2_preview_channel_picks_higher_of_stable_and_preview() {
             },
             "preview": null
         }
-    }"#;
+    }"##;
     let (transport3, _) = StubTransport::ok(preview_null_v2.as_bytes().to_vec());
-    let checker3 = UpdateChecker::new(transport3);
-    match checker3.check_at("0.1.0", &cfg, false, 1_000_000) {
+    let checker3 = new_checker(transport3);
+    match checker3.check_at("0.1.0", &cfg, false, 1_000_000).state {
         UpdateState::Available(info) => {
             assert_eq!(info.version, "0.2.0");
             assert_eq!(info.channel, UpdateChannel::Stable);
@@ -447,7 +565,7 @@ fn updater_v2_preview_channel_picks_higher_of_stable_and_preview() {
 
 #[test]
 fn updater_preview_never_downgrades_to_older_stable() {
-    let manifest_v2 = r#"{
+    let manifest_v2 = r##"{
         "schema_version": 2,
         "generated_at": "2026-12-20T00:00:00Z",
         "channels": {
@@ -459,16 +577,18 @@ fn updater_preview_never_downgrades_to_older_stable() {
             },
             "preview": null
         }
-    }"#;
+    }"##;
     let (transport, _) = StubTransport::ok(manifest_v2.as_bytes().to_vec());
-    let checker = UpdateChecker::new(transport);
+    let checker = new_checker(transport);
 
     let preview_cfg = AppConfig {
         update_channel: UpdateChannel::Preview,
         ..AppConfig::default()
     };
     assert_eq!(
-        checker.check_at("0.2.0-preview.1", &preview_cfg, true, 1_000_000),
+        checker
+            .check_at("0.2.0-preview.1", &preview_cfg, true, 1_000_000)
+            .state,
         UpdateState::UpToDate
     );
 
@@ -477,29 +597,31 @@ fn updater_preview_never_downgrades_to_older_stable() {
         ..AppConfig::default()
     };
     assert_eq!(
-        checker.check_at("0.2.0-preview.1", &stable_cfg, true, 1_000_000),
+        checker
+            .check_at("0.2.0-preview.1", &stable_cfg, true, 1_000_000)
+            .state,
         UpdateState::UpToDate
     );
 }
 
 #[test]
 fn updater_v1_manifest_remains_compatible_for_both_channels() {
-    let v1_json = r#"{
+    let v1_json = r##"{
         "schema_version": 1,
         "version": "0.2.0",
         "published_at": "2026-12-31T00:00:00Z",
         "release_notes_url": "https://github.com/RookieView/RookieView/releases/tag/v0.2.0",
         "assets": {}
-    }"#;
+    }"##;
     let (transport, _) = StubTransport::ok(v1_json.as_bytes().to_vec());
-    let checker = UpdateChecker::new(transport);
+    let checker = new_checker(transport);
 
     for channel in [UpdateChannel::Stable, UpdateChannel::Preview] {
         let cfg = AppConfig {
             update_channel: channel,
             ..AppConfig::default()
         };
-        match checker.check_at("0.1.0", &cfg, false, 1_000_000) {
+        match checker.check_at("0.1.0", &cfg, false, 1_000_000).state {
             UpdateState::Available(info) => {
                 assert_eq!(info.version, "0.2.0");
                 assert_eq!(info.channel, UpdateChannel::Stable);
@@ -512,55 +634,52 @@ fn updater_v1_manifest_remains_compatible_for_both_channels() {
 #[test]
 fn updater_24h_cooldown_skips_network_unless_manual() {
     let (transport, called) = StubTransport::ok(SAMPLE_V2_MANIFEST.as_bytes().to_vec());
-    let checker = UpdateChecker::new(transport);
+    let checker = new_checker(transport);
     let cfg = AppConfig {
-        update_auto_check: true,
+        update_mode: UpdateMode::CheckOnly,
         update_channel: UpdateChannel::Preview,
         last_update_check_unix_secs: 1_000_000,
         ..AppConfig::default()
     };
 
-    // Within 24h (86_399s elapsed): auto-check returns Idle with zero network calls.
     let throttled = checker.check_at("0.1.0", &cfg, false, 1_086_399);
-    assert_eq!(throttled, UpdateState::Idle);
+    assert_eq!(throttled.state, UpdateState::Idle);
+    assert!(!throttled.attempted);
+    assert_eq!(throttled.next_check_at_unix_secs, 1_086_400);
     assert!(
         !called.load(Ordering::SeqCst),
         "24h cooldown must not invoke transport on auto check"
     );
 
-    // Manual check within 24h bypasses cooldown and calls transport.
-    let manual_state = checker.check_at("0.1.0", &cfg, true, 1_000_060);
-    assert!(matches!(manual_state, UpdateState::Available(_)));
+    let manual = checker.check_at("0.1.0", &cfg, true, 1_000_060);
+    assert!(matches!(manual.state, UpdateState::Available(_)));
     assert!(
         called.load(Ordering::SeqCst),
         "manual check must bypass 24h cooldown"
     );
 
-    // Exactly 86_400s elapsed: auto-check is allowed again.
     called.store(false, Ordering::SeqCst);
     let after_cooldown = checker.check_at("0.1.0", &cfg, false, 1_086_400);
-    assert!(matches!(after_cooldown, UpdateState::Available(_)));
+    assert!(matches!(after_cooldown.state, UpdateState::Available(_)));
     assert!(called.load(Ordering::SeqCst));
 }
 
 #[test]
 fn updater_skipped_version_suppresses_auto_check_until_newer_release() {
     let (transport, _) = StubTransport::ok(SAMPLE_V2_MANIFEST.as_bytes().to_vec());
-    let checker = UpdateChecker::new(transport);
+    let checker = new_checker(transport);
     let cfg = AppConfig {
         update_channel: UpdateChannel::Preview,
         skipped_version: Some("0.2.0-preview.1".to_owned()),
         ..AppConfig::default()
     };
 
-    // Auto-check suppresses the skipped candidate as UpToDate.
     assert_eq!(
-        checker.check_at("0.1.0", &cfg, false, 2_000_000),
+        checker.check_at("0.1.0", &cfg, false, 2_000_000).state,
         UpdateState::UpToDate
     );
 
-    // Manual check still surfaces the skipped candidate.
-    match checker.check_at("0.1.0", &cfg, true, 2_000_000) {
+    match checker.check_at("0.1.0", &cfg, true, 2_000_000).state {
         UpdateState::Available(info) => {
             assert_eq!(info.version, "0.2.0-preview.1");
             assert_eq!(info.channel, UpdateChannel::Preview);
@@ -568,8 +687,7 @@ fn updater_skipped_version_suppresses_auto_check_until_newer_release() {
         other => panic!("expected manual check to surface skipped version, got {other:?}"),
     }
 
-    // A newer release (0.2.0-preview.2) still notifies during auto-check.
-    let newer_preview_v2 = r#"{
+    let newer_preview_v2 = r##"{
         "schema_version": 2,
         "generated_at": "2026-12-22T00:00:00Z",
         "channels": {
@@ -586,10 +704,10 @@ fn updater_skipped_version_suppresses_auto_check_until_newer_release() {
                 "assets": {}
             }
         }
-    }"#;
+    }"##;
     let (transport2, _) = StubTransport::ok(newer_preview_v2.as_bytes().to_vec());
-    let checker2 = UpdateChecker::new(transport2);
-    match checker2.check_at("0.1.0", &cfg, false, 2_000_000) {
+    let checker2 = new_checker(transport2);
+    match checker2.check_at("0.1.0", &cfg, false, 2_000_000).state {
         UpdateState::Available(info) => {
             assert_eq!(info.version, "0.2.0-preview.2");
             assert_eq!(info.channel, UpdateChannel::Preview);
@@ -601,14 +719,193 @@ fn updater_skipped_version_suppresses_auto_check_until_newer_release() {
 }
 
 #[test]
+fn signed_manifest_with_bilingual_notes_yields_localized_notes_and_absent_notes_degrade() {
+    let manifest = r##"{
+        "schema_version": 2,
+        "generated_at": "2026-12-19T00:00:00Z",
+        "channels": {
+            "stable": {
+                "version": "0.2.0",
+                "published_at": "2026-12-19T00:00:00Z",
+                "release_notes_url": "https://github.com/RookieView/RookieView/releases/tag/v0.2.0",
+                "assets": {},
+                "notes": {
+                    "version": "0.2.0",
+                    "published_at": "2026-12-19T00:00:00Z",
+                    "en": {"added": ["Settings"], "changed": ["Updater"], "fixed": []},
+                    "zh-CN": {"added": ["设置中心"], "changed": ["更新器"], "fixed": []}
+                }
+            }
+        }
+    }"##;
+    let (transport, _) = StubTransport::ok(manifest.as_bytes().to_vec());
+    let checker = new_checker(transport);
+    let cfg = AppConfig::default();
+    match checker.check_at("0.1.2", &cfg, true, 1_000).state {
+        UpdateState::Available(info) => {
+            let notes = info.notes.expect("notes should parse");
+            assert_eq!(notes.localized("zh-CN").added, vec!["设置中心".to_owned()]);
+            assert_eq!(notes.localized("en").changed, vec!["Updater".to_owned()]);
+            assert_eq!(notes.localized("fr").added, vec!["Settings".to_owned()]);
+        }
+        other => panic!("expected Available with notes, got {other:?}"),
+    }
+
+    let (transport, _) = StubTransport::ok(SAMPLE_V2_MANIFEST.as_bytes().to_vec());
+    let checker = new_checker(transport);
+    let cfg = AppConfig {
+        update_channel: UpdateChannel::Preview,
+        ..AppConfig::default()
+    };
+    match checker.check_at("0.0.1", &cfg, true, 1_000).state {
+        UpdateState::Available(info) => assert!(info.notes.is_none()),
+        other => panic!("expected Available without notes, got {other:?}"),
+    }
+
+    let bad_notes = manifest.replace(
+        r##"{"added": ["设置中心"], "changed": ["更新器"], "fixed": []}"##,
+        r##"{"added": [], "changed": [], "fixed": []}"##,
+    );
+    let (transport, _) = StubTransport::ok(bad_notes.into_bytes());
+    let checker = new_checker(transport);
+    assert!(matches!(
+        checker
+            .check_at("0.1.2", &AppConfig::default(), true, 1_000)
+            .state,
+        UpdateState::Unavailable(_)
+    ));
+}
+
+#[test]
+fn updater_fails_closed_on_missing_tampered_or_wrong_key_signatures() {
+    let manifest = SAMPLE_V2_MANIFEST.as_bytes().to_vec();
+    let cfg = AppConfig::default();
+
+    let (transport, _) = StubTransport::err("offline");
+    let checker = new_checker(transport);
+    assert!(matches!(
+        checker.check_at("0.0.1", &cfg, true, 1_000).state,
+        UpdateState::Unavailable(_)
+    ));
+
+    let (transport, _) =
+        StubTransport::ok_with_signature(manifest.clone(), Err("HTTP 404".to_owned()));
+    let checker = new_checker(transport);
+    let outcome = checker.check_at("0.0.1", &cfg, true, 1_000);
+    assert!(matches!(outcome.state, UpdateState::Unavailable(_)));
+    assert!(outcome.failed);
+
+    let good_sig = sign_b64(&manifest);
+    let mut tampered = manifest.clone();
+    if let Some(pos) = tampered.iter().position(|b| *b == b'0') {
+        tampered[pos] = b'9';
+    }
+    let (transport, _) = StubTransport::ok_with_signature(tampered, Ok(good_sig.into_bytes()));
+    let checker = new_checker(transport);
+    assert!(matches!(
+        checker.check_at("0.0.1", &cfg, true, 1_000).state,
+        UpdateState::Unavailable(_)
+    ));
+
+    let rng = SystemRandom::new();
+    let pkcs8 = match Ed25519KeyPair::generate_pkcs8(&rng) {
+        Ok(doc) => doc,
+        Err(err) => panic!("keygen failed: {err:?}"),
+    };
+    let other = match Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()) {
+        Ok(pair) => pair,
+        Err(err) => panic!("pair failed: {err:?}"),
+    };
+    let other_sig = STANDARD.encode(other.sign(&manifest).as_ref());
+    let (transport, _) = StubTransport::ok_with_signature(manifest, Ok(other_sig.into_bytes()));
+    let checker = new_checker(transport);
+    let outcome = checker.check_at("0.0.1", &cfg, true, 1_000);
+    assert!(matches!(outcome.state, UpdateState::Unavailable(_)));
+    assert!(outcome.failed);
+
+    let prod_transport = StubTransport::ok_with_signature(
+        SAMPLE_V2_MANIFEST.as_bytes().to_vec(),
+        Ok(sign_b64(SAMPLE_V2_MANIFEST.as_bytes()).into_bytes()),
+    )
+    .0;
+    let prod_checker =
+        UpdateChecker::with_limits(prod_transport, 64 * 1024, Duration::from_secs(5));
+    assert!(matches!(
+        prod_checker.check_at("0.0.1", &cfg, true, 1_000).state,
+        UpdateState::Unavailable(_)
+    ));
+    let key = rv_core::UPDATE_SIGNING_PUBLIC_KEY_B64;
+    assert!(rv_app::updater::decode_public_key_b64(key).is_ok());
+    assert!(verify_ed25519_message(b"x", &STANDARD.encode([0u8; 64]), &[9u8; 32]).is_err());
+}
+
+#[test]
+fn updater_backoff_escalates_1h_6h_24h_and_manual_success_resets() {
+    let (transport, called) = StubTransport::ok(SAMPLE_V2_MANIFEST.as_bytes().to_vec());
+    let checker = new_checker(transport);
+    let mut cfg = AppConfig {
+        update_mode: UpdateMode::CheckOnly,
+        ..AppConfig::default()
+    };
+
+    let (failing_transport, _) = StubTransport::err("offline");
+    let failing_checker = new_checker(failing_transport);
+    let now = 10_000u64;
+    let first = failing_checker.check_at("0.1.2", &cfg, false, now);
+    assert!(first.failed && first.attempted);
+    assert_eq!(first.next_fail_count, 1);
+    assert_eq!(first.next_backoff_until_unix_secs, now + 3_600);
+    cfg.update_fail_count = first.next_fail_count;
+    cfg.update_backoff_until_unix_secs = first.next_backoff_until_unix_secs;
+    cfg.last_update_check_unix_secs = first.checked_at_unix_secs;
+
+    let skipped = checker.check_at("0.1.2", &cfg, false, now + 100);
+    assert_eq!(skipped.state, UpdateState::Idle);
+    assert!(!skipped.attempted);
+    assert!(!called.load(Ordering::SeqCst));
+    assert_eq!(skipped.next_check_at_unix_secs, now + 3_600);
+
+    let second = failing_checker.check_at("0.1.2", &cfg, false, now + 3_600);
+    assert_eq!(second.next_fail_count, 2);
+    assert_eq!(second.next_backoff_until_unix_secs, now + 3_600 + 21_600);
+    cfg.update_fail_count = second.next_fail_count;
+    cfg.update_backoff_until_unix_secs = second.next_backoff_until_unix_secs;
+    cfg.last_update_check_unix_secs = second.checked_at_unix_secs;
+
+    let third = failing_checker.check_at("0.1.2", &cfg, false, now + 3_600 + 21_600);
+    assert_eq!(third.next_fail_count, 3);
+    assert_eq!(
+        third.next_backoff_until_unix_secs,
+        now + 3_600 + 21_600 + 86_400
+    );
+    cfg.update_fail_count = third.next_fail_count;
+    cfg.update_backoff_until_unix_secs = third.next_backoff_until_unix_secs;
+    cfg.last_update_check_unix_secs = third.checked_at_unix_secs;
+
+    let fourth = failing_checker.check_at("0.1.2", &cfg, false, now + 3_600 + 21_600 + 86_400);
+    assert_eq!(fourth.next_fail_count, 4);
+    assert_eq!(
+        fourth.next_backoff_until_unix_secs,
+        now + 3_600 + 21_600 + 86_400 + 86_400,
+        "backoff caps at 24 hours"
+    );
+
+    let manual = checker.check_at("0.0.1", &cfg, true, now + 3_700);
+    assert!(manual.attempted);
+    assert!(!manual.failed);
+    assert_eq!(manual.next_fail_count, 0);
+    assert_eq!(manual.next_backoff_until_unix_secs, 0);
+    assert!(matches!(manual.state, UpdateState::Available(_)));
+}
+
+#[test]
 fn legacy_config_json_upgrades_smoothly_and_new_fields_roundtrip() -> Result<(), Box<dyn Error>> {
     let dir = TempTestDir::new("legacy_upgrade")?;
     let paths = dir.app_paths();
     fs::create_dir_all(&paths.config_dir)?;
     let config_path = paths.config_dir.join("config.json");
 
-    // Legacy v0.0.1 config.json missing v0.1.0 fields.
-    let legacy_json = r#"{
+    let legacy_json = r##"{
         "input_profile": "classic_zoom",
         "esc_action": "exit_fullscreen_only",
         "nav_boundary": "wrap",
@@ -618,7 +915,7 @@ fn legacy_config_json_upgrades_smoothly_and_new_fields_roundtrip() -> Result<(),
         "update_auto_check": false,
         "update_manifest_url": "https://example.com/latest.json",
         "photo_folders": ["photos/a"]
-    }"#;
+    }"##;
     fs::write(&config_path, legacy_json)?;
 
     let store = ConfigStore::new(paths.clone());
@@ -633,7 +930,7 @@ fn legacy_config_json_upgrades_smoothly_and_new_fields_roundtrip() -> Result<(),
     assert_eq!(loaded.resample_filter, ResampleFilterKind::Bilinear);
     assert_eq!(loaded.gpu_tile_budget_mib, 384);
     assert_eq!(loaded.prefetch_budget_mib, 96);
-    assert!(!loaded.update_auto_check);
+    assert_eq!(loaded.update_mode, UpdateMode::Manual);
     assert_eq!(
         loaded.update_manifest_url,
         "https://example.com/latest.json"
@@ -645,33 +942,57 @@ fn legacy_config_json_upgrades_smoothly_and_new_fields_roundtrip() -> Result<(),
     assert_eq!(loaded.skipped_version, None);
     assert_eq!(loaded.last_update_check_unix_secs, 0);
     assert!(!loaded.debug_log);
+    assert_eq!(loaded.last_seen_version, None);
+    assert_eq!(loaded.update_fail_count, 0);
+    assert_eq!(loaded.update_backoff_until_unix_secs, 0);
 
-    // Roundtrip with Explicit language, Dark theme, Preview channel, skipped_version, timestamp, debug_log.
+    fs::write(&config_path, r##"{"update_auto_check": true}"##)?;
+    assert_eq!(store.load_config().update_mode, UpdateMode::CheckOnly);
+    fs::write(
+        &config_path,
+        r##"{"update_auto_check": false, "update_mode": "auto_download"}"##,
+    )?;
+    assert_eq!(store.load_config().update_mode, UpdateMode::AutoDownload);
+    fs::write(&config_path, r##"{"update_mode": "auto_apply_on_exit"}"##)?;
+    assert_eq!(store.load_config().update_mode, UpdateMode::AutoApplyOnExit);
+
+    for mode in [
+        UpdateMode::Manual,
+        UpdateMode::CheckOnly,
+        UpdateMode::AutoDownload,
+        UpdateMode::AutoApplyOnExit,
+    ] {
+        let custom = AppConfig {
+            language: LanguagePreference::Explicit("zh-CN".to_owned()),
+            theme: ThemePreference::Dark,
+            update_channel: UpdateChannel::Preview,
+            skipped_version: Some("0.2.0-preview.1".to_owned()),
+            last_update_check_unix_secs: 1_766_000_000,
+            debug_log: true,
+            update_mode: mode,
+            last_seen_version: Some("0.1.1".to_owned()),
+            update_fail_count: 2,
+            update_backoff_until_unix_secs: 1_766_021_600,
+            ..AppConfig::default()
+        };
+        store.save_config(&custom)?;
+        assert_eq!(store.load_config(), custom);
+        let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+        assert!(saved.get("update_mode").is_some());
+        assert!(saved.get("update_auto_check").is_some());
+    }
+
     let custom = AppConfig {
-        language: LanguagePreference::Explicit("zh-CN".to_owned()),
-        theme: ThemePreference::Dark,
-        update_channel: UpdateChannel::Preview,
-        skipped_version: Some("0.2.0-preview.1".to_owned()),
-        last_update_check_unix_secs: 1_766_000_000,
-        debug_log: true,
+        language: LanguagePreference::Auto,
+        theme: ThemePreference::Light,
         ..AppConfig::default()
     };
     store.save_config(&custom)?;
     assert_eq!(store.load_config(), custom);
 
-    // Roundtrip with LanguagePreference::Auto and Light theme.
-    let auto_cfg = AppConfig {
-        language: LanguagePreference::Auto,
-        theme: ThemePreference::Light,
-        ..custom
-    };
-    store.save_config(&auto_cfg)?;
-    assert_eq!(store.load_config(), auto_cfg);
-
-    // Explicit object-tagged compatibility form {"explicit": "en"} and theme aliases deserialize cleanly.
     fs::write(
         &config_path,
-        r#"{"language":{"explicit":"en"},"theme":"auto","update_channel":"preview"}"#,
+        r##"{"language":{"explicit":"en"},"theme":"auto","update_channel":"preview"}"##,
     )?;
     let tagged = store.load_config();
     assert_eq!(
