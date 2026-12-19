@@ -22,6 +22,14 @@ RookieView 在 Windows（64 位 `x86_64`）上提供三种互不冲突的部署�
 - **启用方式**：将可执行文件解压到任意目录 `<exe_dir>\`，并在同一目录下创建一个名为 `portable.flag` 的空文件即可激活便携模式。
 - **互不干扰约束**：官方安装器（`.exe` 安装包）**故意不创建** `portable.flag`，因此安装版与绿色便携版可以在同一台电脑上安全共存，彼此配置与日志完全隔离。
 
+### 1.4 可选 Shell 集成（Open with 候选与经典右键菜单）
+安装向导在「附加任务」页提供两个**默认勾选、可取消**的任务（静默安装可用 `/TASKS=` 控制；它们属于同一「系统集成 / Shell integration」分组）：
+- **`associations`（注册 Open with / 默认应用候选，不改变当前默认值）**：写入 `Applications\rookieview.exe`、`RookieView.Image.<fmt>` ProgID（10 种已支持格式）、16 个扩展名别名的 `OpenWithProgids`、`RegisteredApplications` 与 `Capabilities\FileAssociations`。**绝不修改任何扩展名的默认关联值**；RookieView 只会出现在「打开方式」与 Windows「设置 → 默认应用」候选中。
+- **`contextmenu`（经典 RookieView 级联右键菜单）**：为全部 16 个已支持扩展名与文件夹添加静态级联菜单 `RookieView >`（`Open with RookieView` / `Browse folder in RookieView`）；Windows 11 中位于「显示更多选项（More options）」，Windows 10 位于主右键菜单。不注册任何未实现的菜单动作。
+- **Per-User / Per-Machine 根键**：`[Registry]` 使用 Inno Setup `HKA`，默认 Per-User 安装写入 `HKCU\Software\...`，全机 Per-Machine 安装写入 `HKLM\Software\...`。
+- **便携版零写入**：绿色便携版不写任何注册表键（`portable.flag` 解压即用）。
+- **卸载清理**：由 RookieView 写入的键/值在卸载时完整移除（共享的 `.ext` 键与既有其他应用的 `OpenWithProgids` 值不受影响），详见 §5.1。
+
 ---
 
 ## 2. Linux 用户级安装（Rootless / XDG，暂缓 / 实验性）
@@ -74,7 +82,7 @@ Linux 版本通过仓库内置的用户级安装脚本 [`installer/linux/install
 RookieView 坚持**纯本地运行、零自动上传、零云端遥测**：
 
 1. **默认严格脱敏**：在默认日志级别（`INFO` / `WARN` / `ERROR`）下，所有涉及本地图片或文件夹的路径都会经过脱敏处理，仅记录 `<redacted>.<ext>`（无扩展名时记为 `<redacted>`），**绝不写入原始目录名或文件名**，防止无意泄露隐私路径。
-2. **按需开启诊断路径**：仅当用户主动传入 `--debug-log`、设置环境变量 `RV_LOG=debug` 或在配置中设置 `debug_log = true` 时，才会记录详细诊断路径以便本地排错（启动日志顶部会给出明显提示）。
+2. **按需开启诊断路径**：仅当用户主动传入 `--debug-log`、设置环境变量 `RV_LOG=debug` 或在配置中设置 `debug_log = true` 时，才会记录详细诊断路径以便本地排错（启动日志顶部会给出明显提示）。`--debug-log` 仅将 RookieView 自身的 `rv_*` 目标提升为 `Debug`，第三方依赖（`wgpu`/`naga` 等）仍保持 `Warn`，避免日志膨胀。
 3. **反馈建议**：在 [GitHub Issues](https://github.com/CodingRookie98/RookieView/issues) 提交问题报告时，建议附上相关时间段的 `rookieview.log` 或 `crash-*.log`，并在上传前再次确认未手动开启 `--debug-log` 或已剔除敏感路径信息。
 
 ---
@@ -86,6 +94,7 @@ RookieView 坚持**纯本地运行、零自动上传、零云端遥测**：
   - 选择 **「否 / No」**（默认）：仅卸载程序本体与快捷方式，**完整保留** `%APPDATA%\RookieView` 与 `%LOCALAPPDATA%\RookieView` 中的配置、书签、缓存与日志，便于重装或升级后无缝恢复。
   - 选择 **「是 / Yes」**：在程序卸载完成后，精确清理 `%APPDATA%\RookieView` 与 `%LOCALAPPDATA%\RookieView` 两个用户数据目录（安装器不使用通配符清理程序目录，避免误删用户自建文件）。
 - **静默卸载**（`/SILENT` 或 `/VERYSILENT`）：自动采用默认安全策略（等同于选「否」），**始终保留**全部用户数据。
+- **Shell 集成清理**：卸载时自动移除安装器写入的 `Open with` 候选、ProgID、Capabilities 与 `RookieView >` 级联键/值；不删除共享 `.ext` 键，也不影响其他应用的既有值或当前默认关联。
 
 ### 5.2 Windows 绿色便携版卸载
 - 绿色便携版不写入注册表与系统目录，直接删除 `<exe_dir>` 文件夹即可完成卸载；若仅需重置设置与日志，删除 `<exe_dir>\data\` 即可。
