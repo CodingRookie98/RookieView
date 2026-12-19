@@ -27,6 +27,14 @@
 | **BL-023** | 2026-12-19 | 更新器 / 诊断 | 更新器目前仅提示版本并打开链接，`verify_sha256` helper 未接入生产流程；网络失败/404 不写冷却时间戳也无退避（默认自动检查每次启动重试）。后续评估失败退避、签名清单/公钥与真正下载校验链路，或明确“仅版本提示”边界 | 2026-12-19 安全审计 | `v0.2.0` | Open |
 | **BL-024** | 2026-12-19 | 验收 / 平台 | `v0.1.0` 暂缓官方 Linux 支持并豁免 K3（已在 README / 安装指南披露为实验性）；后续若重启 Linux 支持，需补测 K3 交互/视觉（WSLg 下中文渲染、翻页缩放、Open Logs Folder）；另确认 Windows 最终二进制是否补跑全量 Tier 3 | 2026-12-19 用户决策 | `v0.6.0` 或按需重启 | Open |
 | **BL-025** | 2026-12-19 | 发布自动化 / Linux 分发 | 后续加固：release.yml 下载既有 `channels.json` 时区分“无资产”与下载失败（避免仅剩余单频道）、publish job 增加并发互斥、update-manifest 用签出 commit 作 target、workflow_dispatch 输入经 env 传递、修复 build metadata 误判 preview；Linux tarball 可按需补齐 `install-user.sh`/desktop/metainfo/图标并说明直接运行方式 | R2 终审建议（2026-12-19） | `v0.1.x` / `v0.2.0` | Open |
+| **BL-026** | 2026-12-19 | 交互 / 导航（截图对标） | 补齐高频交互细节：① 顶栏 `GPS` 按钮跳转地图（复用 `rv-image` 已解析的 `gps_lat_lon`）；② 底部悬浮栏横向进度拖拽条（Scrubber）；③ `Photo Folder` 补 `Move to Photo Folder` 与一键打开目标文件夹；④ `Sort` 补拍摄日期（Date taken）、创建日期（Date created）、升降序（Descending） | BandiView 官方 20 截图核对（图 2/6/10/18） | `v0.1.1` – `v0.1.2` | Open |
+| **BL-027** | 2026-12-19 | 解码 / 元数据 / 导航器（截图对标） | ① `Group RAW+JPG / PSD+CLIP` 同名分组面板与联动删除/重命名/复制；② `Meta information` 完整元数据弹窗（EXIF 浮层第 3 按钮，Artist/Copyright/曝光/测光/焦距/像素格式全表）；③ 文件导航器顶部真实缩略图胶片条（带当前选中框） | BandiView 官方 20 截图核对（图 7/12/19） | `v0.2.0` | Open |
+| **BL-028** | 2026-12-19 | 图像效果 / 缩放面板（截图对标） | ① `Image` 控制面板：插值算法切换（Bilinear/Bicubic/Lanczos）、基础滤镜（无/柔化/柔化+锐化）、色彩效果（反相/伽马滑块/亮度滑块/灰度/棕褐）、`Stretch Small Images`、`Fit to Width/Height`；② `Zoom` 高级面板：`-1%/+1%` 步进、`Page/Zoom size`、`Fix zoom level (Ctrl+K)`、`Fix scroll position`；③ `HDR Settings` 面板（显示峰值亮度/SDR 白电平/图像 HDR 信息） | BandiView 官方 20 截图核对（图 13/14/15/16） | `v0.3.0` | Open |
+| **BL-029** | 2026-12-19 | 漫画 / 压缩包（截图对标） | ① `Webtoon` 纵向阅读视图补齐右下角悬浮缩略图小地图（Minimap + 当前视口指示框）；② `Sort` 补齐压缩包/文件夹间切换排序（`Name` / `Date modified` / `Descending`）与按资源管理器顺序排序 | BandiView 官方 20 截图核对（图 4/10） | `v0.4.0` | Open |
+| **BL-030** | 2026-12-19 | 文件操作 / 幻灯片（截图对标） | ① 右键菜单补全顶部 7 图标快捷栏、剪贴板复制/粘贴图片（`Ctrl+C`/`Ctrl+V`）、重命名（`F2`）/删除确认、在资源管理器中显示、外部编辑器（`Ctrl+E`）；② `Slideshow` 面板补齐 `Ctrl+1~9`（1–9s）/`Ctrl+0` 停止、重复/随机、翻页特效（无/翻转/淡入/滑动） | BandiView 官方 20 截图核对（图 9/17） | `v0.5.0` | Open |
+| **BL-031** | 2026-12-19 | 批量转换器（截图对标） | 独立 `Image Conversion` 窗口：文件队列、旋转/缩放（`Fit to Width` 等）、棋盘格背景实时预览框及输出像素/文件名/预估体积信息 | BandiView 官方 20 截图核对（图 5） | `v0.6.0` | Open |
+| **BL-032** | 2026-12-19 | 系统集成 / 打印（截图对标） | 独立 `Print` 打印预览弹窗（打印机选择、属性、实时页边距预览、份数、四周边距、缩放、旋转 90°、适应纸张）及设为桌面壁纸 | BandiView 官方 20 截图核对（图 8/9） | `v0.7.0` | Open |
+| **BL-033** | 2026-12-19 | 设置中心（截图对标） | 完整 `Configuration` 11–12 页签弹窗（含 `ESC` 行为、单实例开关、删除确认、窗口吸附 Snap window、首尾图/压缩包边界行为、更新设置、快捷键/鼠标自定义等） | BandiView 官方 20 截图核对（图 20） | `v0.8.0` – `v0.9.0` | Open |
 
 ---
 

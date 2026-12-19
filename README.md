@@ -93,12 +93,14 @@ The following capabilities are **not yet implemented in `v0.1.0`** (see [docs/pr
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
-| **`v0.2.0`** | Extended Formats (P3) | HEIC, AVIF, JXL, EXR, RAW (CR2/CR3/NEF/ARW/DNG…), PSD, with malformed sample corpus & fuzzing |
-| **`v0.3.0`** | Color Management & HDR (P4) | `lcms2` ICC color management and HDR10 / PQ output pipeline |
-| **`v0.4.0`** | Archives & Manga (P5) | Direct archive viewing (ZIP/CBZ/RAR…) and Webtoon vertical scrolling |
-| **`v0.5.0`** | Batch Converter & Full CLI (P6) | Batch image conversion, resizing, format export, and CLI pipeline |
-| **`v0.6.0`** | Desktop Integration (P7) | Windows Shell extensions, context menu, printing, file associations; evaluate resuming Linux desktop packages & `K3` acceptance |
-| **`v0.9.0` – `v1.0.0`** | RC & Full Parity (P8) | 12-tab settings dialog, full command surface, and `v1.0.0` stability |
+| **`v0.1.1` – `v0.1.2`** | Quick Polish | Toolbar `GPS` button (maps link), bottom-bar scrubber slider, `Move to Photo Folder` + open folder, `Date taken`/`Date created`/descending sort |
+| **`v0.2.0`** | Extended Formats & Thumbnails | HEIC, AVIF, JXL, EXR, RAW, PSD (dynamic LGPL / permissive deps), `Group RAW+JPG / PSD+CLIP`, full `Meta information` dialog, Navigator thumbnail strip |
+| **`v0.3.0`** | Image Effects, Color & HDR | `Image` panel (interpolation selector, soften/sharpen, invert/gamma/brightness/grayscale/sepia, stretch small, fit W/H), `Zoom` panel (`Ctrl+K` lock, scroll lock), `lcms2` ICC & `HDR Settings` panel |
+| **`v0.4.0`** | Archives & Webtoon | Direct archive viewing (ZIP/CBZ/7Z/RAR… + nested/passwords), Webtoon vertical scroll + floating Minimap, archive/folder sort options |
+| **`v0.5.0`** | File Ops & Slideshow Polish | Context-menu quick icons, clipboard copy/paste, rename/delete confirm, reveal in Explorer, external editor (`Ctrl+E`), Slideshow intervals (`Ctrl+1~9`)/repeat/random/transitions |
+| **`v0.6.0`** | Batch Converter & CLI | Standalone `Image Conversion` dialog (queue, rotate/resize, checkerboard live preview & estimated size) + CLI batch pipeline |
+| **`v0.7.0`** | Desktop Integration & Print | Windows Shell thumbnails/context menu/associations/wallpaper, `Print` preview dialog; evaluate resuming Linux desktop packaging & `K3` acceptance |
+| **`v0.8.0` – `v1.0.0`** | Settings Center, RC & Parity | 11–12 tab `Configuration` dialog (single instance, snap window, boundary actions, custom hotkeys), fuzzing gates, and `v1.0.0` stability |
 
 ---
 
