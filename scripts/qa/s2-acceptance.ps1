@@ -34,6 +34,42 @@ $ZoomSettleMs = 250
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+
+function Get-CargoWorkspaceVersion {
+    param([string]$CargoManifestPath)
+    if (-not (Test-Path -LiteralPath $CargoManifestPath -PathType Leaf)) {
+        throw ('Cargo workspace manifest not found: ' + $CargoManifestPath)
+    }
+    $inWorkspacePackage = $false
+    $version = $null
+    foreach ($rawLine in [System.IO.File]::ReadAllLines($CargoManifestPath)) {
+        $line = $rawLine.Trim()
+        if ($line -match '^\[([^\]]+)\]\s*(?:#.*)?$') {
+            $section = $Matches[1].Trim()
+            $inWorkspacePackage = ($section -ceq 'workspace.package')
+            continue
+        }
+        if (-not $inWorkspacePackage) { continue }
+        if ($line -match '^version\s*=\s*["'']([^"'']+)["'']\s*(?:#.*)?$') {
+            $version = $Matches[1].Trim()
+            break
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($version)) {
+        throw ('could not read [workspace.package] version from ' + $CargoManifestPath)
+    }
+    return $version
+}
+
+function Get-ExpectedVersionSubstring {
+    param([string]$CargoManifestPath)
+    $version = Get-CargoWorkspaceVersion -CargoManifestPath $CargoManifestPath
+    return ('RookieView ' + $version)
+}
+
+$script:CargoManifestPath = Join-Path $RepoRoot 'Cargo.toml'
+$script:ExpectedVersionSubstring = Get-ExpectedVersionSubstring -CargoManifestPath $script:CargoManifestPath
+
 $script:TrackedProcessIds = New-Object System.Collections.ArrayList
 $script:FirstFrameRegex = [regex]::new('(?m)^\[rv-timing\]\s+first_frame_with_image\b.*?\bt=([0-9]+(?:\.[0-9]+)?)ms')
 $script:TimingLineRegex = [regex]::new('^\[rv-timing\]\s+(\S+)\s*(.*)$')
@@ -171,7 +207,7 @@ function Invoke-VersionCheck {
     $result = [ordered]@{
         status = 'fail'; reason = $null; exitCode = $null
         stdout = ''; stderr = ''; durationMs = $null
-        expectedSubstring = 'RookieView 0.0.1'
+        expectedSubstring = $script:ExpectedVersionSubstring
     }
     if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
         $result['reason'] = 'executable not found: ' + $ExePath
@@ -197,8 +233,8 @@ function Invoke-VersionCheck {
         if ($exited) {
             if ($result['exitCode'] -ne 0) {
                 $result['reason'] = ('--version exited with code {0}' -f [string]$result['exitCode'])
-            } elseif ($result['stdout'].IndexOf('RookieView 0.0.1', [System.StringComparison]::Ordinal) -lt 0) {
-                $result['reason'] = '--version stdout does not contain RookieView 0.0.1'
+            } elseif ($result['stdout'].IndexOf($script:ExpectedVersionSubstring, [System.StringComparison]::Ordinal) -lt 0) {
+                $result['reason'] = '--version stdout does not contain ' + $script:ExpectedVersionSubstring
             } else {
                 $result['status'] = 'pass'
                 $result['reason'] = $null
@@ -650,7 +686,7 @@ try {
         $versionResult = [ordered]@{
             status = 'fail'; reason = ('version check error: ' + $_.Exception.Message)
             exitCode = $null; stdout = ''; stderr = ''; durationMs = $null
-            expectedSubstring = 'RookieView 0.0.1'
+            expectedSubstring = $script:ExpectedVersionSubstring
         }
     }
     try {

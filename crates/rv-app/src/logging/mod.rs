@@ -11,12 +11,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use flexi_logger::writers::FileLogWriter;
 use flexi_logger::{Cleanup, Criterion, FileSpec, LogSpecification, Logger, LoggerHandle, Naming};
-use log::LevelFilter;
 
 const LOG_BASENAME: &str = "rookieview";
 const MAX_LOG_FILE_BYTES: u64 = 5 * 1024 * 1024;
 const KEEP_LOG_FILES: usize = 5;
 const MAX_CRASH_REPORTS: usize = 10;
+const DEBUG_LOG_SPEC: &str = "warn,rv=debug";
 
 static ACTIVE_LOGGER: Mutex<Option<LoggerHandle>> = Mutex::new(None);
 
@@ -53,9 +53,10 @@ pub struct CrashContext {
 
 /// Initializes or reconfigures local size-rotating logging in `logs_dir`.
 ///
-/// Logs rotate at 5 MiB keeping up to 5 rotated files, default to `Info`
-/// (elevated to `Debug` when `debug_log` is `true` or `RV_LOG=debug`), and
-/// emit an initial environment summary line.
+/// Logs rotate at 5 MiB keeping up to 5 rotated files. Normal mode logs at
+/// `Info`; debug mode (`debug_log` is `true` or `RV_LOG=debug`/`trace`) keeps
+/// third-party dependencies at `Warn` while elevating `rv_*` targets to
+/// `Debug`. Emits an initial environment summary line.
 pub fn init_logging(logs_dir: &Path, debug_log: bool) -> Result<LogGuard, String> {
     fs::create_dir_all(logs_dir).map_err(|err| {
         format!(
@@ -66,11 +67,7 @@ pub fn init_logging(logs_dir: &Path, debug_log: bool) -> Result<LogGuard, String
 
     let rv_log_env = std::env::var("RV_LOG").ok();
     let debug_enabled = resolve_debug_enabled(debug_log, rv_log_env.as_deref());
-    let level_filter = if debug_enabled {
-        LevelFilter::Debug
-    } else {
-        LevelFilter::Info
-    };
+    let spec = build_log_specification(debug_enabled)?;
 
     let file_spec = FileSpec::default()
         .directory(logs_dir)
@@ -98,11 +95,11 @@ pub fn init_logging(logs_dir: &Path, debug_log: bool) -> Result<LogGuard, String
             existing
                 .reset_flw(&flwb)
                 .map_err(|err| format!("failed to reconfigure file logger: {err}"))?;
-            existing.set_new_spec(LogSpecification::from(level_filter));
+            existing.set_new_spec(spec);
             existing.clone()
         }
         None => {
-            let started = Logger::with(level_filter)
+            let started = Logger::with(spec)
                 .log_to_file(file_spec)
                 .rotate(
                     Criterion::Size(MAX_LOG_FILE_BYTES),
@@ -224,6 +221,15 @@ fn resolve_debug_enabled(debug_log: bool, rv_log_env: Option<&str>) -> bool {
             let trimmed = value.trim();
             trimmed.eq_ignore_ascii_case("debug") || trimmed.eq_ignore_ascii_case("trace")
         })
+}
+
+fn build_log_specification(debug_enabled: bool) -> Result<LogSpecification, String> {
+    if debug_enabled {
+        LogSpecification::parse(DEBUG_LOG_SPEC)
+            .map_err(|err| format!("failed to parse debug log spec '{DEBUG_LOG_SPEC}': {err}"))
+    } else {
+        Ok(LogSpecification::info())
+    }
 }
 
 fn detect_portable_mode() -> bool {
@@ -384,7 +390,11 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{civil_from_days, parse_crash_filename, resolve_debug_enabled};
+    use log::Level;
+
+    use super::{
+        build_log_specification, civil_from_days, parse_crash_filename, resolve_debug_enabled,
+    };
 
     #[test]
     fn civil_date_matches_unix_epoch_and_known_dates() {
@@ -412,5 +422,45 @@ mod tests {
         assert!(resolve_debug_enabled(false, Some("debug")));
         assert!(resolve_debug_enabled(false, Some("DEBUG")));
         assert!(resolve_debug_enabled(true, None));
+    }
+
+    #[test]
+    fn debug_log_spec_enables_rv_debug_and_keeps_dependencies_at_warn() {
+        let spec = match build_log_specification(true) {
+            Ok(spec) => spec,
+            Err(err) => panic!("debug log spec must build: {err}"),
+        };
+        for module in ["rv_core", "rv_image", "rv_render", "rv_ui", "rv_app"] {
+            assert!(
+                spec.enabled(Level::Debug, module),
+                "{module} debug should be enabled"
+            );
+            assert!(
+                spec.enabled(Level::Info, module),
+                "{module} info should be enabled"
+            );
+        }
+        for module in ["wgpu_core", "naga", "gpui", "image"] {
+            assert!(
+                !spec.enabled(Level::Debug, module),
+                "{module} debug should be filtered"
+            );
+            assert!(
+                spec.enabled(Level::Warn, module),
+                "{module} warn should remain enabled"
+            );
+        }
+    }
+
+    #[test]
+    fn info_log_spec_keeps_global_info_filter() {
+        let spec = match build_log_specification(false) {
+            Ok(spec) => spec,
+            Err(err) => panic!("info log spec must build: {err}"),
+        };
+        assert!(spec.enabled(Level::Info, "rv_app"));
+        assert!(spec.enabled(Level::Info, "wgpu_core"));
+        assert!(!spec.enabled(Level::Debug, "rv_app"));
+        assert!(!spec.enabled(Level::Debug, "wgpu_core"));
     }
 }

@@ -4,11 +4,14 @@ use std::error::Error;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rv_app::logging::{CrashContext, init_logging, redact_path_for_log, write_crash_report};
 use rv_app::platform::resolve_app_paths;
+
+static LOGGING_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 struct TempTestDir {
     path: PathBuf,
@@ -175,6 +178,9 @@ fn write_crash_report_creates_crash_file_and_prunes_beyond_ten() -> Result<(), B
 
 #[test]
 fn init_logging_creates_log_file_and_handles_reinit() -> Result<(), Box<dyn Error>> {
+    let _serial = LOGGING_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let dir = TempTestDir::new("init_logging")?;
     let info_logs_dir = dir.path().join("info_logs");
     let debug_logs_dir = dir.path().join("debug_logs");
@@ -183,6 +189,8 @@ fn init_logging_creates_log_file_and_handles_reinit() -> Result<(), Box<dyn Erro
         let guard = init_logging(&info_logs_dir, false)?;
         log::info!("info-visible-marker");
         log::debug!("debug-hidden-marker");
+        log::debug!(target: "rv_app", "rv-debug-hidden-marker");
+        log::info!(target: "wgpu_core", "dependency-info-visible-marker");
         guard.flush();
     }
 
@@ -191,10 +199,12 @@ fn init_logging_creates_log_file_and_handles_reinit() -> Result<(), Box<dyn Erro
     let info_content = fs::read_to_string(&info_log_path)?;
     assert!(info_content.contains("info-visible-marker"));
     assert!(!info_content.contains("debug-hidden-marker"));
+    assert!(!info_content.contains("rv-debug-hidden-marker"));
+    assert!(info_content.contains("dependency-info-visible-marker"));
 
     {
         let guard = init_logging(&debug_logs_dir, true)?;
-        log::debug!("debug-visible-marker");
+        log::debug!(target: "rv_app", "debug-visible-marker");
         guard.flush();
     }
 
@@ -202,6 +212,46 @@ fn init_logging_creates_log_file_and_handles_reinit() -> Result<(), Box<dyn Erro
     assert!(debug_log_path.exists());
     let debug_content = fs::read_to_string(&debug_log_path)?;
     assert!(debug_content.contains("debug-visible-marker"));
+
+    Ok(())
+}
+
+#[test]
+fn debug_logging_records_rv_debug_and_filters_non_rv_debug_targets() -> Result<(), Box<dyn Error>> {
+    let _serial = LOGGING_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = TempTestDir::new("debug_filter")?;
+    let logs_dir = dir.path().join("logs");
+
+    {
+        let guard = init_logging(&logs_dir, true)?;
+        log::debug!(target: "rv_core::reading", "rv-core-debug-marker");
+        log::debug!(target: "rv_image::exif", "rv-image-debug-marker");
+        log::debug!(target: "rv_render::viewport", "rv-render-debug-marker");
+        log::debug!(target: "rv_ui::chrome", "rv-ui-debug-marker");
+        log::debug!(target: "rv_app::logging", "rv-app-debug-marker");
+        log::debug!(target: "wgpu_core::device", "wgpu-debug-marker");
+        log::debug!(target: "naga::front", "naga-debug-marker");
+        log::warn!(target: "wgpu_core::device", "wgpu-warn-marker");
+        guard.flush();
+    }
+
+    let log_path = logs_dir.join("rookieview.log");
+    assert!(log_path.exists());
+    let content = fs::read_to_string(&log_path)?;
+    for marker in [
+        "rv-core-debug-marker",
+        "rv-image-debug-marker",
+        "rv-render-debug-marker",
+        "rv-ui-debug-marker",
+        "rv-app-debug-marker",
+        "wgpu-warn-marker",
+    ] {
+        assert!(content.contains(marker), "missing marker: {marker}");
+    }
+    assert!(!content.contains("wgpu-debug-marker"));
+    assert!(!content.contains("naga-debug-marker"));
 
     Ok(())
 }

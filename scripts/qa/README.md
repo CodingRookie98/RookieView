@@ -60,7 +60,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/qa/s2-acceptance.ps1 `
 ### 1. version
 
 - 运行 `-Exe --version`，分别捕获 stdout/stderr 与退出码，并等待其退出（超时则结束并 FAIL）。
-- 仅当退出码为 0 且 **stdout 含精确子串 `RookieView 0.0.1`** 时 PASS；否则 FAIL 并给出原因。
+- 仅当退出码为 0 且 **stdout 含精确子串 `RookieView <version>`** 时 PASS；否则 FAIL 并给出原因；其中 `<version>` 从仓库根 `Cargo.toml` 的 `[workspace.package]` `version` 动态读取（例如 `RookieView 0.1.1`），读取失败时脚本以清晰错误终止。
 - JSON 记录 `exitCode`、`stdout`、`stderr`、`durationMs`。
 
 ### 2. first-frame T-03
@@ -129,7 +129,7 @@ cleanup 仍执行）；只要 exe 存在但样本缺失，version 仍会正常�
   },
   "overall": { "status": "pass", "exitCode": 0, "checksTotal": 4, "checksPassed": 4 },
   "checks": {
-    "version": { "status": "pass", "reason": null, "exitCode": 0, "stdout": "RookieView 0.0.1\n", "stderr": "", "durationMs": 0, "expectedSubstring": "RookieView 0.0.1" },
+    "version": { "status": "pass", "reason": null, "exitCode": 0, "stdout": "RookieView <version>\n", "stderr": "", "durationMs": 0, "expectedSubstring": "RookieView <version>" },
     "firstFrame": {
       "status": "pass", "reason": null,
       "thresholds": { "medianMs": 1000, "worstMs": 1500 },
@@ -176,6 +176,8 @@ cleanup 仍执行）；只要 exe 存在但样本缺失，version 仍会正常�
 - 不构建 exe，不修改源文件；仅写 `-OutFile` 与 `%TEMP%` 下本次运行的临时捕获文件（结束时清理）。
 
 ## 实测验证（2026-12-16，本机，main release 产物）
+
+以下为 2026-12-16 对当时 main 基线 `b0f06ce` 的历史实测记录；其中 stdout 的 `RookieView 0.0.1` 是当时产物的实际输出。当前脚本的期望版本已改为从仓库根 `Cargo.toml` 动态读取（`RookieView <version>`）。
 
 被测 exe：`<repo-root>\target\release\rookieview.exe`（main 基线 `b0f06ce` 的已构建产物，含 S0 zoom 与 `--version`）。
 

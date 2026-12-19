@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-19
+
+Feature and polish release adding interactive navigation refinements, a monochrome SVG icon set, optional Windows Explorer integration, and quieter diagnostics.
+
+### Added
+
+- **Navigation & File Management (`rv-core`, `rv-ui`, `rv-app`)**:
+  - Top-bar **GPS** button that opens the current image's GPS coordinates in OpenStreetMap in the default browser (toast hint when the image has no GPS data).
+  - Draggable bottom **Scrubber** progress bar for jumping to any image in the current directory without disturbing existing transport controls.
+  - **Photo Folder** panel supports **Copy / Move / Open** per slot: Move relocates files without overwriting duplicate names, refreshes the list to an adjacent image, and Open reveals the destination folder in the system file manager.
+  - **Sort** panel adds **Date taken** (EXIF DateTimeOriginal, falling back to DateTimeDigitized) and **Date created**, each in ascending and descending order; images without a date sort last and ties stay natural-name ascending while keeping the current selection.
+- **Monochrome SVG Icon Set (`rv-ui`, `assets/icons/ui`)**:
+  - Replaced colored emoji and symbol glyphs across chrome with theme-colored monochrome line SVG icons (Lucide, ISC), and refined the menu quick-action bar, row height alignment and button states.
+- **Windows Shell Integration (`installer/windows/rookieview.iss`)**:
+  - Optional installer tasks register RookieView as an **Open with** / Default apps candidate for the 10 decoded image formats (aliases included, never overriding existing defaults) and add classic cascading **RookieView >** context-menu entries (`Open with RookieView` on files, `Browse folder in RookieView` on folders); uninstall removes the keys and portable mode writes nothing to the registry.
+
+### Changed
+
+- **Narrow-Window Chrome Layout (`rv-ui`)**: The update notice bar and the EXIF overlay no longer overlap at window widths of 640 px or less.
+- **Diagnostics (`rv-app`)**: `--debug-log` / `RV_LOG=debug` now keeps third-party targets (`wgpu`, `naga`, etc.) at `Warn` while raising only `rv_*` targets to `Debug`; normal mode remains `Info` and `RV_LOG` keeps its existing debug-enable override semantics.
+- **QA Tooling (`scripts/qa`)**: `s2-acceptance.ps1` reads the expected `RookieView <version>` substring from the workspace `Cargo.toml` `[workspace.package]` `version` instead of hard-coding an old version; the QA README reflects the dynamic version check.
+- **Workspace Version**: Bumped the Cargo workspace version to `0.1.1`.
+
+### Fixed
+
+- **OSD Reset (`rv-ui`)**: `ViewFit` / `ViewActualSize` now clear a stale zoom-percentage OSD hint instead of leaving the previous zoom value on screen.
+
 ## [0.1.0] - 2026-12-18
 
 First feature-complete release of **RookieView** targeting clean-room feature parity with **BandiView v8.06 Professional** (`Build 35311`, [ADR-0007](./docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)).
