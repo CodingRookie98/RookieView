@@ -192,18 +192,18 @@ v010-smoke 只覆盖 T-03/T-05/T-06；T-01/T-02/T-04/T-07/T-08 在本轮未重�
 - `ddbe6d2`：R1 红队复审修复——`release.yml` 三个 checkout 按输入 tag 检出（`workflow_dispatch` 不再从分支 HEAD 构建发布）；按版本后缀路由 stable/preview 频道并标记 prerelease；`rv-app` 增加 `default-run = "rookieview"`；清理最后 1 处跨仓链接；恢复 `.iss` UTF-8 BOM。
 - 以上均在本地 `main`，**未 push、未建 GitHub 仓、未打 `v0.1.0` tag**。
 
-### 9.2 最终制品（2026-12-19 下午，R1 复审修复后最终重打包）
+### 9.2 最终制品（2026-12-19 晚间，GPL-3.0-only 切换 + 第三方许可原文入包后重编重打包）
 
 | 制品 | 大小 | SHA-256 |
 | :--- | ---: | :--- |
-| `target/release/rookieview.exe`（PE Subsystem=2，GUI） | 26,559,488 | `d52cdb6e696b2fb700a6959211864cb20b081c8ea0c5e8e8b359e2b5141c3ffb` |
-| `target/release/rookieview-cli.exe`（PE Subsystem=3，Console） | 402,944 | `2b6913446979d441ec0760b917ac2c062fb7150c6aeee670e4d78b383e817e43` |
-| `dist/RookieView-v0.1.0-win-x64.zip` | 11,118,395 | `e132fbc5705e23736f59a7e3839260f833ed2430e2a02141bc1171c1b7e8b2c9` |
-| `dist/RookieView-v0.1.0-win-x64-setup.exe`（Inno Setup 6.7.3） | 9,446,385 | `f5b419dcb3e70b6b4ebd8b431a7f0225039b4587b7b7b33b608dfa3359b47a2d` |
+| `target/release/rookieview.exe`（PE Subsystem=2，GUI） | 26,559,488 | `f8f486c7cd7675431ea92afb86649510920611ab0b013942b4addf24a72ec247` |
+| `target/release/rookieview-cli.exe`（PE Subsystem=3，Console） | 402,944 | `42083d1090773aa8ad4b99ddede2c61cef2bebc9541c5d1dc25f2b98e9a038e1` |
+| `dist/RookieView-v0.1.0-win-x64.zip` | 10,821,463 | `6987a2e7ada0a3bd6c31a552ff387b97aab536e2787f32091180116298a59518` |
+| `dist/RookieView-v0.1.0-win-x64-setup.exe`（Inno Setup 6.7.3） | 9,496,526 | `edc02ef3ece20539051db3843ea23ed49b7f7934141312d8de43b4ee8622ed0e` |
 
-- zip 内容（7 项）：`rookieview.exe`、`rookieview-cli.exe`、`portable.flag`、`LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`ATTRIBUTION.md`。`dist/SHA256SUMS.txt` 与 zip/setup 哈希一致。
-- 上表 zip/setup 为 `ddbe6d2` 后最终重打包结果（取代首次打包的 `52ee65eb…` / `f10d7c98…`）；exe/cli 哈希未变。最终 setup 已再次完成静默安装/卸载复测 PASS（`windows-installer-test.log` 记录 setup 哈希与两份安装后 exe 哈希）。
-- 安装器编译无 `x64` 弃用警告；静默安装后包含两份 exe、4 份合规文件与 `docs\installation-and-data.md`，不含 `portable.flag`。
+- zip 内容（8 项）：`rookieview.exe`、`rookieview-cli.exe`、`portable.flag`、`LICENSE`（GPL-3.0-only，35,149 B）、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`THIRD_PARTY_LICENSES.txt`（776,614 B）、`ATTRIBUTION.md`。`dist/SHA256SUMS.txt` 与 zip/setup 哈希一致。
+- 本次重编已通过 `scripts/ci/local-check.ps1`（`fmt` / `clippy -D warnings` / `test --workspace --locked` / `release build` 全 Exit 0）、`cargo deny --locked check` 与 `rookieview-cli.exe --version`（`RookieView 0.1.0`）；未在本次重编制品上重跑 `s3-acceptance` / `v010-smoke` / 静默安装卸载（前述 §9.3 结果基于前次 `d52cdb6e…` 制品）。
+- 安装器编译无 `x64` 弃用警告，压缩包含两份 exe、5 份合规文件（含 `THIRD_PARTY_LICENSES.txt`）与 `docs\guides\installation-and-data.md`，不含 `portable.flag`。
 
 ### 9.3 本轮复验结果（均针对上述最终脚本/制品）
 
