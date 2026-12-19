@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.1-blue" alt="Version v0.1.1" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.2-blue" alt="Version v0.1.2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** 旨在提供一个启动快、渲染锐利、键盘优先、零遥测的开源本地看图器，长期功能基线对标 **BandiView v8.06 Professional**（`Build 35311`，详见 [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)）。
 
 - **作者**：`CodingRookie98` · **官方仓库**：[https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **项目阶段**：`v0.1.1`（Windows x64 日常可用版；遵循 SemVer `0.x.0` 持续演进，成熟后发布 `1.0.0`）
+- **项目阶段**：`v0.1.2`（Windows x64 日常可用版；遵循 SemVer `0.x.0` 持续演进，成熟后发布 `1.0.0`）
 
 ---
 
@@ -44,6 +44,12 @@
   <sub><em>左：浅色主题双页阅读模式（L→R） &nbsp;·&nbsp; 右：简体中文文件导航器（网格视图）</em></sub>
 </p>
 
+<p align="center">
+  <img src="docs/assets/preview-settings-zh.png" width="49%" alt="RookieView 可扩展设置中心（简体中文，深色主题）" />
+  <br />
+  <sub><em>v0.1.2 新增：可扩展设置中心（简体中文 · 深色主题）</em></sub>
+</p>
+
 ---
 
 ## 平台支持状态
@@ -51,12 +57,12 @@
 | 平台 | 状态 | 说明 |
 | :--- | :---: | :--- |
 | **Windows 10 / 11 (`x86_64`)** | **主力支持** | 默认安装版（Per-User / Per-Machine）、绿色便携版与 CLI 伴随程序均已实测通过 |
-| **Linux (`x86_64`)** | **暂缓 / 实验性** | `v0.1.1` **暂不提供官方 Linux 支持**；编译与 XDG 安装脚本（K1/K2）已通过 WSL2 验证，但 **GUI 视觉与交互验收（K3）已暂缓豁免**（跟踪项：`BL-024`） |
+| **Linux (`x86_64`)** | **暂缓 / 实验性** | `v0.1.2` **暂不提供官方 Linux 支持**；编译与 XDG 安装脚本（K1/K2）已通过 WSL2 验证，但 **GUI 视觉与交互验收（K3）已暂缓豁免**（跟踪项：`BL-024`） |
 | **macOS** | **暂未支持** | 暂无实测设备，仅保持核心模块（`rv-core` / `rv-image`）纯 Rust 零平台污染 |
 
 ---
 
-## 已实现功能（`v0.1.1`）
+## 已实现功能（`v0.1.2`）
 
 ### 图像解码与浏览
 - **10 种图像格式解码**：PNG、JPEG（`.jpg` / `.jpeg`）、BMP、WebP、GIF、TIFF、ICO、TGA、QOI、PNM（基于 `image 0.25.10`），自动修正 **EXIF 方向**，对损坏/空/伪造/超限文件具备非崩溃错误保护。
@@ -73,6 +79,7 @@
 - **键鼠预设**：支持 `BandiViewDefault` 与 `ClassicZoom` 两套操作方案。
 
 ### 界面、主题与本地化
+- **可扩展设置中心（`Ctrl+,` / 文件菜单 / 右键菜单）**：左栏分类（`通用`、`查看与交互`、`照片文件夹`、`更新`、`诊断`）并预留后续扩展槽位；集中暴露主题、语言、输入方案、Esc 行为、边界策略、照片文件夹可视化管理（上限 20）、更新频道/自动化、调试日志、GPU/预取缓存预算、高级清单 URL 重置，以及“需重启生效”徽章与“立即重启”。`关于`（`F1`）瘦身为纯信息展示并保留“打开设置”“查看当前版本变更”。
 - **无边框自适应外壳**：32px 标题栏 + 34px 响应式菜单栏，支持隐藏外框（`Space`）、迷你标题栏（`Alt+Enter`）、全屏边缘自动显隐底部悬浮栏（带锁定与退出宽限）。
 - **明暗主题**：`System`（跟随系统外观实时切换，默认）、`Dark`（`#202020`）、`Light`（`#f3f4f6`）。
 - **信息浮层与提示**：左上角可切换 EXIF / 文件元数据面板（`Tab`），右上角缩放百分比与目录边界跳转提示（`↑`/`↓`），右键上下文菜单。
@@ -84,6 +91,8 @@
 - **三种 Windows 部署模式**：Per-User 默认安装（免 UAC）、Per-Machine 全机安装（可选）、绿色便携版（`portable.flag`），安装版与便携版完全隔离、互不干扰。
 - **双可执行程序**：主程序 `rookieview.exe`（GUI 子系统，双击启动无控制台黑框）+ 伴随命令行 `rookieview-cli.exe`（控制台子系统，用于脚本可靠捕获 `--version` 与退出码）。
 - **隐私优先本地诊断与更新**：纯本地运行、零遥测；默认日志路径脱敏（`<redacted>.<ext>`），支持 `5 MiB × 5` 轮转与崩溃报告（`crash-*.log`，`--debug-log` 仅放开 `rv_*` 目标）；HTTPS 双频道（`Stable` / `Preview`）更新提示（带 24h 冷却与跳过版本）。
+- **Ed25519 签名应用内更新（Windows）**：对 `channels.json.sig` 进行 Fail-Closed 验签、逐跳 HTTPS 域名白名单校验、精确大小与 SHA-256 校验、流式进度与取消；`UpdateMode` 四档自动化（默认 `CheckOnly`，失败按 1h → 6h → 24h 退避），安装版静默更新（`/CURRENTUSER` / `/ALLUSERS`），便携版通过 `rookieview-updater.exe` 执行白名单 rename-swap 并支持自动回滚；Per-Machine 安装的退出自动应用自动降级为提示，不弹出 UAC。
+- **双语 What's New**：编译期内嵌离线 `release-notes/vX.Y.Z.json` 中英双语亮点，在更新弹窗与升级后首次启动展示一次（空屏 / `--post-update` 启动弹出窗口，带图片参数启动仅显示非阻塞顶部提示条；全新安装不弹出）。
 - **Windows Shell 集成（安装器可选任务）**：为文件与文件夹提供经典 `RookieView >` 级联右键菜单，并把 RookieView 注册为 10 种已支持格式（16 个扩展名别名）的 `Open with` / 默认应用候选——**不改变现有默认应用**，卸载完整清理，便携版不写注册表。
 
 > 完整版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
@@ -92,7 +101,7 @@
 
 ## 规划中功能（Roadmap）
 
-`v0.1.1` 已交付高频快修与基础系统注册阶段；以下能力**尚未实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
+`v0.1.2` 已交付可扩展设置中心、签名自更新与双语更新说明；以下能力**尚未实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
 
 | 计划版本 | 阶段主题 | 规划范围 |
 | :--- | :--- | :--- |
@@ -110,13 +119,13 @@
 
 - **运行环境**：Windows 10 / Windows 11（64 位 `x86_64`），需要 **Microsoft Visual C++ 2015–2022 Redistributable (x64)**（`VCRUNTIME140.dll`）；未安装时，安装向导会主动检测并引导下载。
   - *为何暂不静态链接 CRT（`/MT`）*：绝大多数 Windows PC 已预装该运行库；保持 `/MD` 有利于 `v0.2.0` 起平滑接入 C/C++ 原生解码库（如 `LibRaw`），避免跨 DLL 堆冲突。
-- **安装向导**（`RookieView-v0.1.1-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据。可选 **Shell 集成** 任务会添加经典 `RookieView >` 级联右键菜单并注册 `Open with` / 默认应用候选（不会抢占现有默认关联）。
-- **绿色便携版**（`RookieView-v0.1.1-win-x64.zip`）：解压即用，内置空文件 `portable.flag`，配置/缓存/日志全部保存在 `<exe_dir>\data\`，且不写任何注册表项。
+- **安装向导**（`RookieView-v0.1.2-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据。可选 **Shell 集成** 任务会添加经典 `RookieView >` 级联右键菜单并注册 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
+- **绿色便携版**（`RookieView-v0.1.2-win-x64.zip`）：解压即用，内置 `portable.flag` 与 `rookieview-updater.exe`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。
 - **脚本查询版本**：请调用控制台伴随程序 `rookieview-cli.exe --version`。
 
 完整目录布局、日志脱敏规则与卸载说明见：[安装、目录布局与卸载指南](docs/guides/installation-and-data.md)。
 
-> **Linux 用户说明**：`v0.1.1` 暂不正式支持 Linux 桌面版；仓库内仍保留 `installer/linux/install-user.sh` 供开发者自行源码编译体验，GUI 与视觉交互暂未完成验收。
+> **Linux 用户说明**：`v0.1.2` 暂不正式支持 Linux 桌面版；仓库内仍保留 `installer/linux/install-user.sh` 供开发者自行源码编译体验，GUI 与视觉交互暂未完成验收。
 
 ---
 
@@ -124,6 +133,7 @@
 
 - **零遥测、零云端上传**：看图、书签与日志完全保留在本地。
 - **默认日志脱敏**：默认级别下本地目录与文件名记录为 `<redacted>.<ext>`，仅在显式开启 `--debug-log` / `RV_LOG=debug` 时输出详细诊断路径。
+- **签名更新**：更新清单使用编译期内置的 Ed25519 公钥验签（Fail-Closed）；下载必须通过 HTTPS 白名单主机、精确大小与 SHA-256 校验后才进入暂存或安装。签名私钥仅保存在 GitHub Actions Secret `RV_UPDATE_SIGNING_KEY`。
 - **安全漏洞报告**：请勿在公开 Issue 披露细节，参阅 [SECURITY.md](SECURITY.md)。
 
 ---

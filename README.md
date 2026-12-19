@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.1-blue" alt="Version v0.1.1" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.2-blue" alt="Version v0.1.2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** is an open-source local image viewer focused on fast startup, sharp GPU-accelerated rendering, keyboard-first workflows, and zero telemetry. Its long-term clean-room feature baseline targets **BandiView v8.06 Professional** (`Build 35311`, see [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)).
 
 - **Author**: `CodingRookie98` · **Repository**: [https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **Stage**: `v0.1.1` (Windows x64 daily-driver release; evolves through `0.x.0` until `1.0.0` stability)
+- **Stage**: `v0.1.2` (Windows x64 daily-driver release; evolves through `0.x.0` until `1.0.0` stability)
 
 ---
 
@@ -44,6 +44,12 @@
   <sub><em>Left: Light theme Dual-Page (L→R) reading mode &nbsp;·&nbsp; Right: Simplified Chinese File Navigator (Grid view)</em></sub>
 </p>
 
+<p align="center">
+  <img src="docs/assets/preview-settings-zh.png" width="49%" alt="RookieView extensible Settings center in Simplified Chinese (dark theme)" />
+  <br />
+  <sub><em>New in v0.1.2: Extensible Settings center (Simplified Chinese, dark theme)</em></sub>
+</p>
+
 ---
 
 ## Platform Support Status
@@ -51,12 +57,12 @@
 | Platform | Status | Notes |
 | :--- | :---: | :--- |
 | **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User / Per-Machine installer, portable zip, and CLI companion verified |
-| **Linux (`x86_64`)** | **Paused / Experimental** | No official Linux support in `v0.1.1`. Build & XDG install scripts (`K1`/`K2`) passed in WSL2, while GUI visual/interaction acceptance (`K3`) is deferred (`BL-024`) |
+| **Linux (`x86_64`)** | **Paused / Experimental** | No official Linux support in `v0.1.2`. Build & XDG install scripts (`K1`/`K2`) passed in WSL2, while GUI visual/interaction acceptance (`K3`) is deferred (`BL-024`) |
 | **macOS** | **Not yet supported** | No test hardware yet; core crates (`rv-core` / `rv-image`) remain pure Rust and platform-free |
 
 ---
 
-## Implemented Features (`v0.1.1`)
+## Implemented Features (`v0.1.2`)
 
 ### Image Decoding & Browsing
 - **10 image formats**: PNG, JPEG (`.jpg` / `.jpeg`), BMP, WebP, GIF, TIFF, ICO, TGA, QOI, and PNM (via `image 0.25.10`), with automatic **EXIF orientation** correction and non-crashing error handling for corrupted, empty, fake, or oversized inputs.
@@ -73,6 +79,7 @@
 - **Input presets**: Switchable `BandiViewDefault` and `ClassicZoom` keyboard/mouse profiles.
 
 ### Chrome, Themes & Localization
+- **Extensible Settings center (`Ctrl+,` / File menu / context menu)**: Category sidebar (`General`, `View & Input`, `Photo Folders`, `Updates`, `Diagnostics`) with reserved future extension slots; exposes theme, language, input profile, Esc action, boundary policy, visual `photo_folders` management (20-slot cap), update channel/automation, debug logging, GPU/prefetch budgets, advanced manifest URL reset, and Restart required badges with Restart now. `About` (`F1`) is slimmed to metadata plus Open Settings and View Current Release Notes.
 - **Borderless adaptive shell**: 32px titlebar + 34px responsive menubar, Hide Chrome (`Space`), Mini Titlebar (`Alt+Enter`), and full-screen edge auto-show floating bottom bar (with lock & exit grace timer).
 - **Themes**: `System` (live OS appearance sync, default), `Dark` (`#202020`), and `Light` (`#f3f4f6`).
 - **Overlays & feedback**: Toggleable EXIF/file metadata corner overlay (`Tab`), top-right zoom percentage & boundary folder jump OSD (`↑`/`↓`), and context menu.
@@ -84,6 +91,8 @@
 - **Three Windows modes**: Per-User default installer (no UAC), Per-Machine installer (optional), and portable `.zip` (`portable.flag`) — installed and portable copies coexist without mixing state.
 - **Dual executables**: `rookieview.exe` (GUI subsystem, no console flash on Explorer launch) + `rookieview-cli.exe` (console subsystem companion for scripted `--version` capture and exit-code forwarding).
 - **Privacy-first diagnostics & updates**: Zero telemetry; default log redaction (`<redacted>.<ext>`), rotating logs (`5 MiB × 5`), and standalone `crash-*.log` reports (`--debug-log` only elevates `rv_*` targets); HTTPS dual-channel (`Stable` / `Preview`) update checker with 24h cooldown and `Skip Version`.
+- **Ed25519-signed in-app updates (Windows)**: Fail-Closed signature verification of `channels.json.sig`, per-hop HTTPS host allow-list, exact size + SHA-256 checks, streaming progress/cancel, `UpdateMode` four-level automation (default `CheckOnly`, with 1h → 6h → 24h failure backoff), silent installer updates (`/CURRENTUSER` / `/ALLUSERS`) and portable whitelist rename-swap via `rookieview-updater.exe` with rollback; Per-Machine exit-time auto-apply downgrades to a prompt instead of popping UAC.
+- **Bilingual What's New**: Embedded offline `release-notes/vX.Y.Z.json` highlights in English/Simplified Chinese shown in the update dialog and once after an upgrade (modal on empty/`--post-update` launch, non-blocking banner when launched with an image; fresh installs never see it).
 - **Windows shell integration (opt-in installer tasks)**: Classic `RookieView >` cascading context menu for files and folders, plus `Open with` / Default Apps candidate registration for the 10 supported formats (16 extension aliases) — never changes your current default apps, fully removed on uninstall, and portable builds never write the registry.
 
 > Full changelog: [CHANGELOG.md](CHANGELOG.md).
@@ -92,7 +101,7 @@
 
 ## Roadmap (Planned Features)
 
-`v0.1.1` delivered the quick-polish and basic shell-registration milestone. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
+`v0.1.2` delivered the extensible Settings center, signed self-updater, and bilingual release notes. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
@@ -110,13 +119,13 @@
 
 - **Requirements**: Windows 10 / Windows 11 (`x86_64`) with **Microsoft Visual C++ 2015–2022 Redistributable (x64)** (`VCRUNTIME140.dll`); setup detects missing runtime and guides you to Microsoft's official download page.
   - *Why dynamic CRT (`/MD`)?* Most Windows PCs already have it installed, and keeping `/MD` enables clean integration with native C/C++ decoders (such as `LibRaw`) in `v0.2.0+` without cross-DLL heap conflicts.
-- **Installer** (`RookieView-v0.1.1-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall. Optional **Shell integration** tasks add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate (it never takes over existing default associations).
-- **Portable** (`RookieView-v0.1.1-win-x64.zip`): Unzip anywhere; ships with `portable.flag` so config, cache, and logs stay inside `<exe_dir>\data\` — and it never writes registry entries.
+- **Installer** (`RookieView-v0.1.2-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall. Optional **Shell integration** tasks add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate (it never takes over existing default associations). The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
+- **Portable** (`RookieView-v0.1.2-win-x64.zip`): Unzip anywhere; ships with `portable.flag` and `rookieview-updater.exe` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries.
 - **Scripted version check**: Use `rookieview-cli.exe --version`.
 
 Full directory layout, log redaction rules, and uninstall behavior: [docs/guides/installation-and-data.md](docs/guides/installation-and-data.md).
 
-> **Linux users**: Official Linux support is paused in `v0.1.1`. The repository still retains `installer/linux/install-user.sh` for developers who want to compile from source experimentally.
+> **Linux users**: Official Linux support is paused in `v0.1.2`. The repository still retains `installer/linux/install-user.sh` for developers who want to compile from source experimentally.
 
 ---
 
@@ -124,6 +133,7 @@ Full directory layout, log redaction rules, and uninstall behavior: [docs/guides
 
 - **Local-only & zero telemetry**: Images, bookmarks, and logs never leave your device.
 - **Default log redaction**: File and folder names are logged as `<redacted>.<ext>` unless `--debug-log` / `RV_LOG=debug` is explicitly enabled.
+- **Signed updates**: Update manifests are verified with a compiled-in Ed25519 public key and fail closed; downloads require HTTPS allow-listed hosts, exact size, and SHA-256 before staging or applying. The signing private key lives only in GitHub Actions Secret `RV_UPDATE_SIGNING_KEY`.
 - **Security reports**: Please follow [SECURITY.md](SECURITY.md) instead of opening public vulnerability issues.
 
 ---

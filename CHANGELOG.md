@@ -5,6 +5,46 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2026-12-19
+
+Settings and update experience release: extensible Settings dialog, Ed25519-signed in-app updates with verified downloads and safe Windows apply/rollback, bilingual What's New, and targeted reliability fixes.
+
+### Added
+
+- **Extensible Settings Center (`rv-ui`)**:
+  - New `Settings` modal (File menu / context menu / `Ctrl+,`) with a registered left-hand category rail (`General`, `View & Input`, `Photo Folders`, `Updates`, `Diagnostics`) plus reserved extension slots.
+  - Exposes `theme`, `language`, `input_profile`, `esc_action`, `nav_boundary`, visual `photo_folders` management (add/remove, 20-slot cap, de-duplication), `update_channel`, `update_mode` (3-level linked checkboxes), `debug_log`, GPU tile/prefetch budgets, advanced `update_manifest_url` reset, and Open Logs Folder.
+  - Instant-apply behavior for theme/language/input settings; startup-only settings (debug log, cache budgets) carry a **Restart required** badge and Restart now action.
+  - `About` slimmed to product metadata with **Open Settings** and **View Current Release Notes** actions.
+- **Signed In-App Updates (`rv-app`, `rv-core`)**:
+  - Ed25519 Fail-Closed verification of `channels.json.sig` with the compiled-in public key; missing/tampered/mismatched signatures reject in-app updates.
+  - HTTPS-only asset downloads with per-hop redirect host allow-listing, streaming progress, cancellation, exact size checks, SHA-256 verification, and avoid-`%TEMP%` staging.
+  - Windows installer path (Per-User `/CURRENTUSER`, Per-Machine `/ALLUSERS`) and portable ZIP path with pure-std GUI helper `rookieview-updater.exe` (PE subsystem 2, no UPX): waits for parent exit, whitelist-only rename-swap with `.old` backups and full rollback, never touches `portable.flag` or `data/`; read-only/Linux installs fall back to the release page.
+  - `UpdateMode` four-level automation (`Manual`, `CheckOnly` default, `AutoDownload`, `AutoApplyOnExit`) with legacy `update_auto_check` migration and Per-Machine exit-time UAC downgrade.
+  - Failure backoff `1h → 6h → 24h` for automatic checks; manual checks bypass cooldown/backoff and reset failures on success.
+- **Bilingual Update Notes & What's New**:
+  - `release-notes/vX.Y.Z.json` single source of truth embedded at compile time for offline release highlights in English and Simplified Chinese.
+  - Unified Update dialog with localized highlights, asset size, progress bar, Cancel/Retry, Restart & Update, and release-page fallback.
+  - Post-upgrade What's New: modal on empty-screen or `--post-update` launch, non-blocking top banner when launched with an image argument, never shown on fresh installs (`config_existed` + `last_seen_version`).
+- **Release Pipeline Hardening (`scripts/release`, `.github/workflows`)**:
+  - `generate-latest-json.py` validates/embeds bilingual notes, emits single-version Markdown release notes, and signs manifests with OpenSSL Ed25519 (`channels.json.sig`).
+  - `release.yml` enforces `RV_UPDATE_SIGNING_KEY` (fail-closed), adds publish `concurrency`, publishes `channels.json.sig`, and distinguishes missing manifest/release assets from transient download failures (`BL-025`).
+  - `ci.yml` validates `release-notes/v<version>.json` against the workspace version.
+- **QA**: new `scripts/qa/v012-updater-and-installer.ps1` for v0.1.1→v0.1.2 Per-User upgrade/config-preservation and portable swap/cleanup verification.
+
+### Changed
+
+- **Config persistence (`rv-app`)**: unknown `config.json` fields are preserved across load/save; `ConfigLoadInfo` exposes `config_existed`; legacy `update_auto_check` migrates to `update_mode`.
+- **Status bar/update notice**: the non-blocking update bar now opens the unified Update dialog; post-upgrade banner appears above the canvas without blocking image viewing.
+- **Dependencies**: added permissive `ring 0.17`, `base64 0.23`, `zip 9.x` (deflate only), `url 2.x`, and Windows-only `windows-sys` features; `rv-core` stays pure `std`.
+- **Workspace version**: bumped to `0.1.2`; Windows installer default `AppVersion` synced.
+- **Installation guide**: documents update modes, Ed25519/SHA-256 verification, portable `.update\` staging, unsigned-binary SmartScreen notice, and network access scope.
+
+### Fixed
+
+- **Move fallback permissions (`BL-038`)**: `copy_file_exclusive` now preserves source permissions/read-only attributes; cross-volume move clears read-only before removing the source.
+- **Auto-check failures (`BL-023`)**: failed automatic checks no longer retry on every launch; failures persist a backoff timestamp instead of only a last-check timestamp.
+
 ## [0.1.1] - 2026-12-19
 
 Feature and polish release adding interactive navigation refinements, a monochrome SVG icon set, optional Windows Explorer integration, and quieter diagnostics.

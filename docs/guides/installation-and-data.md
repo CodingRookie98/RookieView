@@ -10,17 +10,19 @@ RookieView 在 Windows（64 位 `x86_64`）上提供三种互不冲突的部署�
 
 ### 1.1 默认安装版（Per-User，无需管理员权限）
 - **默认安装路径**：`%LOCALAPPDATA%\Programs\RookieView\`
-- **特点**：无需 UAC 提权，安装与更新均在当前用户空间完成；安装器支持**简体中文**与 **English** 双语向导。
+- **特点**：无需 UAC 提权，安装与更新均在当前用户空间完成；安装器支持**简体中文**与 **English** 双语向导。v0.1.2 起应用内更新会静默下载并校验安装包至 `%LOCALAPPDATA%\RookieView\updates\`，再以 `/CURRENTUSER` 静默参数重启安装。
 - **运行库**：依赖 Microsoft Visual C++ 2015–2022 Redistributable (x64)。若系统尚未安装，安装向导会弹出提示并引导打开微软官方下载页。
 
 ### 1.2 全机安装版（Per-Machine，可选）
 - **安装路径**：`C:\Program Files\RookieView\`
 - **启用方式**：在安装向导权限选择对话框中切换为「为所有用户安装」（需 UAC 管理员权限）。
 - **用户数据隔离**：即便程序安装在全机目录，各 Windows 用户的配置、书签、缓存与日志仍按登录用户独立存放在各自的 `%APPDATA%` 与 `%LOCALAPPDATA%` 中。
+- **更新注意**：全机安装的手动更新需要管理员权限（按 UAC 提示确认一次）；`AutoApplyOnExit` 模式在全机安装下会自动降级为「下载完成后提示手动重启」，不会在退出时突然弹出 UAC。
 
 ### 1.3 绿色便携版（Portable 模式）
 - **启用方式**：将可执行文件解压到任意目录 `<exe_dir>\`，并在同一目录下创建一个名为 `portable.flag` 的空文件即可激活便携模式。
 - **互不干扰约束**：官方安装器（`.exe` 安装包）**故意不创建** `portable.flag`，因此安装版与绿色便携版可以在同一台电脑上安全共存，彼此配置与日志完全隔离。
+- **便携版更新（v0.1.2）**：官方便携 ZIP 额外包含 `rookieview-updater.exe`。应用内下载的 ZIP 仅会暂存在 `<exe_dir>\.update\`（绝不写入 `%TEMP%`）；校验与解压到 `<exe_dir>\.update\staged\` 后，由辅助进程等待旧进程退出，按白名单仅替换程序与合规文档文件（`rookieview.exe`、`rookieview-cli.exe`、`rookieview-updater.exe`、`LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`THIRD_PARTY_LICENSES.txt`、`ATTRIBUTION.md`），失败自动回滚。**绝不触碰** `portable.flag`、`data\` 目录或任何用户文件；若目录只读则禁用原地更新并回退为打开 Release 页面。
 
 ### 1.4 可选 Shell 集成（Open with 候选与经典右键菜单）
 安装向导在「附加任务」页提供两个**默认勾选、可取消**的任务（静默安装可用 `/TASKS=` 控制；它们属于同一「系统集成 / Shell integration」分组）：
@@ -29,6 +31,18 @@ RookieView 在 Windows（64 位 `x86_64`）上提供三种互不冲突的部署�
 - **Per-User / Per-Machine 根键**：`[Registry]` 使用 Inno Setup `HKA`，默认 Per-User 安装写入 `HKCU\Software\...`，全机 Per-Machine 安装写入 `HKLM\Software\...`。
 - **便携版零写入**：绿色便携版不写任何注册表键（`portable.flag` 解压即用）。
 - **卸载清理**：由 RookieView 写入的键/值在卸载时完整移除（共享的 `.ext` 键与既有其他应用的 `OpenWithProgids` 值不受影响），详见 §5.1。
+
+### 1.5 应用内更新、Ed25519 验签与发布说明（v0.1.2）
+
+- **更新模式**（设置 → 更新，或 `config.json` 的 `update_mode`）：
+  - `manual`：仅手动检查；
+  - `check_only`（默认，兼容旧 `update_auto_check: true`）：自动检查（24 小时冷却），由用户确认下载与安装；
+  - `auto_download`：自动检查并在后台下载、验签，完成后提示「重启并更新」；
+  - `auto_apply_on_exit`：在 `auto_download` 基础上，退出最后一个窗口时自动应用已校验更新（仅便携版与 Per-User 安装生效；Per-Machine 自动降级为提示）。
+- **签名与完整性（Fail-Closed）**：客户端内置 Ed25519 公钥，强制拉取并校验 `channels.json.sig`（签名覆盖 `channels.json` 的原始字节）；签名缺失、格式非法、公钥不匹配或验签失败一律拒绝应用内更新，仅保留打开 Release 页面的手动回退。签名通过后再执行 SemVer/频道选择、HTTPS 域名白名单（逐跳校验重定向，含 `github.com`、`objects.githubusercontent.com`、`release-assets.githubusercontent.com` 及清单自身主机）、资产大小精确匹配与 SHA-256 校验。私钥仅存于 GitHub Actions Secret `RV_UPDATE_SIGNING_KEY`，发布流水线缺失密钥时直接失败。
+- **失败退避**：自动检查遇到网络错误、404 或验签失败后按 `1 小时 → 6 小时 → 24 小时` 退避；手动检查立即绕过冷却与退避，成功时清零失败计数。
+- **更新说明**：`release-notes/vX.Y.Z.json` 为中英双语单一真相源；编译期内嵌当前版本摘要，因此离线也可在更新弹窗与升级后 What's New 中查看。升级后首次启动仅在空屏或 `--post-update` 启动时弹出 What's New；带图片参数启动仅显示不阻塞的顶部提示条；全新安装不弹出。
+- **签名证书与 SmartScreen**：当前 Windows 可执行文件**未购买代码签名证书**，首次运行或更新后可能触发 SmartScreen / 杀毒软件启发式提示；请从官方 GitHub Releases 下载并核对 `SHA256SUMS.txt`。更新包不使用 UPX 加壳。
 
 ---
 
@@ -84,6 +98,7 @@ RookieView 坚持**纯本地运行、零自动上传、零云端遥测**：
 1. **默认严格脱敏**：在默认日志级别（`INFO` / `WARN` / `ERROR`）下，所有涉及本地图片或文件夹的路径都会经过脱敏处理，仅记录 `<redacted>.<ext>`（无扩展名时记为 `<redacted>`），**绝不写入原始目录名或文件名**，防止无意泄露隐私路径。
 2. **按需开启诊断路径**：仅当用户主动传入 `--debug-log`、设置环境变量 `RV_LOG=debug` 或在配置中设置 `debug_log = true` 时，才会记录详细诊断路径以便本地排错（启动日志顶部会给出明显提示）。`--debug-log` 仅将 RookieView 自身的 `rv_*` 目标提升为 `Debug`，第三方依赖（`wgpu`/`naga` 等）仍保持 `Warn`，避免日志膨胀。
 3. **反馈建议**：在 [GitHub Issues](https://github.com/CodingRookie98/RookieView/issues) 提交问题报告时，建议附上相关时间段的 `rookieview.log` 或 `crash-*.log`，并在上传前再次确认未手动开启 `--debug-log` 或已剔除敏感路径信息。
+4. **网络访问范围**：除更新检查/下载（访问 GitHub Releases 与配置的 HTTPS 清单地址）外，RookieView 不发送任何遥测、统计或崩溃上报数据；更新状态与退避仅保存在本地 `config.json`。
 
 ---
 
