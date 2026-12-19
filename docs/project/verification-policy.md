@@ -85,3 +85,4 @@
    - `Tier 2`：套用 `qa-cua/suites/tier2-*.md`（或 Linux `linux-wslg-handoff.md`），按对应专项项留关键截图/日志摘录。
    - `Tier 3`：套用 `qa-cua/suites/tier3-full.md`，生成完整结构化报告并由 Lead 精炼归档至 `docs/project/acceptance-v<ver>.md`（重型原始截图目录留存本地 `qa-cua/runs/` 不入主仓 Git）。
 3. **宣称与取证同宽**：未实测或因环境受阻的项一律显式标为 `BLOCKED / 未验证`，严禁推断为 `PASS`；任何 `Tier 3` 正式封版前必须清零或经用户显式豁免所有 `BLOCKED` 项。
+4. **大/小版本发布前 README 与展示截图排查**：每次发布新的 MINOR / MAJOR 版本（如 `0.2.0`、`0.10.0`、`1.0.0`），只要界面 UI、图标、主题或主要布局发生可见变化，须在封版前排查并按需重拍 `docs/assets/` 下的展示截图（仅截应用窗口、使用无版权演示图与无个人用户名路径），并同步检查双语 `README.md` 与 `README.zh-CN.md` 的已实现功能/路线图说明。
