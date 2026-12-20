@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::metadata::ImageMetadata;
 use crate::reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
 use crate::settings::{
-    EscAction, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
+    DeleteMode, EscAction, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
     ThemePreference,
 };
 use crate::update::{UpdateChannel, UpdateMode, UpdateState};
@@ -187,4 +187,8 @@ pub struct ViewSnapshot<'a> {
     pub skipped_version: Option<&'a str>,
     /// Whether verbose debug logging is enabled.
     pub debug_log: bool,
+    /// Configured behavior when deleting the current image.
+    pub delete_mode: DeleteMode,
+    /// Whether Recycle Bin deletions show a confirmation dialog first.
+    pub confirm_delete_to_trash: bool,
 }

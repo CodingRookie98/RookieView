@@ -2,6 +2,7 @@
 //! rv-core — UI-independent domain models, navigation, viewport math, transform state, and ports.
 
 pub mod command;
+pub mod delete;
 pub mod metadata;
 pub mod navigation;
 pub mod ports;
@@ -14,6 +15,9 @@ pub mod update;
 pub mod viewport;
 
 pub use command::{Command, Effect};
+pub use delete::{
+    DeleteFileError, effective_delete_mode, plan_delete_effect, requires_delete_confirmation,
+};
 pub use metadata::{AnimationFrame, ImageMetadata};
 pub use navigation::{DocumentList, NavOutcome, collect_images, natural_cmp};
 pub use ports::{
@@ -22,8 +26,8 @@ pub use ports::{
 pub use reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
 pub use session::ViewerSession;
 pub use settings::{
-    AppConfig, DEFAULT_UPDATE_MANIFEST_URL, EscAction, InputProfile, LanguagePreference,
-    MAX_PHOTO_FOLDERS, NavBoundaryPolicy, ResampleFilterKind, ThemePreference,
+    AppConfig, DEFAULT_UPDATE_MANIFEST_URL, DeleteMode, EscAction, InputProfile,
+    LanguagePreference, MAX_PHOTO_FOLDERS, NavBoundaryPolicy, ResampleFilterKind, ThemePreference,
     normalize_photo_folders,
 };
 pub use snapshot::{

@@ -57,6 +57,28 @@ struct KeyBinding {
 
 const SHARED_BINDINGS: &[KeyBinding] = &[
     KeyBinding {
+        key: "delete",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(false),
+        build: || {
+            InputAction::Single(Command::DeleteCurrent {
+                permanent_override: false,
+            })
+        },
+    },
+    KeyBinding {
+        key: "delete",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(true),
+        build: || {
+            InputAction::Single(Command::DeleteCurrent {
+                permanent_override: true,
+            })
+        },
+    },
+    KeyBinding {
         key: "right",
         control: false,
         alt: true,

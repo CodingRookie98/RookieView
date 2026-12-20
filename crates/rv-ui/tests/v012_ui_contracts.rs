@@ -68,7 +68,7 @@ fn update_mode_three_level_toggle_is_linked_and_monotonic() {
 #[test]
 fn embedded_release_notes_parse_both_locales_and_reject_malformed_payloads() {
     let notes = embedded_release_notes().expect("embedded release notes must parse");
-    assert_eq!(notes.version, "0.1.2");
+    assert_eq!(notes.version, "0.1.3");
     assert!(!notes.en.is_empty());
     assert!(!notes.zh_cn.is_empty());
     assert!(!notes.localized("zh-CN").added.is_empty());

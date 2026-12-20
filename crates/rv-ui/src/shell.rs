@@ -5,6 +5,8 @@
 
 #[path = "shell_actions.rs"]
 mod shell_actions;
+#[path = "shell_delete.rs"]
+mod shell_delete;
 #[path = "shell_effects.rs"]
 mod shell_effects;
 
@@ -46,11 +48,11 @@ use shell_effects::{
     rv_timing_enabled,
 };
 pub use shell_effects::{
-    ApplyUpdateFn, NeighborPrefetcher, NoopTelemetry, OpenLogsDirFn, PersistBookmarksFn,
-    PersistConfigFn, PixelTransformFn, PrefetchedDecode, RestartAppFn, SetAlwaysOnTopFn,
-    ShellConfig, ShellTelemetry, SpawnWindowFn, StartUpdateDownloadFn, SurfaceProviderInit,
-    SurfaceProviderPoller, ToggleMaximizeFn, UpdateCheckerFn, UpdateDownloadEvent,
-    UpdateDownloadHandle,
+    ApplyUpdateFn, DeleteFileFn, NeighborPrefetcher, NoopTelemetry, OpenLogsDirFn,
+    PersistBookmarksFn, PersistConfigFn, PixelTransformFn, PrefetchedDecode, RestartAppFn,
+    SetAlwaysOnTopFn, ShellConfig, ShellTelemetry, SpawnWindowFn, StartUpdateDownloadFn,
+    SurfaceProviderInit, SurfaceProviderPoller, ToggleMaximizeFn, UpdateCheckerFn,
+    UpdateDownloadEvent, UpdateDownloadHandle,
 };
 
 /// GPUI root view isolating GPUI 0.3.0 event handling, background task scheduling, and rendering.
@@ -89,6 +91,7 @@ pub struct ViewerShell {
     pub(super) update_download_task: Option<Task<()>>,
     persist_bookmarks: Option<PersistBookmarksFn>,
     persist_config: Option<PersistConfigFn>,
+    pub(super) delete_file: Option<DeleteFileFn>,
     open_logs_dir: Option<OpenLogsDirFn>,
     debug_log: bool,
     pub(crate) os_is_dark: bool,
@@ -194,6 +197,7 @@ impl ViewerShell {
             update_download_task: None,
             persist_bookmarks: config.persist_bookmarks,
             persist_config: config.persist_config,
+            delete_file: config.delete_file,
             open_logs_dir: config.open_logs_dir,
             debug_log: config.debug_log,
             os_is_dark,
@@ -569,6 +573,9 @@ impl ViewerShell {
                     if let Some(persist) = &self.persist_config {
                         persist(self.session.config());
                     }
+                }
+                Effect::DeleteCurrent { path, mode } => {
+                    self.handle_delete_effect(path, mode, window.as_deref_mut(), cx);
                 }
                 Effect::OpenLogsDir => {
                     if let Some(open_logs) = &self.open_logs_dir {

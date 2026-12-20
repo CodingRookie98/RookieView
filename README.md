@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.2-blue" alt="Version v0.1.2" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.3-blue" alt="Version v0.1.3" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** is an open-source local image viewer focused on fast startup, sharp GPU-accelerated rendering, keyboard-first workflows, and zero telemetry. Its long-term clean-room feature baseline targets **BandiView v8.06 Professional** (`Build 35311`, see [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)).
 
 - **Author**: `CodingRookie98` · **Repository**: [https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **Stage**: `v0.1.2` (Windows x64 daily-driver release; evolves through `0.x.0` until `1.0.0` stability)
+- **Stage**: `v0.1.3` (Windows x64 daily-driver release; evolves through `0.x.0` until `1.0.0` stability)
 
 ---
 
@@ -57,12 +57,12 @@
 | Platform | Status | Notes |
 | :--- | :---: | :--- |
 | **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User / Per-Machine installer, portable zip, and CLI companion verified |
-| **Linux (`x86_64`)** | **Paused / Experimental** | No official Linux support in `v0.1.2`. Build & XDG install scripts (`K1`/`K2`) passed in WSL2, while GUI visual/interaction acceptance (`K3`) is deferred (`BL-024`) |
+| **Linux (`x86_64`)** | **Paused / Experimental** | No official Linux support in `v0.1.3`. Build & XDG install scripts (`K1`/`K2`) passed in WSL2, while GUI visual/interaction acceptance (`K3`) is deferred (`BL-024`) |
 | **macOS** | **Not yet supported** | No test hardware yet; core crates (`rv-core` / `rv-image`) remain pure Rust and platform-free |
 
 ---
 
-## Implemented Features (`v0.1.2`)
+## Implemented Features (`v0.1.3`)
 
 ### Image Decoding & Browsing
 - **10 image formats**: PNG, JPEG (`.jpg` / `.jpeg`), BMP, WebP, GIF, TIFF, ICO, TGA, QOI, and PNM (via `image 0.25.10`), with automatic **EXIF orientation** correction and non-crashing error handling for corrupted, empty, fake, or oversized inputs.
@@ -70,6 +70,8 @@
 - **Instant File Navigator (`Enter`)**: List/Grid view toggle, sorting by Name, Date, Size, or Type, and quick jump.
 - **Bookmarks & Photo Folders**: Local bookmarks panel (`Ctrl+B`) and `Copy to Photo Folder` (`1..=20` configurable slots) with per-slot **Move** and **Open folder** actions.
 - **Navigation polish**: Top-bar `GPS` button opens the current photo's EXIF coordinates in OpenStreetMap; a draggable bottom **Scrubber** jumps across large folders; the Sort panel adds `Date taken` / `Date created` ascending and descending (images without a date sort last).
+
+- **Safe image deletion (`Delete` / `Shift+Delete`)**: `Delete` moves the current primary image to the system Recycle Bin by default and opens a confirmation dialog with an optional **Don't ask again** checkbox; `Shift+Delete` requests a one-off permanent deletion with mandatory confirmation. Configure the default action and confirmation preference under **Settings → View & Input**. Dual-page mode deletes only the primary image and refills from the next image in the active sort order; locations without a Recycle Bin show an explicit **Cancel / Delete Permanently** choice instead of silently deleting. `Backspace` is intentionally unbound.
 
 ### Reading Modes, Interaction & Rendering
 - **GPU-accelerated viewport (`wgpu`)**: Lanczos3 / Bicubic resampling and background pre-decode prefetch pool.
@@ -101,14 +103,14 @@
 
 ## Roadmap (Planned Features)
 
-`v0.1.2` delivered the extensible Settings center, signed self-updater, and bilingual release notes. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
+`v0.1.3` delivered safe current-image deletion (Recycle Bin default with explicit confirmations) on top of the `v0.1.2` Settings center, signed self-updater, and bilingual release notes. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
 | **`v0.2.0`** | Extended Formats & Thumbnails | HEIC, AVIF, JXL, EXR, RAW, PSD (dynamic LGPL / permissive deps), `Group RAW+JPG / PSD+CLIP`, full `Meta information` dialog, Navigator thumbnail strip, incremental format associations |
 | **`v0.3.0`** | Image Effects, Color & HDR | `Image` panel (interpolation selector, soften/sharpen, invert/gamma/brightness/grayscale/sepia, stretch small, fit W/H), `Zoom` panel (`Ctrl+K` lock, scroll lock), `lcms2` ICC & `HDR Settings` panel |
 | **`v0.4.0`** | Archives & Webtoon | Direct archive viewing (ZIP/CBZ/7Z/RAR… + nested/passwords), Webtoon vertical scroll + floating Minimap, archive/folder sort options, optional archive associations |
-| **`v0.5.0`** | File Ops & Slideshow Polish | In-app context-menu quick icons, clipboard copy/paste, rename/delete confirm, reveal in Explorer, external editor (`Ctrl+E`), Slideshow intervals (`Ctrl+1~9`)/repeat/random/transitions |
+| **`v0.5.0`** | File Ops & Slideshow Polish | In-app context-menu quick icons, clipboard copy/paste, rename, reveal in Explorer, external editor (`Ctrl+E`), Slideshow intervals (`Ctrl+1~9`)/repeat/random/transitions |
 | **`v0.6.0`** | Batch Converter & CLI | Standalone `Image Conversion` dialog (queue, rotate/resize, checkerboard live preview & estimated size) + CLI batch pipeline & Explorer menu action |
 | **`v0.7.0`** | Deep Shell Integration & Print | Windows Shell thumbnails (`IThumbnailProvider`), Win11 top-level `IExplorerCommand` + MSIX sparse package, wallpaper, `Print` preview dialog; evaluate resuming Linux desktop packaging & `K3` acceptance |
 | **`v0.8.0` – `v1.0.0`** | Settings Center, RC & Parity | 11–12 tab `Configuration` dialog (Association/Context Menu toggles, single instance, snap window, boundary actions, custom hotkeys), fuzzing gates, and `v1.0.0` stability |
@@ -119,13 +121,13 @@
 
 - **Requirements**: Windows 10 / Windows 11 (`x86_64`) with **Microsoft Visual C++ 2015–2022 Redistributable (x64)** (`VCRUNTIME140.dll`); setup detects missing runtime and guides you to Microsoft's official download page.
   - *Why dynamic CRT (`/MD`)?* Most Windows PCs already have it installed, and keeping `/MD` enables clean integration with native C/C++ decoders (such as `LibRaw`) in `v0.2.0+` without cross-DLL heap conflicts.
-- **Installer** (`RookieView-v0.1.2-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall. Optional **Shell integration** tasks add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate (it never takes over existing default associations). The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
-- **Portable** (`RookieView-v0.1.2-win-x64.zip`): Unzip anywhere; ships with `portable.flag` and `rookieview-updater.exe` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries.
+- **Installer** (`RookieView-v0.1.3-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall. Optional **Shell integration** tasks add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate (it never takes over existing default associations). The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
+- **Portable** (`RookieView-v0.1.3-win-x64.zip`): Unzip anywhere; ships with `portable.flag` and `rookieview-updater.exe` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries.
 - **Scripted version check**: Use `rookieview-cli.exe --version`.
 
 Full directory layout, log redaction rules, and uninstall behavior: [docs/guides/installation-and-data.md](docs/guides/installation-and-data.md).
 
-> **Linux users**: Official Linux support is paused in `v0.1.2`. The repository still retains `installer/linux/install-user.sh` for developers who want to compile from source experimentally.
+> **Linux users**: Official Linux support is paused in `v0.1.3`. The repository still retains `installer/linux/install-user.sh` for developers who want to compile from source experimentally.
 
 ---
 

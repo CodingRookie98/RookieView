@@ -291,6 +291,13 @@ impl ViewerSession {
                 self.dispatch_slideshow(cmd)
             }
             Command::ToggleExifOverlay => self.toggle_exif_overlay(),
+            Command::DeleteCurrent { permanent_override } => crate::delete::plan_delete_effect(
+                self.current_path().as_deref(),
+                &self.config,
+                permanent_override,
+            )
+            .into_iter()
+            .collect(),
             Command::OpenContextMenu { x, y } => {
                 self.aux.overlay = OverlayState::ContextMenu { x, y };
                 Vec::new()
@@ -382,6 +389,14 @@ impl ViewerSession {
             }
             Command::SetPhotoFolders(folders) => {
                 self.config.photo_folders = normalize_photo_folders(folders);
+                vec![Effect::PersistConfig]
+            }
+            Command::SetDeleteMode(mode) => {
+                self.config.delete_mode = mode;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetConfirmDeleteToTrash(confirm) => {
+                self.config.confirm_delete_to_trash = confirm;
                 vec![Effect::PersistConfig]
             }
             Command::AddPhotoFolder(folder) => {
@@ -579,6 +594,8 @@ impl ViewerSession {
             last_seen_version: self.config.last_seen_version.as_deref(),
             skipped_version: self.config.skipped_version.as_deref(),
             debug_log: self.config.debug_log,
+            delete_mode: self.config.delete_mode,
+            confirm_delete_to_trash: self.config.confirm_delete_to_trash,
         }
     }
 

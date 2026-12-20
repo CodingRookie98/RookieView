@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 use gpui::{App, AsyncApp, Context, PathPromptOptions, WeakEntity, Window};
 use rv_core::ports::{AnimatedImageStream, AnimationOpener, MetadataExtractor};
 use rv_core::{
-    AppConfig, BookmarkEntry, Command, DecodedImage, DocumentList, Effect, FormatKind,
-    ImageDecoder, ImageError, ImageTransform, LoadId, LoadState, ReadingMode, ResampleFilterKind,
-    UpdateCheckOutcome, UpdateDownloadProgress, UpdateInfo, UpdateState, ViewerSession,
-    WhatsNewPresentation,
+    AppConfig, BookmarkEntry, Command, DecodedImage, DeleteFileError, DeleteMode, DocumentList,
+    Effect, FormatKind, ImageDecoder, ImageError, ImageTransform, LoadId, LoadState, ReadingMode,
+    ResampleFilterKind, UpdateCheckOutcome, UpdateDownloadProgress, UpdateInfo, UpdateState,
+    ViewerSession, WhatsNewPresentation,
 };
 
 use super::ViewerShell;
@@ -134,6 +134,9 @@ pub type OpenLogsDirFn = Arc<dyn Fn() + Send + Sync>;
 /// Bookmark persistence callback invoked when bookmarks change.
 pub type PersistBookmarksFn = Arc<dyn Fn(&[BookmarkEntry]) + Send + Sync>;
 
+/// Platform file deletion callback (Recycle Bin / Trash or permanent removal).
+pub type DeleteFileFn = Arc<dyn Fn(&Path, DeleteMode) -> Result<(), DeleteFileError> + Send + Sync>;
+
 /// Window spawning callback invoked for [`Effect::SpawnWindow`].
 pub type SpawnWindowFn = Rc<dyn Fn(Option<PathBuf>, &mut App)>;
 
@@ -203,6 +206,7 @@ pub struct ShellConfig {
     pub ready_update: Option<Arc<Mutex<Option<UpdateInfo>>>>,
     pub persist_bookmarks: Option<PersistBookmarksFn>,
     pub persist_config: Option<PersistConfigFn>,
+    pub delete_file: Option<DeleteFileFn>,
     pub open_logs_dir: Option<OpenLogsDirFn>,
     pub debug_log: bool,
     pub spawn_window: Option<SpawnWindowFn>,
@@ -241,6 +245,7 @@ impl ShellConfig {
             ready_update: None,
             persist_bookmarks: None,
             persist_config: None,
+            delete_file: None,
             open_logs_dir: None,
             debug_log: false,
             spawn_window: None,

@@ -6,8 +6,8 @@ use gpui::{
     AnyElement, Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgb, rgba,
 };
 use rv_core::{
-    Command, DEFAULT_UPDATE_MANIFEST_URL, EscAction, InputProfile, MAX_PHOTO_FOLDERS,
-    NavBoundaryPolicy, ThemePreference, UpdateChannel, UpdateMode, UpdateState, ViewSnapshot,
+    Command, DEFAULT_UPDATE_MANIFEST_URL, MAX_PHOTO_FOLDERS, ThemePreference, UpdateChannel,
+    UpdateMode, UpdateState, ViewSnapshot,
 };
 
 use crate::i18n::Translator;
@@ -15,6 +15,9 @@ use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{SettingsSection, ShellUiState, UiAction, UiModalKind};
+
+#[path = "settings_view_input.rs"]
+mod settings_view_input;
 
 /// Declarative Settings category registration entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -374,87 +377,6 @@ fn render_general_section(
                 .text_color(rgb(palette.text_muted))
                 .child(tr.t("settings-instant-apply-hint")),
         )
-        .into_any_element()
-}
-
-fn render_view_input_section(
-    snap: &ViewSnapshot<'_>,
-    tr: &Translator,
-    palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let profile_buttons = vec![
-        option_button(
-            "rv-settings-profile-default",
-            tr.t("settings-input-profile-default"),
-            snap.input_profile == InputProfile::BandiViewDefault,
-            palette,
-            UiAction::Dispatch(Command::SetInputProfile(InputProfile::BandiViewDefault)),
-            cx,
-        ),
-        option_button(
-            "rv-settings-profile-classic",
-            tr.t("settings-input-profile-classic"),
-            snap.input_profile == InputProfile::ClassicZoom,
-            palette,
-            UiAction::Dispatch(Command::SetInputProfile(InputProfile::ClassicZoom)),
-            cx,
-        ),
-    ];
-    let esc_buttons = vec![
-        option_button(
-            "rv-settings-esc-exit",
-            tr.t("settings-esc-exit-app"),
-            snap.esc_action == EscAction::ExitApp,
-            palette,
-            UiAction::Dispatch(Command::SetEscAction(EscAction::ExitApp)),
-            cx,
-        ),
-        option_button(
-            "rv-settings-esc-fs-only",
-            tr.t("settings-esc-exit-fullscreen-only"),
-            snap.esc_action == EscAction::ExitFullscreenOnly,
-            palette,
-            UiAction::Dispatch(Command::SetEscAction(EscAction::ExitFullscreenOnly)),
-            cx,
-        ),
-        option_button(
-            "rv-settings-esc-fs-then-app",
-            tr.t("settings-esc-exit-fullscreen-then-app"),
-            snap.esc_action == EscAction::ExitFullscreenThenApp,
-            palette,
-            UiAction::Dispatch(Command::SetEscAction(EscAction::ExitFullscreenThenApp)),
-            cx,
-        ),
-    ];
-    let nav_buttons = vec![
-        option_button(
-            "rv-settings-nav-stop",
-            tr.t("settings-nav-boundary-stop"),
-            snap.nav_boundary == NavBoundaryPolicy::StopWithHint,
-            palette,
-            UiAction::Dispatch(Command::SetNavBoundary(NavBoundaryPolicy::StopWithHint)),
-            cx,
-        ),
-        option_button(
-            "rv-settings-nav-wrap",
-            tr.t("settings-nav-boundary-wrap"),
-            snap.nav_boundary == NavBoundaryPolicy::Wrap,
-            palette,
-            UiAction::Dispatch(Command::SetNavBoundary(NavBoundaryPolicy::Wrap)),
-            cx,
-        ),
-    ];
-    div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .child(heading(tr.t("settings-input-profile-label"), palette))
-        .child(button_row(profile_buttons))
-        .child(heading(tr.t("settings-esc-action-label"), palette))
-        .child(button_row(esc_buttons))
-        .child(heading(tr.t("settings-nav-boundary-label"), palette))
-        .child(button_row(nav_buttons))
         .into_any_element()
 }
 
@@ -920,7 +842,9 @@ pub fn render_settings_modal(
 
     let content = match ui.settings_section {
         SettingsSection::General => render_general_section(snap, tr, palette, cx),
-        SettingsSection::ViewInput => render_view_input_section(snap, tr, palette, cx),
+        SettingsSection::ViewInput => {
+            settings_view_input::render_view_input_section(snap, tr, palette, cx)
+        }
         SettingsSection::PhotoFolders => render_photo_folders_section(snap, tr, palette, cx),
         SettingsSection::Updates => render_updates_section(snap, ui, tr, palette, cx),
         SettingsSection::Diagnostics => render_diagnostics_section(snap, tr, palette, cx),

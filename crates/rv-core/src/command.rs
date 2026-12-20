@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use crate::LoadId;
 use crate::reading::{FitPolicy, OsdHint, ReadingMode, SortOrder};
 use crate::settings::{
-    EscAction, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
+    DeleteMode, EscAction, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
     ThemePreference,
 };
 use crate::update::{UpdateChannel, UpdateMode};
@@ -128,6 +128,9 @@ pub enum Command {
     CopyToPhotoFolder(u8),
     /// Move the current image into configured photo folder `1..=20`.
     MoveToPhotoFolder(u8),
+    /// Request deletion of the current primary image; `permanent_override` (Shift+Delete)
+    /// forces a one-off permanent delete instead of the configured default.
+    DeleteCurrent { permanent_override: bool },
     /// Trigger an update manifest check.
     CheckForUpdates { manual: bool },
     /// Start downloading and verifying the currently available update.
@@ -169,6 +172,10 @@ pub enum Command {
     AddPhotoFolder(PathBuf),
     /// Remove the photo folder at zero-based `index`.
     RemovePhotoFolder(usize),
+    /// Set and persist the default delete mode.
+    SetDeleteMode(DeleteMode),
+    /// Set and persist whether Recycle Bin deletions require confirmation.
+    SetConfirmDeleteToTrash(bool),
     /// Set and persist the update manifest URL.
     SetUpdateManifestUrl(String),
     /// Restart the application without applying an update (e.g. after startup-only settings).
@@ -210,6 +217,8 @@ pub enum Effect {
     CopyFileToFolder { src: PathBuf, dest_dir: PathBuf },
     /// Move `src` into `dest_dir`.
     MoveFileToFolder { src: PathBuf, dest_dir: PathBuf },
+    /// Apply the UI confirmation policy and delete `path` in `mode`.
+    DeleteCurrent { path: PathBuf, mode: DeleteMode },
     /// Prefetch neighboring image paths in priority order.
     PrefetchNeighbors(Vec<PathBuf>),
     /// Fetch the release update manifest over HTTPS.

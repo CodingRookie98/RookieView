@@ -77,6 +77,16 @@ pub enum ThemePreference {
     Light,
 }
 
+/// Behavior when deleting the currently displayed image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DeleteMode {
+    /// Move the file to the system Recycle Bin / Trash so it can be restored (default).
+    #[default]
+    RecycleBin,
+    /// Remove the file permanently from disk without using the Recycle Bin.
+    Permanent,
+}
+
 /// Persistent user configuration for RookieView.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppConfig {
@@ -98,6 +108,8 @@ pub struct AppConfig {
     pub last_seen_version: Option<String>,
     pub update_fail_count: u32,
     pub update_backoff_until_unix_secs: u64,
+    pub delete_mode: DeleteMode,
+    pub confirm_delete_to_trash: bool,
 }
 
 impl Default for AppConfig {
@@ -121,6 +133,8 @@ impl Default for AppConfig {
             last_seen_version: None,
             update_fail_count: 0,
             update_backoff_until_unix_secs: 0,
+            delete_mode: DeleteMode::default(),
+            confirm_delete_to_trash: true,
         }
     }
 }

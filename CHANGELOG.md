@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-20
+
+Delete the currently previewed image safely: Recycle Bin first, explicit confirmation for irreversible actions, and no silent fallback to permanent deletion.
+
+### Added
+
+- **Delete Current Image (`rv-core`, `rv-ui`, `rv-app`)**:
+  - `Delete` moves the current primary image to the system Recycle Bin / Trash (default); `Shift+Delete` requests a one-off permanent deletion. `Backspace` is intentionally unbound.
+  - Recycle Bin deletion opens a confirmation dialog by default with an optional **Don't ask again** checkbox persisted as `confirm_delete_to_trash = false`; permanent deletion always requires confirmation and has no opt-out.
+  - New `DeleteMode` (`RecycleBin` default, `Permanent`), `AppConfig` fields (`delete_mode`, `confirm_delete_to_trash`), and commands `DeleteCurrent`, `SetDeleteMode`, `SetConfirmDeleteToTrash`; legacy `config.json` files migrate with confirmation enabled.
+  - Settings → View & Input exposes the default delete action and the Recycle Bin confirmation toggle (disabled with an explanatory note while Permanent is selected).
+  - In-app context menu adds **Delete…** (`Del`), sharing the same flow as the keyboard shortcut.
+  - When a location cannot use the Recycle Bin (removable/network drives, disabled Recycle Bin), a choice dialog explains the reason and offers **Cancel** or **Delete Permanently** without a nested confirmation; failures keep the current image on screen and show a readable toast.
+  - Dual-page mode deletes only the current primary image and refills the slot with the next image in the active sort order; deleting the last remaining image returns smoothly to the empty screen.
+  - Platform deletion is injected through `rv-ui`'s `ShellConfig::delete_file`; `rv-app` implements it with `trash 5.4.2` on Windows/Linux (MIT, no `tokio`, zero new `cargo deny` findings).
+  - Focused L1 regression coverage for key mappings, config migration, modal re-entry guards, `TrashUnsupported` classification, dual-page primary selection, and last-image empty fallback; tests never touch the real system Recycle Bin.
+
+### Changed
+
+- **Workspace version**: bumped to `0.1.3`; Windows installer `AppVersion` and embedded bilingual release notes (`release-notes/v0.1.3.json`) synced.
+- **Dependencies**: added pinned permissive `trash = 5.4.2` (with `coinit_apartmentthreaded` and `freedesktop` features, default features off) to `rv-app`; `rv-core` remains pure `std`.
+
 ## [0.1.2] - 2026-12-19
 
 Settings and update experience release: extensible Settings dialog, Ed25519-signed in-app updates with verified downloads and safe Windows apply/rollback, bilingual What's New, and targeted reliability fixes.

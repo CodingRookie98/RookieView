@@ -4,6 +4,7 @@
 
 mod about;
 mod bookmarks;
+mod delete_confirm;
 mod file_navigator;
 mod photo_folders;
 mod settings;
@@ -69,5 +70,8 @@ pub fn render_active_modal(
             snap, ui, view_w, tr, palette, cx,
         )),
         UiModalKind::WhatsNew => Some(update::render_whats_new_modal(ui, view_w, tr, palette, cx)),
+        UiModalKind::DeleteConfirm => {
+            delete_confirm::render_delete_confirm_modal(snap, ui, view_w, view_h, tr, palette, cx)
+        }
     }
 }

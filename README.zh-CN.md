@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.2-blue" alt="Version v0.1.2" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.3-blue" alt="Version v0.1.3" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** 旨在提供一个启动快、渲染锐利、键盘优先、零遥测的开源本地看图器，长期功能基线对标 **BandiView v8.06 Professional**（`Build 35311`，详见 [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)）。
 
 - **作者**：`CodingRookie98` · **官方仓库**：[https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **项目阶段**：`v0.1.2`（Windows x64 日常可用版；遵循 SemVer `0.x.0` 持续演进，成熟后发布 `1.0.0`）
+- **项目阶段**：`v0.1.3`（Windows x64 日常可用版；遵循 SemVer `0.x.0` 持续演进，成熟后发布 `1.0.0`）
 
 ---
 
@@ -57,12 +57,12 @@
 | 平台 | 状态 | 说明 |
 | :--- | :---: | :--- |
 | **Windows 10 / 11 (`x86_64`)** | **主力支持** | 默认安装版（Per-User / Per-Machine）、绿色便携版与 CLI 伴随程序均已实测通过 |
-| **Linux (`x86_64`)** | **暂缓 / 实验性** | `v0.1.2` **暂不提供官方 Linux 支持**；编译与 XDG 安装脚本（K1/K2）已通过 WSL2 验证，但 **GUI 视觉与交互验收（K3）已暂缓豁免**（跟踪项：`BL-024`） |
+| **Linux (`x86_64`)** | **暂缓 / 实验性** | `v0.1.3` **暂不提供官方 Linux 支持**；编译与 XDG 安装脚本（K1/K2）已通过 WSL2 验证，但 **GUI 视觉与交互验收（K3）已暂缓豁免**（跟踪项：`BL-024`） |
 | **macOS** | **暂未支持** | 暂无实测设备，仅保持核心模块（`rv-core` / `rv-image`）纯 Rust 零平台污染 |
 
 ---
 
-## 已实现功能（`v0.1.2`）
+## 已实现功能（`v0.1.3`）
 
 ### 图像解码与浏览
 - **10 种图像格式解码**：PNG、JPEG（`.jpg` / `.jpeg`）、BMP、WebP、GIF、TIFF、ICO、TGA、QOI、PNM（基于 `image 0.25.10`），自动修正 **EXIF 方向**，对损坏/空/伪造/超限文件具备非崩溃错误保护。
@@ -70,6 +70,8 @@
 - **即时文件导航器（`Enter`）**：支持列表/网格双视图切换，按名称/日期/大小/类型排序与快速跳转。
 - **书签与照片文件夹**：`Ctrl+B` 本地书签面板，以及 `1..=20` 可配置槽位的「复制到照片文件夹（Copy to Photo Folder）」，每个槽位新增 **Move（移动）** 与 **Open（打开目标文件夹）**。
 - **导航细节补齐**：顶栏 `GPS` 按钮用当前图 EXIF 坐标打开 OpenStreetMap；底部可拖拽 **Scrubber** 进度条便于大目录快速跳转；排序面板新增 `Date taken`（拍摄日期）/ `Date created`（创建日期）升降序（无日期项排在最后）。
+
+- **安全删除当前图片（`Delete` / `Shift+Delete`）**：`Delete` 默认将当前主图移至系统回收站，并弹出确认框（可勾选「以后移至回收站时不再提示」）；`Shift+Delete` 临时触发一次性永久删除，始终强制确认。默认删除方式与确认策略可在**设置 → 查看与交互**中修改。双页模式仅删除当前主图并按当前排序补位邻图；目标位置不支持回收站时弹窗提供「取消 / 改为永久删除」，绝不静默降级。`Backspace` 刻意不绑定删除。
 
 ### 阅读模式、交互与渲染
 - **GPU 加速视口（`wgpu`）**：Lanczos3 / Bicubic 高质量重采样、后台预解码预取池（Prefetch Pool）。
@@ -101,14 +103,14 @@
 
 ## 规划中功能（Roadmap）
 
-`v0.1.2` 已交付可扩展设置中心、签名自更新与双语更新说明；以下能力**尚未实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
+`v0.1.3` 在 `v0.1.2` 可扩展设置中心、签名自更新与双语更新说明的基础上交付安全删除当前图片（默认回收站、明确确认策略）；以下能力**尚未实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
 
 | 计划版本 | 阶段主题 | 规划范围 |
 | :--- | :--- | :--- |
 | **`v0.2.0`** | 多格式与缩略图体验 | HEIC、AVIF、JXL、EXR、RAW、PSD（LGPL 动态链接 / 宽松依赖），`Group RAW+JPG / PSD+CLIP` 分组、`Meta information` 完整元数据弹窗、导航器顶部真实缩略图胶片条、增量扩展格式关联 |
 | **`v0.3.0`** | 图像效果、色彩与 HDR | `Image` 控制面板（插值切换/柔化锐化/反相/伽马/亮度/灰度/棕褐/拉伸小图/适应宽高）、`Zoom` 面板（固定缩放 `Ctrl+K`/固定滚动）、`lcms2` ICC 与 `HDR Settings` 面板 |
 | **`v0.4.0`** | 压缩包与 Webtoon 漫画 | ZIP/CBZ/7Z/RAR 等压缩包直看（含嵌套/密码）、Webtoon 纵向阅读 + 右下角 Minimap 小地图、压缩包/文件夹间切换排序、可选压缩包格式关联 |
-| **`v0.5.0`** | 文件操作与幻灯片增强 | 应用内右键 7 图标快捷栏、剪贴板复制/粘贴、重命名/删除确认、在资源管理器中显示、外部编辑器 `Ctrl+E`、幻灯片 `Ctrl+1~9`/重复/随机/翻页特效 |
+| **`v0.5.0`** | 文件操作与幻灯片增强 | 应用内右键 7 图标快捷栏、剪贴板复制/粘贴、重命名、在资源管理器中显示、外部编辑器 `Ctrl+E`、幻灯片 `Ctrl+1~9`/重复/随机/翻页特效 |
 | **`v0.6.0`** | 批量转换器与完整 CLI | 独立 `Image Conversion` 窗口（队列、缩放/旋转、棋盘格实时预览与体积预估）+ 命令行批量管线及右键转换入口 |
 | **`v0.7.0`** | 深度 Shell 集成与打印 | Windows Shell 缩略图（`IThumbnailProvider`）、Win11 顶层右键菜单（`IExplorerCommand` + MSIX Sparse Package）、壁纸、`Print` 独立打印预览弹窗；按需评估恢复 Linux 桌面发行与 `K3` 验收 |
 | **`v0.8.0` – `v1.0.0`** | 设置中心、RC 与等价稳定版 | 11–12 页签 `Configuration` 设置弹窗（含关联/右键开关、单实例、窗口吸附、首尾边界策略、快捷键自定义）、fuzz 安全门禁与 `v1.0.0` 正式稳定版 |
@@ -119,13 +121,13 @@
 
 - **运行环境**：Windows 10 / Windows 11（64 位 `x86_64`），需要 **Microsoft Visual C++ 2015–2022 Redistributable (x64)**（`VCRUNTIME140.dll`）；未安装时，安装向导会主动检测并引导下载。
   - *为何暂不静态链接 CRT（`/MT`）*：绝大多数 Windows PC 已预装该运行库；保持 `/MD` 有利于 `v0.2.0` 起平滑接入 C/C++ 原生解码库（如 `LibRaw`），避免跨 DLL 堆冲突。
-- **安装向导**（`RookieView-v0.1.2-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据。可选 **Shell 集成** 任务会添加经典 `RookieView >` 级联右键菜单并注册 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
-- **绿色便携版**（`RookieView-v0.1.2-win-x64.zip`）：解压即用，内置 `portable.flag` 与 `rookieview-updater.exe`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。
+- **安装向导**（`RookieView-v0.1.3-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据。可选 **Shell 集成** 任务会添加经典 `RookieView >` 级联右键菜单并注册 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
+- **绿色便携版**（`RookieView-v0.1.3-win-x64.zip`）：解压即用，内置 `portable.flag` 与 `rookieview-updater.exe`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。
 - **脚本查询版本**：请调用控制台伴随程序 `rookieview-cli.exe --version`。
 
 完整目录布局、日志脱敏规则与卸载说明见：[安装、目录布局与卸载指南](docs/guides/installation-and-data.md)。
 
-> **Linux 用户说明**：`v0.1.2` 暂不正式支持 Linux 桌面版；仓库内仍保留 `installer/linux/install-user.sh` 供开发者自行源码编译体验，GUI 与视觉交互暂未完成验收。
+> **Linux 用户说明**：`v0.1.3` 暂不正式支持 Linux 桌面版；仓库内仍保留 `installer/linux/install-user.sh` 供开发者自行源码编译体验，GUI 与视觉交互暂未完成验收。
 
 ---
 

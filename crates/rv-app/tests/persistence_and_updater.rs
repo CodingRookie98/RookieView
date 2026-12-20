@@ -18,7 +18,7 @@ use rv_app::updater::{
     ManifestTransport, UpdateChecker, UreqTransport, verify_ed25519_message, verify_sha256,
 };
 use rv_core::{
-    AppConfig, AppPaths, BookmarkEntry, EscAction, InputProfile, LanguagePreference,
+    AppConfig, AppPaths, BookmarkEntry, DeleteMode, EscAction, InputProfile, LanguagePreference,
     NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel, UpdateMode, UpdateState,
 };
 
@@ -296,6 +296,54 @@ fn unknown_config_fields_survive_load_and_save() -> Result<(), Box<dyn Error>> {
         serde_json::Value::String("check_only".to_owned())
     );
     assert_eq!(saved["update_auto_check"], serde_json::Value::Bool(true));
+    Ok(())
+}
+
+#[test]
+fn legacy_config_without_delete_fields_migrates_to_safe_delete_defaults()
+-> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("legacy_delete_defaults")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    fs::write(
+        &config_path,
+        r#"{"update_mode":"check_only","update_auto_check":true,"future_setting":7}"#,
+    )?;
+
+    let store = ConfigStore::new(paths);
+    let loaded = store.load_config();
+    assert_eq!(loaded.delete_mode, DeleteMode::RecycleBin);
+    assert!(
+        loaded.confirm_delete_to_trash,
+        "legacy configs must keep the Recycle Bin confirmation enabled"
+    );
+
+    store.save_config(&loaded)?;
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved["delete_mode"], "recycle_bin");
+    assert_eq!(saved["confirm_delete_to_trash"], true);
+    assert_eq!(saved["future_setting"], 7);
+    Ok(())
+}
+
+#[test]
+fn delete_config_fields_roundtrip_as_snake_case_json() -> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("delete_roundtrip")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    let store = ConfigStore::new(paths);
+    let cfg = AppConfig {
+        delete_mode: DeleteMode::Permanent,
+        confirm_delete_to_trash: false,
+        ..AppConfig::default()
+    };
+    store.save_config(&cfg)?;
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved["delete_mode"], "permanent");
+    assert_eq!(saved["confirm_delete_to_trash"], false);
+    assert_eq!(store.load_config(), cfg);
     Ok(())
 }
 

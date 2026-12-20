@@ -1,0 +1,36 @@
+{
+  "version": "0.1.3",
+  "published_at": "2026-12-20T00:00:00Z",
+  "en": {
+    "added": [
+      "Delete the current image from preview: Delete moves it to the system Recycle Bin / Trash by default, and Shift+Delete requests a one-off permanent deletion.",
+      "Recycle Bin deletion confirmation with an optional \"Don't ask again\" checkbox; permanent deletion always requires confirmation.",
+      "Settings → View & Input now exposes the default delete action and the Recycle Bin confirmation preference.",
+      "Context menu adds Delete… (Del), sharing the same confirmation flow as the keyboard shortcut.",
+      "When the target location cannot use the Recycle Bin, a choice dialog explains why and offers Cancel or Delete Permanently instead of silently deleting."
+    ],
+    "changed": [
+      "In dual-page reading mode only the current primary image is deleted; the next image in the active sort order fills the slot, and deleting the final image returns to the empty screen.",
+      "Legacy config.json files migrate to Recycle Bin deletion with confirmation enabled."
+    ],
+    "fixed": [
+      "Delete failures keep the current image on screen and show a readable toast; paths stay redacted in logs unless debug logging is enabled."
+    ]
+  },
+  "zh-CN": {
+    "added": [
+      "预览时删除当前图片：Delete 默认移至系统回收站（可还原），Shift+Delete 临时触发永久删除。",
+      "移至回收站前确认，可勾选“以后不再提示”；永久删除始终强制确认。",
+      "设置 → 查看与交互 新增默认删除方式与回收站确认策略。",
+      "右键菜单新增「删除…」(Del)，与快捷键共用同一套确认流程。",
+      "目标位置不支持回收站时弹窗说明原因，提供「取消」与「改为永久删除」，绝不静默降级。"
+    ],
+    "changed": [
+      "双页模式仅删除当前主图并按当前排序补位邻图；删除最后一张后回到空屏。",
+      "旧 config.json 自动迁移为默认回收站删除并开启确认。"
+    ],
+    "fixed": [
+      "删除失败时保留当前图片并显示可读提示；默认日志路径继续脱敏，仅调试日志记录完整路径。"
+    ]
+  }
+}

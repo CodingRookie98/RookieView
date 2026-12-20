@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 use rv_core::{Command, LoadState, UpdateInfo, UpdateNotes, ViewSnapshot};
 
+use crate::delete_flow::DeleteDialog;
+
 /// Top-bar dropdown / side panel currently open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TopPanelKind {
@@ -27,6 +29,7 @@ pub enum UiModalKind {
     Settings,
     Update,
     WhatsNew,
+    DeleteConfirm,
 }
 
 /// Categories shown in the left navigation rail of the Settings dialog.
@@ -77,6 +80,8 @@ pub struct ShellUiState {
     pub whats_new_notes: Option<UpdateNotes>,
     /// Whether the non-blocking post-upgrade What's New banner is visible.
     pub whats_new_banner_visible: bool,
+    /// Pending deletion dialog details while `active_modal == UiModalKind::DeleteConfirm`.
+    pub delete_dialog: Option<DeleteDialog>,
 }
 
 impl ShellUiState {
@@ -160,4 +165,8 @@ pub enum UiAction {
     PickPhotoFolder,
     /// Dismiss the post-upgrade What's New modal or banner.
     DismissWhatsNew,
+    /// Confirm the active delete dialog (or choose "Delete Permanently" after TrashUnsupported).
+    ConfirmDelete,
+    /// Toggle the "Don't ask again" checkbox in the Recycle Bin confirmation dialog.
+    ToggleDeleteDontAskAgain,
 }

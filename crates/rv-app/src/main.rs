@@ -648,6 +648,7 @@ fn open_viewer_window(
         #[cfg(not(target_os = "windows"))]
         window.zoom_window();
     });
+    let delete_file: rv_ui::DeleteFileFn = Arc::new(rv_app::platform::delete::delete_file);
 
     let shell_config = ShellConfig {
         decoder: Arc::clone(&runtime.decoder),
@@ -671,6 +672,7 @@ fn open_viewer_window(
         ready_update: Some(Arc::clone(&runtime.ready_update)),
         persist_bookmarks: Some(Arc::clone(&runtime.persist_bookmarks)),
         persist_config: Some(Arc::clone(&runtime.persist_config)),
+        delete_file: Some(delete_file),
         open_logs_dir: Some(Arc::clone(&runtime.open_logs_dir)),
         debug_log: runtime.debug_log,
         spawn_window: Some(spawn_window),

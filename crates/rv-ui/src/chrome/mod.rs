@@ -282,6 +282,13 @@ pub(crate) fn route_modal_or_overlay_key(
         if no_mods && key.eq_ignore_ascii_case("escape") {
             return ModalKeyResult::Action(UiAction::CloseModal);
         }
+        if ui.active_modal == UiModalKind::DeleteConfirm
+            && no_mods
+            && (key.eq_ignore_ascii_case("enter") || key.eq_ignore_ascii_case("space"))
+        {
+            // The default focused button is Cancel; Enter/Space must never confirm deletion.
+            return ModalKeyResult::Action(UiAction::CloseModal);
+        }
         if ui.active_modal == UiModalKind::FileNavigator && no_mods {
             if key.eq_ignore_ascii_case("enter") {
                 return ModalKeyResult::Action(UiAction::ConfirmFileNavJump);
@@ -468,6 +475,81 @@ pub(crate) fn handle_shell_key_down(
             InputAction::Single(cmd) => shell.dispatch_command(cmd, window, cx),
             InputAction::Rotate180 => shell.dispatch_rotate_180(window, cx),
             InputAction::SetDualReadingMode { .. } => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ModalKeyResult, route_modal_or_overlay_key};
+    use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
+    use rv_core::OverlayState;
+
+    #[test]
+    fn delete_confirm_modal_consumes_delete_enter_space_and_routes_escape_cancel() {
+        let ui = ShellUiState {
+            active_modal: UiModalKind::DeleteConfirm,
+            ..ShellUiState::default()
+        };
+        assert!(matches!(
+            route_modal_or_overlay_key(&ui, OverlayState::None, "escape", true),
+            ModalKeyResult::Action(UiAction::CloseModal)
+        ));
+        for key in ["enter", "space"] {
+            assert!(
+                matches!(
+                    route_modal_or_overlay_key(&ui, OverlayState::None, key, true),
+                    ModalKeyResult::Action(UiAction::CloseModal)
+                ),
+                "plain key {key} must activate the default Cancel button"
+            );
+        }
+        for key in ["delete", "backspace"] {
+            assert!(
+                matches!(
+                    route_modal_or_overlay_key(&ui, OverlayState::None, key, true),
+                    ModalKeyResult::Consumed
+                ),
+                "plain key {key} must not trigger deletion"
+            );
+            assert!(
+                matches!(
+                    route_modal_or_overlay_key(&ui, OverlayState::None, key, false),
+                    ModalKeyResult::Consumed
+                ),
+                "modified key {key} must stay consumed while the dialog is open"
+            );
+        }
+    }
+
+    #[test]
+    fn every_modal_kind_blocks_delete_shortcut_keys_until_closed() {
+        for modal in [
+            UiModalKind::FileNavigator,
+            UiModalKind::About,
+            UiModalKind::Settings,
+            UiModalKind::Update,
+            UiModalKind::WhatsNew,
+            UiModalKind::DeleteConfirm,
+        ] {
+            let ui = ShellUiState {
+                active_modal: modal,
+                ..ShellUiState::default()
+            };
+            assert!(
+                matches!(
+                    route_modal_or_overlay_key(&ui, OverlayState::None, "delete", true),
+                    ModalKeyResult::Consumed
+                ),
+                "{modal:?} must consume Delete"
+            );
+            assert!(
+                matches!(
+                    route_modal_or_overlay_key(&ui, OverlayState::None, "delete", false),
+                    ModalKeyResult::Consumed
+                ),
+                "{modal:?} must consume Shift+Delete"
+            );
         }
     }
 }

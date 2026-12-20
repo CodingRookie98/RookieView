@@ -2,6 +2,7 @@
 //! rv-ui — GPUI adapter layer isolating GPUI 0.3.0 from core domain logic.
 
 pub mod chrome;
+pub mod delete_flow;
 pub mod dialogs;
 pub mod i18n;
 pub mod icons;
@@ -19,6 +20,10 @@ pub use chrome::{
     update_notice_exif_clearance, update_notice_reserved_height, update_notice_visible,
     whats_new_banner_visible,
 };
+pub use delete_flow::{
+    DeleteDialog, DeleteOutcome, DeletePlan, DeleteTarget, classify_delete_result,
+    plan_delete_command, plan_delete_target,
+};
 pub use input::{InputAction, InputRouter};
 pub use presenter::{
     GpuiFramePresenter, SurfaceFrame, SurfaceRenderRequest, ViewportSurfaceProvider,
@@ -26,7 +31,7 @@ pub use presenter::{
 };
 pub use rv_core::{ImageTransform, MAX_ZOOM, MIN_ZOOM, ViewMode, ViewportState, WHEEL_ZOOM_STEP};
 pub use shell::{
-    MoveFileError, NoopTelemetry, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn,
+    DeleteFileFn, MoveFileError, NoopTelemetry, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn,
     PixelTransformFn, PrefetchedDecode, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry,
     ToggleMaximizeFn, UpdateCheckerFn, ViewerShell, move_file_without_overwrite,
     open_directory_in_os, open_map_url,

@@ -12,7 +12,7 @@ use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, TopPanelKind, UiAction, UiModalKind};
 
 const MENU_WIDTH: f32 = 284.0;
-const MENU_HEIGHT: f32 = 556.0;
+const MENU_HEIGHT: f32 = 584.0;
 
 /// Label for the context menu row toggling window chrome visibility.
 pub fn chrome_toggle_label(hide_chrome: bool) -> &'static str {
@@ -297,6 +297,16 @@ pub(super) fn render_context_menu(
                 "",
                 palette,
                 UiAction::ToggleTopPanel(TopPanelKind::CopyToFolder),
+                cx,
+            ))
+            .child(menu_row(
+                "rv-cm-delete",
+                tr.t("ctx-delete"),
+                "Del",
+                palette,
+                UiAction::Dispatch(Command::DeleteCurrent {
+                    permanent_override: false,
+                }),
                 cx,
             ))
             .child(menu_sep(palette))

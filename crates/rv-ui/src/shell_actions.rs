@@ -45,6 +45,12 @@ impl ViewerShell {
                 }
             }
             UiAction::OpenModal(modal) => {
+                if modal == UiModalKind::DeleteConfirm {
+                    return;
+                }
+                if self.ui_state.active_modal == UiModalKind::DeleteConfirm {
+                    let _ = crate::delete_flow::cancel_delete_dialog(&mut self.ui_state);
+                }
                 if modal == UiModalKind::FileNavigator {
                     self.ui_state.file_nav_selected =
                         self.session.snapshot().current_index.unwrap_or(0);
@@ -61,7 +67,9 @@ impl ViewerShell {
                 cx.notify();
             }
             UiAction::CloseModal => {
-                if self.ui_state.active_modal == UiModalKind::WhatsNew {
+                if self.ui_state.active_modal == UiModalKind::DeleteConfirm {
+                    self.cancel_delete_ui(cx);
+                } else if self.ui_state.active_modal == UiModalKind::WhatsNew {
                     self.dismiss_whats_new(cx);
                 } else if self.ui_state.active_modal != UiModalKind::None {
                     self.ui_state.active_modal = UiModalKind::None;
@@ -78,6 +86,8 @@ impl ViewerShell {
             }
             UiAction::PickPhotoFolder => self.pick_photo_folder(cx),
             UiAction::DismissWhatsNew => self.dismiss_whats_new(cx),
+            UiAction::ConfirmDelete => self.confirm_delete_ui(Some(window), cx),
+            UiAction::ToggleDeleteDontAskAgain => self.toggle_delete_dont_ask_ui(cx),
             UiAction::SetFileNavView(mode) => {
                 self.ui_state.file_nav_view = mode;
                 cx.notify();
@@ -314,7 +324,7 @@ impl ViewerShell {
         }
     }
 
-    fn refresh_after_move(
+    pub(super) fn refresh_after_move(
         &mut self,
         source_dir: &Path,
         ordered_files: &[PathBuf],
@@ -954,6 +964,32 @@ mod tests {
             neighbor_after_move(&files, 1, Path::new("other.png")),
             Some(PathBuf::from("b.png"))
         );
+    }
+
+    #[test]
+    fn neighbor_after_move_handles_dual_primary_and_last_image_empty_fallback() {
+        let a = PathBuf::from("a.png");
+        let b = PathBuf::from("b.png");
+        let c = PathBuf::from("c.png");
+        let d = PathBuf::from("d.png");
+        // Dual spread [a, b]: deleting primary a refills from b, without skipping it.
+        let files = vec![a.clone(), b.clone(), c, d];
+        assert_eq!(neighbor_after_move(&files, 0, &a), Some(b.clone()));
+        // After the final remaining image is deleted there is no neighbor; the shell rescans
+        // the folder and lands on the empty screen instead.
+        assert_eq!(neighbor_after_move(std::slice::from_ref(&a), 0, &a), None);
+        assert_eq!(neighbor_after_move(std::slice::from_ref(&b), 99, &b), None);
+    }
+
+    #[test]
+    fn neighbor_after_move_uses_request_time_index_not_a_later_slideshow_index() {
+        let a = PathBuf::from("a.png");
+        let b = PathBuf::from("b.png");
+        let c = PathBuf::from("c.png");
+        let requested = vec![a.clone(), b.clone(), c.clone()];
+        assert_eq!(neighbor_after_move(&requested, 0, &a), Some(b));
+        // Re-reading the index after a slideshow advanced to b would skip b and select c.
+        assert_eq!(neighbor_after_move(&requested, 1, &a), Some(c));
     }
 
     #[test]

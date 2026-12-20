@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use rv_core::{
-    AppConfig, AppPaths, BookmarkEntry, EscAction, InputProfile, LanguagePreference,
+    AppConfig, AppPaths, BookmarkEntry, DeleteMode, EscAction, InputProfile, LanguagePreference,
     NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel, UpdateMode,
 };
 use serde::de::{self, DeserializeOwned, MapAccess, Visitor};
@@ -414,6 +414,36 @@ impl From<ThemePreferenceDto> for ThemePreference {
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+enum DeleteModeDto {
+    #[default]
+    RecycleBin,
+    Permanent,
+}
+
+impl From<DeleteMode> for DeleteModeDto {
+    fn from(value: DeleteMode) -> Self {
+        match value {
+            DeleteMode::RecycleBin => Self::RecycleBin,
+            DeleteMode::Permanent => Self::Permanent,
+        }
+    }
+}
+
+impl From<DeleteModeDto> for DeleteMode {
+    fn from(value: DeleteModeDto) -> Self {
+        match value {
+            DeleteModeDto::RecycleBin => Self::RecycleBin,
+            DeleteModeDto::Permanent => Self::Permanent,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 enum UpdateModeDto {
     Manual,
     #[default]
@@ -477,6 +507,10 @@ struct AppConfigDto {
     update_fail_count: u32,
     #[serde(default)]
     update_backoff_until_unix_secs: u64,
+    #[serde(default)]
+    delete_mode: DeleteModeDto,
+    #[serde(default = "default_true")]
+    confirm_delete_to_trash: bool,
     /// Unknown fields from newer/older config versions preserved across load/save.
     #[serde(flatten)]
     extra: BTreeMap<String, serde_json::Value>,
@@ -506,6 +540,8 @@ impl Default for AppConfigDto {
             last_seen_version: None,
             update_fail_count: 0,
             update_backoff_until_unix_secs: 0,
+            delete_mode: DeleteModeDto::RecycleBin,
+            confirm_delete_to_trash: true,
             extra: BTreeMap::new(),
         }
     }
@@ -533,6 +569,8 @@ impl AppConfigDto {
             last_seen_version: cfg.last_seen_version.clone(),
             update_fail_count: cfg.update_fail_count,
             update_backoff_until_unix_secs: cfg.update_backoff_until_unix_secs,
+            delete_mode: cfg.delete_mode.into(),
+            confirm_delete_to_trash: cfg.confirm_delete_to_trash,
             extra: BTreeMap::new(),
         }
     }
@@ -561,6 +599,8 @@ impl AppConfigDto {
             last_seen_version: self.last_seen_version,
             update_fail_count: self.update_fail_count,
             update_backoff_until_unix_secs: self.update_backoff_until_unix_secs,
+            delete_mode: self.delete_mode.into(),
+            confirm_delete_to_trash: self.confirm_delete_to_trash,
         }
     }
 }
