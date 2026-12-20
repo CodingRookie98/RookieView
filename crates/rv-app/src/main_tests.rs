@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! Unit tests for `main.rs`, moved out to keep the production file small.
+
+use super::cli::{
+    ProfileOverride, apply_profile_override, format_image_error_for_log, parse_cli_args,
+    resolve_debug_log_active,
+};
+use super::surface_provider::{
+    BorrowedRgbaTileSource, DualSpreadParams, compute_dual_spread_layout,
+};
+use super::*;
+use rv_core::{EscAction, ImageError, InputProfile, NavBoundaryPolicy, ReadingMode};
+use rv_render::TilePixelSource;
+use rv_render::tile_cache::split_dual_page_rects;
+
+#[test]
+fn parse_cli_args_handles_version_profiles_unknown_flags_and_positional_path() {
+    let parse = |args: &[&str]| parse_cli_args(args.iter().map(|s| (*s).to_owned()));
+    assert!(parse(&["--version"]).show_version);
+    assert!(parse(&["-V"]).show_version);
+
+    let classic_first = parse(&["--profile=classic", "a.png"]);
+    assert_eq!(
+        classic_first.profile_override,
+        Some(ProfileOverride::Classic)
+    );
+    assert_eq!(classic_first.target_path, Some(PathBuf::from("a.png")));
+    assert_eq!(classic_first.unknown_flag, None);
+
+    let classic_last = parse(&["dir/", "--profile=classic"]);
+    assert_eq!(
+        classic_last.profile_override,
+        Some(ProfileOverride::Classic)
+    );
+    assert_eq!(classic_last.target_path, Some(PathBuf::from("dir/")));
+
+    let default_opt = parse(&["--profile=default", "b.jpg"]);
+    assert_eq!(default_opt.profile_override, Some(ProfileOverride::Default));
+    assert_eq!(default_opt.target_path, Some(PathBuf::from("b.jpg")));
+
+    assert_eq!(
+        parse(&["--bogus-flag", "b.jpg"]).unknown_flag.as_deref(),
+        Some("--bogus-flag")
+    );
+
+    let after_double_dash = parse(&["--", "--literal.png"]);
+    assert_eq!(after_double_dash.unknown_flag, None);
+    assert_eq!(
+        after_double_dash.target_path,
+        Some(PathBuf::from("--literal.png"))
+    );
+
+    let empty = parse(&[]);
+    assert!(!empty.show_version && !empty.debug_log);
+    assert!(
+        empty.profile_override.is_none()
+            && empty.target_path.is_none()
+            && empty.unknown_flag.is_none()
+    );
+
+    let dbg = parse(&["--debug-log", "photo.jpg"]);
+    assert!(dbg.debug_log && dbg.unknown_flag.is_none());
+    assert_eq!(dbg.target_path, Some(PathBuf::from("photo.jpg")));
+
+    let post = parse(&["--post-update"]);
+    assert!(post.post_update);
+    assert!(post.target_path.is_none());
+    assert!(post.unknown_flag.is_none());
+    let post_with_path = parse(&["--post-update", "after.png"]);
+    assert!(post_with_path.post_update);
+    assert_eq!(post_with_path.target_path, Some(PathBuf::from("after.png")));
+    assert!(!parse(&["photo.jpg"]).post_update);
+}
+
+#[test]
+fn debug_log_and_error_redaction_respect_effective_debug_flag() {
+    assert!(!resolve_debug_log_active(false, false, None));
+    assert!(resolve_debug_log_active(true, false, None));
+    assert!(resolve_debug_log_active(false, true, None));
+    assert!(resolve_debug_log_active(false, false, Some("debug")));
+    assert!(resolve_debug_log_active(false, false, Some("TRACE")));
+
+    let err = ImageError::Unsupported(
+        "unsupported file extension: C:/SECRET_PRIVATE_ALBUM/secret_broken.png".to_owned(),
+    );
+    let redacted = format_image_error_for_log(&err, false);
+    assert!(!redacted.contains("SECRET_PRIVATE_ALBUM"));
+    assert!(!redacted.contains("secret_broken"));
+
+    let unredacted = format_image_error_for_log(&err, true);
+    assert!(unredacted.contains("SECRET_PRIVATE_ALBUM"));
+}
+
+#[test]
+fn apply_profile_override_enforces_classic_default_or_preserves_config() {
+    let base = AppConfig {
+        input_profile: InputProfile::ClassicZoom,
+        esc_action: EscAction::ExitFullscreenThenApp,
+        nav_boundary: NavBoundaryPolicy::Wrap,
+        ..AppConfig::default()
+    };
+
+    let preserved = apply_profile_override(base.clone(), None);
+    assert_eq!(preserved, base);
+
+    let classic = apply_profile_override(AppConfig::default(), Some(ProfileOverride::Classic));
+    assert_eq!(classic.input_profile, InputProfile::ClassicZoom);
+    assert_eq!(classic.esc_action, EscAction::ExitFullscreenOnly);
+    assert_eq!(classic.nav_boundary, NavBoundaryPolicy::Wrap);
+
+    let default_cfg = apply_profile_override(classic, Some(ProfileOverride::Default));
+    assert_eq!(default_cfg.input_profile, InputProfile::BandiViewDefault);
+    assert_eq!(default_cfg.esc_action, EscAction::ExitApp);
+    assert_eq!(default_cfg.nav_boundary, NavBoundaryPolicy::StopWithHint);
+}
+
+#[test]
+fn borrowed_rgba_tile_source_reads_tiles_without_owning_buffer() {
+    use rv_render::tile_cache::{TileKey, TileRect};
+    let rgba8 = [
+        10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255, 100, 110, 120, 255,
+    ];
+    let src = BorrowedRgbaTileSource {
+        width: 2,
+        height: 2,
+        rgba8: &rgba8,
+    };
+    let key = TileKey {
+        image_id: 1,
+        level: 0,
+        col: 0,
+        row: 0,
+    };
+    let rect = TileRect {
+        key,
+        x: 1,
+        y: 1,
+        width: 1,
+        height: 1,
+    };
+    let mut dst = Vec::new();
+    src.read_tile_rgba8(rect, &mut dst);
+    assert_eq!(dst, vec![100, 110, 120, 255]);
+}
+
+#[test]
+fn dual_spread_layout_fits_at_full_scale_and_propagates_zoom_and_pan() {
+    let mode = ReadingMode::DualLtr {
+        cover_separate: false,
+    };
+    let rects = split_dual_page_rects(1208, 800, 8, mode);
+    let run = |req_zoom, req_pan_x, req_pan_y| {
+        compute_dual_spread_layout(DualSpreadParams {
+            phys_width: 1208,
+            phys_height: 800,
+            primary_dims: (1000, 1000),
+            secondary_dims: Some((1000, 1000)),
+            primary_rect: rects.primary,
+            secondary_rect: rects.secondary,
+            req_zoom,
+            req_pan_x,
+            req_pan_y,
+        })
+    };
+    let spread_fit = 1208.0_f32 / 2000.0_f32;
+    let at_fit = run(spread_fit, 0.0, (800.0_f32 - 1000.0_f32 * spread_fit) * 0.5);
+    assert!((at_fit.zoom_multiplier - 1.0).abs() < 1e-4);
+    assert!((at_fit.primary.zoom - 0.6).abs() < 1e-3);
+    assert!((at_fit.secondary.expect("sec fit").zoom - 0.6).abs() < 1e-3);
+    assert!(at_fit.primary.offset_x.abs() < 1e-3);
+    assert!((at_fit.primary.offset_y - 100.0).abs() < 1e-3);
+
+    let zoomed_zoom = spread_fit * 2.0;
+    let zoomed_cx = (1208.0_f32 - 2000.0_f32 * zoomed_zoom) * 0.5;
+    let zoomed_cy = (800.0_f32 - 1000.0_f32 * zoomed_zoom) * 0.5;
+    let panned = run(zoomed_zoom, zoomed_cx + 40.0, zoomed_cy - 25.0);
+    assert!((panned.zoom_multiplier - 2.0).abs() < 1e-4);
+    assert!((panned.primary.zoom - 1.2).abs() < 1e-3);
+    assert!((panned.secondary.expect("sec panned").zoom - 1.2).abs() < 1e-3);
+    assert!((panned.primary.offset_x - (-300.0 + 40.0)).abs() < 1e-2);
+    assert!((panned.primary.offset_y - (-200.0 - 25.0)).abs() < 1e-2);
+}
