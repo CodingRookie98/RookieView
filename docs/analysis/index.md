@@ -5,5 +5,6 @@
 - [决策摘要（一页）](./2026-12-16-decision-memo.md)
 - [分阶段功能清单 CSV](./2026-12-16-feature-phase-inventory.csv)
 - [2026-12-18 工程基础设施社区成熟方案调研报告（更新 / 日志 / i18n / 安装）](./2026-12-18-community-solutions-research.md)
+- [2026-12-20 Rust GUI 框架横向调研与选型复评报告（GPUI vs egui / iced / Rune / Slint / Xilem / GTK / Tauri）](./2026-12-20-rust-gui-frameworks-evaluation.md)
 
 - [参考文档索引：原始文档副本 / 开源竞品 / HDR 专题](../reference/README.md)
