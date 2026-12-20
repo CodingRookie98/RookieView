@@ -45,7 +45,7 @@
 | 改跨 crate 公共契约（`rv-core/src/lib.rs`、`ports.rs`、`command.rs`、`model`） | **❌ 严禁并行** | 契约任务（如 Task R2）先合入 `main`；下游各 crate 实现再基于锁定契约并行 |
 | 写入目录完全互斥（例如 Worker A 只写 `crates/rv-image/**`，Worker B 只写 `crates/rv-core/src/session.rs` + `command.rs`） | **✅ 允许并行** | 各开独立 worktree，派单白名单严格互斥（如 Task R3 ∥ Task R4） |
 | 整合接线层（同时修改 `rv-ui` + `rv-app` + 跑真实桌面 GUI QA） | **❌ 严禁并行** | 单人串行完成（如 Task R5），且 Windows 桌面 GUI QA 抢前台焦点时**同一时刻只能跑 1 个进程** |
-| 写 `docs/`（含 `Active Checkpoint`、`docs/SHA256SUMS.txt`） | **❌ 严禁 Worker 碰** | 由 Lead 合并代码后统一维护，杜绝多人并发改 SHA 清单冲突 |
+| 写 `docs/`（含 `Active Checkpoint`） | **❌ 严禁 Worker 碰** | 由 Lead 合并代码后统一维护，杜绝多人并发改文档冲突（注：`docs/SHA256SUMS.txt` 已按 `BL-008` 停用强制同步，仅保留发版 `dist/SHA256SUMS.txt` 与只读 `docs/analysis/SHA256SUMS.txt`） |
 
 ### 2.2 写入面互斥检查（开团队前必做）
 
@@ -159,4 +159,4 @@ git worktree remove <worktrees-root>\<lane>
 - [ ] **5. Worktree 已隔离**：已为每个写者 Worker 创建独立 `git worktree` + 短命分支；只读 Reviewer 不分配写权限。
 - [ ] **6. 派单短且限量（含验收分级）**：每份派单均已写明 `Read-Only Context Limit`（≤5 个文件）、精确接口签名、TDD 验证命令、**`Verification Tier`（查 [verification-policy.md](./verification-policy.md)，局部修复严禁滥跑全量）**与 3-Tries 熔断规则。
 - [ ] **7. 整合顺序已定**：已排定合并顺序（低风险 → 高风险），明确由 Lead 亲自独立复跑 `fmt + clippy + test`（Zero-Trust，不信自报）。
-- [ ] **8. 收尾与文档归 Lead**：合并完毕后由 Lead 统一清理 worktree、更新计划 `Active Checkpoint`、跑 `check-doc-links.py` 并刷新 `docs/SHA256SUMS.txt`。
+- [ ] **8. 收尾与文档归 Lead**：合并完毕后由 Lead 统一清理 worktree、更新计划 `Active Checkpoint` 并跑 `check-doc-links.py`（不再手工刷新活跃文档 `docs/SHA256SUMS.txt`，见 `BL-008`）。

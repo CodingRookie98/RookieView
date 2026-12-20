@@ -26,6 +26,6 @@ pwsh -NoProfile -File scripts/ci/local-check.ps1
 
 ## 验证状态
 
-- 本机已实跑四项 cargo 门禁与 `cargo deny --locked check`、`cargo audit`；结果记录在 [`docs/project/acceptance-v0.1.0.md`](../../docs/project/acceptance-v0.1.0.md)。
-- **GitHub Actions 尚未在托管 runner 上实跑**（仓库尚未创建）；建仓后以 GitHub 上的实际运行结果为准。
+- 本机已实跑四项 cargo 门禁与 `cargo deny --locked check`、`cargo audit`；结果记录在各版本验收记录（最新见 [`docs/project/acceptance-v0.1.3.md`](../../docs/project/acceptance-v0.1.3.md)）。
+- GitHub Actions（`ci.yml` 与 `release.yml`）已在 `v0.1.2` 与 `v0.1.3` 托管 runner 上实跑通过（见 [`acceptance-v0.1.3.md` §7](../../docs/project/acceptance-v0.1.3.md)）。
 - `rust-toolchain.toml` 当前固定 `channel = "stable"`，不是具体版本号；本机实跑版本为 rustc/cargo 1.100.1。
