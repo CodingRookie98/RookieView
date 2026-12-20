@@ -27,6 +27,10 @@ Delete the currently previewed image safely: Recycle Bin first, explicit confirm
 - **Workspace version**: bumped to `0.1.3`; Windows installer `AppVersion` and embedded bilingual release notes (`release-notes/v0.1.3.json`) synced.
 - **Dependencies**: added pinned permissive `trash = 5.4.2` (with `coinit_apartmentthreaded` and `freedesktop` features, default features off) to `rv-app`; `rv-core` remains pure `std`.
 
+### Fixed
+
+- **Empty-screen EXIF overlay (`BL-044`)**: the top-left metadata card now hides when the document list has no current image (for example after deleting the final image or opening an empty folder), instead of showing an `Unknown file` card; added empty-list/current-image regression coverage.
+
 ## [0.1.2] - 2026-12-19
 
 Settings and update experience release: extensible Settings dialog, Ed25519-signed in-app updates with verified downloads and safe Windows apply/rollback, bilingual What's New, and targeted reliability fixes.

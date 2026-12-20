@@ -13,13 +13,18 @@ use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
 
+/// Whether the top-left EXIF overlay should be rendered for `snap`.
+fn exif_overlay_visible(snap: &ViewSnapshot<'_>) -> bool {
+    snap.exif_visible && snap.has_list && snap.current_path.is_some()
+}
+
 pub(super) fn render_exif_overlay(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
     params: ChromeFrameParams<'_>,
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
-    if !snap.exif_visible || !snap.has_list {
+    if !exif_overlay_visible(snap) {
         return None;
     }
 
@@ -301,5 +306,42 @@ fn format_file_size(bytes: u64) -> String {
         format!("{:.1} KB", bytes as f64 / 1024.0)
     } else {
         format!("{:.2} MB", bytes as f64 / (1024.0 * 1024.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use rv_core::{AppConfig, DocumentList, ViewerSession};
+
+    use super::exif_overlay_visible;
+
+    #[test]
+    fn exif_overlay_hides_for_empty_list_and_shows_for_current_image() {
+        let mut empty_list = ViewerSession::with_config(AppConfig::default());
+        empty_list.with_open_list(DocumentList::from_paths(Vec::new(), None));
+        let had_exif_visible_default = empty_list.snapshot().exif_visible;
+        let empty_snap = empty_list.snapshot();
+        assert!(had_exif_visible_default);
+        assert!(
+            empty_snap.has_list,
+            "empty folder still has a document list"
+        );
+        assert!(empty_snap.current_path.is_none());
+        assert!(
+            !exif_overlay_visible(&empty_snap),
+            "empty-screen EXIF card must not render without a current image"
+        );
+
+        let mut with_image = ViewerSession::with_config(AppConfig::default());
+        with_image.with_open_list(DocumentList::from_paths(
+            vec![PathBuf::from("photo.png")],
+            Some(0),
+        ));
+        let mut image_snap = with_image.snapshot();
+        assert!(exif_overlay_visible(&image_snap));
+        image_snap.exif_visible = false;
+        assert!(!exif_overlay_visible(&image_snap));
     }
 }

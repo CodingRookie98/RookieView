@@ -49,6 +49,6 @@
 ## 5. 后续核实补记：EXIF 浮层（2026-12-20，提交后跟进）
 
 - **双页模式 EXIF 复核**: 使用非界面截图的干净 EXIF 样例图在 Dual Page L→R 下实测，浅色/深色主题均正确显示主图 + 副图信息，未与菜单栏/OSD/底栏重叠，配色随主题正常切换。此前 CUA 截图中“EXIF 重叠/主题色异常”系测试图片使用了 RookieView 自己的旧界面截图（`docs/assets/preview-*.png`），实时浮层叠在图片内嵌 UI 上导致，非产品逻辑缺陷。
-- **确认缺陷 `BL-044`（建议本版本 `v0.1.3` 封版前修复）**: 空状态仍渲染 EXIF 浮层。`rv-ui/src/chrome/exif_overlay.rs:22-24` 仅判断 `exif_visible && has_list`，删除末张图回空屏（或空目录列表）时 `has_list=true` 但无当前文件，左上角显示“未知文件/Unknown”卡片；深/浅主题、中/英文均实机复现，`main` 基线已存在。修复为增加 `current_path.is_some()` 判断并补空列表回归测试，改动极小、不影响数据安全；因本版本新增的“末张图回空屏”流程直接暴露该残影，不应带入正式版本。
+- **确认缺陷 `BL-044`（已在本版本 `v0.1.3` 修复并验证）**: 空状态曾仍渲染 EXIF 浮层。`rv-ui/src/chrome/exif_overlay.rs` 原仅判断 `exif_visible && has_list`，删除末张图回空屏（或空目录列表）时 `has_list=true` 但无当前文件，左上角显示“未知文件/Unknown”卡片；深/浅主题、中/英文均实机复现，`main` 基线已存在。修复为提取 `exif_overlay_visible()` 并要求 `current_path.is_some()`（`exif_visible && has_list && current_path.is_some()`）；先写失败回归测试 `exif_overlay_hides_for_empty_list_and_shows_for_current_image` 再转绿。`local-check.ps1`、WSL2 K1/deny 复跑全通过；release 二进制 CUA 实测删除唯一图片后空屏仅显示空目录提示与“已永久删除”Toast，不再出现“未知文件”卡片。`release-notes/v0.1.3.json` 与 `CHANGELOG.md` 已补 Fixed 条目。
 - **代码级风险 `BL-045`（建议下个版本 `v0.2.0`，可提前）**: `update_notice_exif_clearance` 仅在 `view_w <= 640` 时避让更新提示条（`osd_and_status.rs:72-80`），且 What's New 横幅未纳入 EXIF 避让；中窄宽度下更新提示/升级后横幅可见时理论上可能与 EXIF 卡重叠。属 `v0.1.2` 既有布局逻辑，本次未触发对应运行时状态、未实机复现；仅 UI 布局风险，不涉及数据安全，可随 `v0.2.0` 统一顶部浮层避让模型一并处理。
 

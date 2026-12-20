@@ -14,7 +14,8 @@
       "Legacy config.json files migrate to Recycle Bin deletion with confirmation enabled."
     ],
     "fixed": [
-      "Delete failures keep the current image on screen and show a readable toast; paths stay redacted in logs unless debug logging is enabled."
+      "Delete failures keep the current image on screen and show a readable toast; paths stay redacted in logs unless debug logging is enabled.",
+      "The EXIF overlay stays hidden on empty screens (such as after deleting the last image) instead of showing an Unknown file card."
     ]
   },
   "zh-CN": {
@@ -30,7 +31,8 @@
       "旧 config.json 自动迁移为默认回收站删除并开启确认。"
     ],
     "fixed": [
-      "删除失败时保留当前图片并显示可读提示；默认日志路径继续脱敏，仅调试日志记录完整路径。"
+      "删除失败时保留当前图片并显示可读提示；默认日志路径继续脱敏，仅调试日志记录完整路径。",
+      "空屏（如删除最后一张图片后）不再显示“未知文件”EXIF 浮层卡片。"
     ]
   }
 }
