@@ -68,21 +68,90 @@ impl ExitAutoApplyGate {
     }
 }
 
-/// Claims the exit auto-apply gate, consumes the ready update, and runs `apply` at most once.
+/// Claims the exit auto-apply gate only when a ready update exists, consumes it, and runs `apply`
+/// at most once. A missing or poisoned ready slot leaves the gate unclaimed.
 pub fn attempt_exit_auto_apply(
     gate: &ExitAutoApplyGate,
     ready_update: &Mutex<Option<UpdateInfo>>,
     apply: impl FnOnce(&UpdateInfo) -> Result<bool, String>,
 ) -> Option<(UpdateInfo, Result<bool, String>)> {
-    if !gate.try_claim() {
-        return None;
-    }
-    let info = ready_update
-        .lock()
-        .ok()
-        .and_then(|mut guard| guard.take())?;
+    let info = {
+        let mut guard = ready_update.lock().ok()?;
+        guard.as_ref()?;
+        if !gate.try_claim() {
+            return None;
+        }
+        guard.take()?
+    };
     let result = apply(&info);
     Some((info, result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rv_core::UpdateChannel;
+    use std::collections::BTreeMap;
+
+    fn test_update_info() -> UpdateInfo {
+        UpdateInfo {
+            version: "0.1.4".to_owned(),
+            channel: UpdateChannel::Stable,
+            release_notes_url: "https://example.invalid/releases/v0.1.4".to_owned(),
+            assets: BTreeMap::new(),
+            notes: None,
+        }
+    }
+
+    #[test]
+    fn exit_auto_apply_does_not_claim_gate_when_ready_update_is_none() {
+        let gate = ExitAutoApplyGate::new();
+        let ready = Mutex::new(None);
+        let mut calls = 0;
+
+        let first = attempt_exit_auto_apply(&gate, &ready, |_| {
+            calls += 1;
+            Ok(true)
+        });
+        assert!(first.is_none());
+
+        *ready.lock().expect("ready update lock") = Some(test_update_info());
+        let (info, result) = attempt_exit_auto_apply(&gate, &ready, |_| {
+            calls += 1;
+            Ok(true)
+        })
+        .expect("gate must remain unclaimed while the ready slot is None");
+        assert_eq!(info.version, "0.1.4");
+        assert_eq!(result, Ok(true));
+        assert_eq!(calls, 1);
+
+        let third = attempt_exit_auto_apply(&gate, &ready, |_| {
+            calls += 1;
+            Ok(true)
+        });
+        assert!(
+            third.is_none(),
+            "gate is consumed after one successful claim"
+        );
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn exit_auto_apply_does_not_claim_gate_when_ready_update_is_poisoned() {
+        let gate = ExitAutoApplyGate::new();
+        let ready = Mutex::new(Some(test_update_info()));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = ready.lock().expect("ready update lock");
+            panic!("simulate poisoned ready update slot");
+        }));
+
+        let result = attempt_exit_auto_apply(&gate, &ready, |_| Ok(true));
+        assert!(result.is_none());
+        assert!(
+            gate.try_claim(),
+            "poisoned ready update slot must not consume exit gate"
+        );
+    }
 }
 
 /// Restarts the app without an update; `Ok(true)` means the shell should close.

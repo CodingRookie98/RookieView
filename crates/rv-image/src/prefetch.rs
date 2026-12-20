@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Bounded 2-thread background image prefetch pool with strict LRU byte budget.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -14,6 +14,7 @@ use rv_core::DecodedImage;
 pub const DEFAULT_PREFETCH_BUDGET_BYTES: usize = 192 * 1024 * 1024;
 
 const WORKER_COUNT: usize = 2;
+const MAX_RETRIES_PER_REQUEST: u32 = 1;
 
 #[derive(Debug)]
 struct PrefetchJob {
@@ -42,6 +43,14 @@ impl FileStamp {
             modified: meta.modified().ok(),
         })
     }
+
+    fn is_trusted(self) -> bool {
+        self.modified.is_some()
+    }
+
+    fn matches(self, current: Option<Self>) -> bool {
+        self.is_trusted() && current == Some(self)
+    }
 }
 
 #[derive(Debug)]
@@ -54,6 +63,7 @@ struct PoolState {
     cached_bytes: usize,
     budget_bytes: usize,
     latest_generation: u64,
+    retry_counts: HashMap<PathBuf, u32>,
 }
 
 impl PoolState {
@@ -67,6 +77,7 @@ impl PoolState {
             cached_bytes: 0,
             budget_bytes,
             latest_generation: 0,
+            retry_counts: HashMap::new(),
         }
     }
 
@@ -78,7 +89,7 @@ impl PoolState {
         let matches = self
             .lru
             .get(pos)
-            .is_some_and(|entry| current.is_some_and(|stamp| stamp == entry.stamp));
+            .is_some_and(|entry| entry.stamp.matches(current));
         if !matches {
             self.evict_path(path);
             return false;
@@ -104,9 +115,19 @@ impl PoolState {
         {
             return false;
         }
+        let attempts = self.retry_counts.get(&path).copied().unwrap_or(0);
+        if attempts >= MAX_RETRIES_PER_REQUEST {
+            self.retry_counts.remove(&path);
+            return false;
+        }
+        self.retry_counts.insert(path.clone(), attempts + 1);
         let generation = self.latest_generation.max(self.min_valid_gen);
         self.queue.push_back(PrefetchJob { generation, path });
         true
+    }
+
+    fn reset_retry_budget(&mut self, path: &Path) {
+        self.retry_counts.remove(path);
     }
 
     fn take_ready(&mut self, path: &Path) -> (Option<Arc<DecodedImage>>, bool) {
@@ -117,8 +138,9 @@ impl PoolState {
             return (None, false);
         };
         self.cached_bytes = self.cached_bytes.saturating_sub(entry.bytes);
-        let matches = FileStamp::from_path(path).is_some_and(|stamp| stamp == entry.stamp);
+        let matches = entry.stamp.matches(FileStamp::from_path(path));
         if matches {
+            self.retry_counts.remove(path);
             (Some(entry.image), false)
         } else {
             (None, self.enqueue_retry(path.to_path_buf()))
@@ -126,10 +148,11 @@ impl PoolState {
     }
 
     fn insert_lru(&mut self, path: PathBuf, image: Arc<DecodedImage>, stamp: FileStamp) -> bool {
-        if FileStamp::from_path(&path) != Some(stamp) {
+        if !stamp.matches(FileStamp::from_path(&path)) {
             self.evict_path(&path);
             return self.enqueue_retry(path);
         }
+        self.retry_counts.remove(&path);
         let bytes = image.rgba8.len();
         if bytes > self.budget_bytes || self.budget_bytes == 0 {
             return false;
@@ -201,6 +224,7 @@ impl PrefetchPool {
         state.latest_generation = state.latest_generation.max(generation);
         let mut queued_any = false;
         for path in paths {
+            state.reset_retry_budget(&path);
             if state.touch_lru(&path) || state.in_flight.contains(&path) {
                 continue;
             }
@@ -327,5 +351,94 @@ fn worker_loop(inner: Arc<PoolInner>) {
         if requeued {
             inner.cv.notify_all();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rv_core::FormatKind;
+
+    fn test_image() -> Arc<DecodedImage> {
+        Arc::new(DecodedImage {
+            width: 1,
+            height: 1,
+            rgba8: vec![0, 0, 0, 255],
+            format: FormatKind::Png,
+        })
+    }
+
+    #[test]
+    fn enqueue_retry_caps_consecutive_retries_until_next_request() {
+        let mut state = PoolState::new(1024);
+        state.latest_generation = 9;
+        let path = PathBuf::from("changing.png");
+
+        assert!(state.enqueue_retry(path.clone()), "first retry is allowed");
+        let retry = state.queue.pop_front().expect("retry job queued");
+        assert_eq!(retry.path, path);
+        assert_eq!(retry.generation, 9);
+
+        assert!(
+            !state.enqueue_retry(path.clone()),
+            "consecutive retries beyond the per-round cap must be dropped"
+        );
+        assert!(state.queue.is_empty());
+        assert!(!state.in_flight.contains(&path));
+
+        state.reset_retry_budget(&path);
+        assert!(
+            state.enqueue_retry(path.clone()),
+            "a later request restores the retry budget"
+        );
+        assert_eq!(state.queue.len(), 1);
+    }
+
+    #[test]
+    fn untrusted_file_stamp_without_modified_is_never_trusted_or_cached() {
+        let untrusted = FileStamp {
+            len: 12,
+            modified: None,
+        };
+        assert!(!untrusted.is_trusted());
+        assert!(!untrusted.matches(Some(untrusted)));
+        assert!(!untrusted.matches(None));
+        let trusted = FileStamp {
+            len: 12,
+            modified: Some(SystemTime::UNIX_EPOCH),
+        };
+        assert!(trusted.is_trusted());
+        assert!(trusted.matches(Some(trusted)));
+
+        let mut state = PoolState::new(1024);
+        let path = PathBuf::from("stamp-less.png");
+        let requeued = state.insert_lru(path.clone(), test_image(), untrusted);
+        assert!(requeued);
+        assert!(state.lru.is_empty(), "untrusted stamp must not write cache");
+        assert_eq!(state.cached_bytes, 0);
+        assert!(state.queue.iter().any(|job| job.path == path));
+    }
+
+    #[test]
+    fn take_ready_rejects_untrusted_cached_stamp() {
+        let mut state = PoolState::new(1024);
+        let path = PathBuf::from("stamp-less-cached.png");
+        let stamp = FileStamp {
+            len: 4,
+            modified: None,
+        };
+        state.lru.push_back(CacheEntry {
+            path: path.clone(),
+            image: test_image(),
+            bytes: 4,
+            stamp,
+        });
+        state.cached_bytes = 4;
+
+        let (taken, requeued) = state.take_ready(&path);
+        assert!(taken.is_none());
+        assert!(requeued);
+        assert!(state.lru.is_empty());
+        assert_eq!(state.cached_bytes, 0);
     }
 }

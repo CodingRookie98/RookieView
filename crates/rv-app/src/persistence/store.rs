@@ -6,7 +6,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use rv_core::{
     AppConfig, AppPaths, BookmarkEntry, DeleteMode, EscAction, InputProfile, LanguagePreference,
@@ -32,12 +32,16 @@ pub struct ConfigLoadInfo {
 #[derive(Debug, Clone)]
 pub struct ConfigStore {
     paths: AppPaths,
+    io_lock: Arc<Mutex<()>>,
 }
 
 impl ConfigStore {
     /// Creates a new store targeting the supplied platform directories.
     pub fn new(paths: AppPaths) -> Self {
-        Self { paths }
+        Self {
+            paths,
+            io_lock: Arc::new(Mutex::new(())),
+        }
     }
 
     /// Returns the resolved application paths used by this store.
@@ -53,6 +57,11 @@ impl ConfigStore {
 
     /// Loads `config.json` and reports whether the file existed before loading.
     pub fn load_config_info(&self) -> ConfigLoadInfo {
+        let _io = self.lock_io();
+        self.load_config_info_locked()
+    }
+
+    fn load_config_info_locked(&self) -> ConfigLoadInfo {
         let path = self.paths.config_dir.join(CONFIG_FILE_NAME);
         let config_existed = fs::metadata(&path)
             .map(|meta| meta.is_file())
@@ -67,6 +76,11 @@ impl ConfigStore {
     /// Atomically writes `cfg` to `config.json` via a same-directory `.tmp` file.
     /// Unknown fields already present in the on-disk file are preserved.
     pub fn save_config(&self, cfg: &AppConfig) -> io::Result<()> {
+        let _io = self.lock_io();
+        self.save_config_locked(cfg)
+    }
+
+    fn save_config_locked(&self, cfg: &AppConfig) -> io::Result<()> {
         let path = self.paths.config_dir.join(CONFIG_FILE_NAME);
         let mut dto = AppConfigDto::from_domain(cfg);
         if let Ok(existing_bytes) = fs::read(&path)
@@ -77,9 +91,29 @@ impl ConfigStore {
         write_atomic_json(&path, &dto)
     }
 
+    /// Persists `cfg` and mirrors it into `live_config` under the config I/O lock.
+    ///
+    /// The lock order is always `io_lock` → `live_config`; the live config mutex is only
+    /// held for the short in-memory assignment so disk I/O never blocks UI readers.
+    pub fn save_config_and_sync_live(
+        &self,
+        cfg: &AppConfig,
+        live_config: &Mutex<AppConfig>,
+    ) -> io::Result<()> {
+        let _io = self.lock_io();
+        let saved = self.save_config_locked(cfg);
+        let mut live = match live_config.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *live = cfg.clone();
+        saved
+    }
+
     /// Loads `bookmarks.json`, backing up corrupt files to `bookmarks.json.bak`
     /// and falling back to an empty list.
     pub fn load_bookmarks(&self) -> Vec<BookmarkEntry> {
+        let _io = self.lock_io();
         let path = self.paths.data_dir.join(BOOKMARKS_FILE_NAME);
         load_json_with_backup(
             &path,
@@ -95,31 +129,71 @@ impl ConfigStore {
 
     /// Atomically writes `entries` to `bookmarks.json` via a same-directory `.tmp` file.
     pub fn save_bookmarks(&self, entries: &[BookmarkEntry]) -> io::Result<()> {
+        let _io = self.lock_io();
         let path = self.paths.data_dir.join(BOOKMARKS_FILE_NAME);
         let dtos: Vec<BookmarkEntryDto> =
             entries.iter().map(BookmarkEntryDto::from_domain).collect();
         write_atomic_json(&path, &dtos)
     }
+
+    fn lock_io(&self) -> std::sync::MutexGuard<'_, ()> {
+        match self.io_lock.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    fn write_last_seen_version_locked(&self, version: &str) -> io::Result<()> {
+        let path = self.paths.config_dir.join(CONFIG_FILE_NAME);
+        let mut object = match fs::read(&path) {
+            Ok(bytes) => parse_json_object(&bytes)?,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                let defaults = AppConfig {
+                    last_seen_version: Some(version.to_owned()),
+                    ..AppConfig::default()
+                };
+                return write_atomic_json(&path, &AppConfigDto::from_domain(&defaults));
+            }
+            Err(err) => return Err(err),
+        };
+        object.insert(
+            "last_seen_version".to_owned(),
+            serde_json::Value::String(version.to_owned()),
+        );
+        write_atomic_json(&path, &object)
+    }
 }
 
-/// Reloads config from disk, updates only `last_seen_version`, and saves it atomically.
+/// Patches only `last_seen_version` in `config.json` and saves it atomically.
 ///
-/// Holds `live_config` across the read-modify-write so a concurrent settings save cannot be
-/// lost, and so temporary CLI profile overrides held only in memory never reach disk.
+/// Corrupt or unreadable config files fail closed without renaming backups or writing disk.
+/// Disk I/O is serialized by the store's private I/O lock; `live_config` is locked only for
+/// the short in-memory update, preserving lock order `io_lock` → `live_config`.
 pub fn record_last_seen_version(
     store: &ConfigStore,
     live_config: &Mutex<AppConfig>,
     version: &str,
 ) -> io::Result<()> {
+    let _io = store.lock_io();
+    store.write_last_seen_version_locked(version)?;
     let mut live = match live_config.lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
     };
-    let mut on_disk = store.load_config_info().config;
-    on_disk.last_seen_version = Some(version.to_owned());
-    store.save_config(&on_disk)?;
     live.last_seen_version = Some(version.to_owned());
     Ok(())
+}
+
+fn parse_json_object(bytes: &[u8]) -> io::Result<serde_json::Map<String, serde_json::Value>> {
+    let value: serde_json::Value = serde_json::from_slice(bytes)
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    match value {
+        serde_json::Value::Object(object) => Ok(object),
+        _ => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "config.json root must be a JSON object",
+        )),
+    }
 }
 
 fn load_json_with_backup<T, D>(
@@ -745,5 +819,105 @@ mod tests {
         assert_eq!(live.theme, ThemePreference::Dark);
         assert_eq!(live.delete_mode, DeleteMode::Permanent);
         assert_eq!(live.last_seen_version.as_deref(), Some("0.1.4"));
+    }
+
+    #[test]
+    fn record_last_seen_version_rejects_corrupt_json_without_backup_or_write() {
+        let dir = TempDir::new("mark-seen-corrupt");
+        let paths = dir.app_paths();
+        fs::create_dir_all(&paths.config_dir).expect("create config dir");
+        let config_path = paths.config_dir.join(CONFIG_FILE_NAME);
+        let corrupt = b"{ this is not valid json";
+        fs::write(&config_path, corrupt).expect("write corrupt config");
+        let store = ConfigStore::new(paths.clone());
+        let live_config = Mutex::new(AppConfig {
+            last_seen_version: Some("0.1.0".to_owned()),
+            ..AppConfig::default()
+        });
+
+        let err = record_last_seen_version(&store, &live_config, "0.1.4")
+            .expect_err("corrupt config must fail closed");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            fs::read(&config_path).expect("read original corrupt bytes"),
+            corrupt
+        );
+        assert!(
+            !paths.config_dir.join("config.json.bak").exists(),
+            "last_seen_version update must never rename corrupt config to .bak"
+        );
+        assert_eq!(
+            live_config
+                .lock()
+                .expect("live config lock")
+                .last_seen_version
+                .as_deref(),
+            Some("0.1.0")
+        );
+    }
+
+    #[test]
+    fn record_last_seen_version_rejects_non_object_json_root() {
+        let dir = TempDir::new("mark-seen-array");
+        let paths = dir.app_paths();
+        fs::create_dir_all(&paths.config_dir).expect("create config dir");
+        let config_path = paths.config_dir.join(CONFIG_FILE_NAME);
+        let original = b"[1, 2, 3]";
+        fs::write(&config_path, original).expect("write array config");
+        let store = ConfigStore::new(paths.clone());
+        let live_config = Mutex::new(AppConfig {
+            last_seen_version: Some("0.1.0".to_owned()),
+            ..AppConfig::default()
+        });
+
+        let err = record_last_seen_version(&store, &live_config, "0.1.4")
+            .expect_err("non-object config root must fail closed");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(
+            fs::read(&config_path).expect("read original array bytes"),
+            original
+        );
+        assert!(!paths.config_dir.join("config.json.bak").exists());
+        assert_eq!(
+            live_config
+                .lock()
+                .expect("live config lock")
+                .last_seen_version
+                .as_deref(),
+            Some("0.1.0")
+        );
+    }
+
+    #[test]
+    fn record_last_seen_version_rejects_non_not_found_read_error() {
+        let dir = TempDir::new("mark-seen-read-error");
+        let paths = dir.app_paths();
+        let config_path = paths.config_dir.join(CONFIG_FILE_NAME);
+        fs::create_dir_all(&config_path).expect("create config.json directory");
+        let sentinel = config_path.join("sentinel.txt");
+        fs::write(&sentinel, b"keep").expect("write sentinel");
+        let store = ConfigStore::new(paths.clone());
+        let live_config = Mutex::new(AppConfig {
+            last_seen_version: Some("0.1.0".to_owned()),
+            ..AppConfig::default()
+        });
+
+        let err = record_last_seen_version(&store, &live_config, "0.1.4")
+            .expect_err("non-NotFound read error must fail closed");
+        assert_ne!(err.kind(), io::ErrorKind::NotFound);
+        assert!(config_path.is_dir());
+        assert_eq!(
+            fs::read(&sentinel).expect("read directory sentinel"),
+            b"keep"
+        );
+        assert!(!paths.config_dir.join("config.json.bak").exists());
+        assert_eq!(
+            live_config
+                .lock()
+                .expect("live config lock")
+                .last_seen_version
+                .as_deref(),
+            Some("0.1.0")
+        );
     }
 }

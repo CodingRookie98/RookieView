@@ -471,14 +471,9 @@ fn main() {
     let store_for_config = Arc::clone(&store);
     let live_for_persist = Arc::clone(&live_config);
     let persist_config: PersistConfigFn = Arc::new(move |next_cfg: &AppConfig| {
-        let mut guard = match live_for_persist.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        if let Err(err) = store_for_config.save_config(next_cfg) {
+        if let Err(err) = store_for_config.save_config_and_sync_live(next_cfg, &live_for_persist) {
             log::warn!("failed to save config: {err}");
         }
-        *guard = next_cfg.clone();
     });
 
     let logs_dir = app_paths.logs_dir;
