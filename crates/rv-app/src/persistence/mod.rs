@@ -3,4 +3,4 @@
 
 pub mod store;
 
-pub use store::{ConfigLoadInfo, ConfigStore};
+pub use store::{ConfigLoadInfo, ConfigStore, record_last_seen_version};

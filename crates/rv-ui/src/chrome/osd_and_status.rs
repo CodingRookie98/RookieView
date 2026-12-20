@@ -24,6 +24,12 @@ const UPDATE_NOTICE_ITEM_GAP: f32 = 8.0;
 const UPDATE_NOTICE_HEADLINE_WIDTH: f32 = 280.0;
 const UPDATE_NOTICE_BUTTON_WIDTHS: [f32; 3] = [110.0, 105.0, 75.0];
 const UPDATE_NOTICE_MAX_ROWS: f32 = 5.0;
+const UPDATE_NOTICE_WIDEST_BOX: f32 = 620.0;
+const EXIF_OVERLAY_RIGHT_EDGE: f32 = 12.0 + 270.0;
+const TOP_BANNER_EXIF_BREAKPOINT: f32 = UPDATE_NOTICE_WIDEST_BOX + 2.0 * EXIF_OVERLAY_RIGHT_EDGE;
+const WHATS_NEW_HEADLINE_WIDTH: f32 = 320.0;
+const WHATS_NEW_BUTTON_WIDTHS: [f32; 2] = [105.0, 75.0];
+const WHATS_NEW_MAX_ROWS: f32 = 4.0;
 
 /// Whether the non-modal update notice is currently rendered for `snap`.
 pub fn update_notice_visible(snap: &ViewSnapshot<'_>) -> bool {
@@ -77,6 +83,57 @@ pub fn update_notice_exif_clearance(view_w: f32, notice_visible: bool) -> f32 {
         return 0.0;
     }
     update_notice_reserved_height(view_w)
+}
+
+fn whats_new_reserved_height(view_w: f32) -> f32 {
+    let width = if view_w.is_finite() && view_w > 0.0 {
+        view_w
+    } else {
+        0.0
+    };
+    let horizontal_chrome = 2.0 * (UPDATE_NOTICE_HORIZONTAL_PADDING + UPDATE_NOTICE_BORDER_WIDTH);
+    let content_width = (width - horizontal_chrome).max(1.0);
+    let mut rows = 1.0_f32;
+    let mut row_used = 0.0_f32;
+    let mut extra_wrapped_rows = 0.0_f32;
+    let items = std::iter::once(WHATS_NEW_HEADLINE_WIDTH).chain(WHATS_NEW_BUTTON_WIDTHS);
+    for item_width in items {
+        extra_wrapped_rows += (item_width / content_width).ceil().max(1.0) - 1.0;
+        if row_used > 0.0 && row_used + UPDATE_NOTICE_ITEM_GAP + item_width > content_width {
+            rows += 1.0;
+            row_used = item_width;
+        } else {
+            if row_used > 0.0 {
+                row_used += UPDATE_NOTICE_ITEM_GAP;
+            }
+            row_used += item_width;
+        }
+    }
+    let total_rows = (rows + extra_wrapped_rows).clamp(1.0, WHATS_NEW_MAX_ROWS);
+    let box_chrome = 2.0 * (UPDATE_NOTICE_VERTICAL_PADDING + UPDATE_NOTICE_BORDER_WIDTH);
+    box_chrome + total_rows * UPDATE_NOTICE_ROW_HEIGHT + (total_rows - 1.0) * UPDATE_NOTICE_ROW_GAP
+}
+
+/// Conservative top offset keeping the EXIF card below visible update/What's New banners.
+pub fn top_banner_exif_clearance(
+    view_w: f32,
+    notice_visible: bool,
+    whats_new_visible: bool,
+) -> f32 {
+    if !view_w.is_finite() || view_w >= TOP_BANNER_EXIF_BREAKPOINT {
+        return 0.0;
+    }
+    let notice_height = if notice_visible {
+        update_notice_reserved_height(view_w)
+    } else {
+        0.0
+    };
+    let whats_new_height = if whats_new_visible {
+        whats_new_reserved_height(view_w)
+    } else {
+        0.0
+    };
+    notice_height + whats_new_height
 }
 
 pub(super) fn render_osd_and_toast(

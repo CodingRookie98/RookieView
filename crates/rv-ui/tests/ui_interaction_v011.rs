@@ -13,8 +13,8 @@ use rv_core::{DocumentList, ViewerSession};
 use rv_ui::i18n::{SUPPORTED_LOCALES, Translator};
 use rv_ui::{
     MoveFileError, ShellUiState, move_file_without_overwrite, open_map_url, scrubber_fill_fraction,
-    scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed, update_notice_exif_clearance,
-    update_notice_reserved_height,
+    scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed, top_banner_exif_clearance,
+    update_notice_exif_clearance, update_notice_reserved_height,
 };
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -376,6 +376,48 @@ fn update_notice_clearance_shifts_exif_only_when_notice_visible_and_narrow() {
         exif_top_with_clearance >= notice_top + reserved_640,
         "EXIF overlay must start below the reserved update-notice band"
     );
+}
+
+#[test]
+fn top_banner_clearance_handles_both_banners_across_mid_and_narrow_widths() {
+    for width in [900.0_f32, 640.0, 480.0, 360.0] {
+        assert_eq!(top_banner_exif_clearance(width, false, false), 0.0);
+        let notice = top_banner_exif_clearance(width, true, false);
+        let whats_new = top_banner_exif_clearance(width, false, true);
+        let both = top_banner_exif_clearance(width, true, true);
+
+        assert!(notice > 0.0, "notice needs clearance at {width}px");
+        assert!(whats_new > 0.0, "What's New needs clearance at {width}px");
+        assert_eq!(both, notice + whats_new);
+        if width <= 640.0 {
+            assert_eq!(notice, update_notice_exif_clearance(width, true));
+        }
+
+        // Both banners start at top_chrome + 8 while EXIF starts at top_chrome + 12.
+        assert!(12.0 + both >= 8.0 + notice + whats_new);
+        assert!(whats_new >= update_notice_reserved_height(width));
+    }
+
+    assert_eq!(top_banner_exif_clearance(1280.0, true, true), 0.0);
+    assert_eq!(top_banner_exif_clearance(1280.0, false, true), 0.0);
+    assert_eq!(
+        top_banner_exif_clearance(640.0, true, true),
+        top_banner_exif_clearance(480.0, true, true)
+            .min(top_banner_exif_clearance(640.0, true, true))
+    );
+    assert!(
+        top_banner_exif_clearance(360.0, true, true)
+            >= top_banner_exif_clearance(480.0, true, true)
+    );
+    for notice in [false, true] {
+        for whats_new in [false, true] {
+            assert_eq!(top_banner_exif_clearance(f32::NAN, notice, whats_new), 0.0);
+            assert_eq!(
+                top_banner_exif_clearance(f32::INFINITY, notice, whats_new),
+                0.0
+            );
+        }
+    }
 }
 
 #[test]

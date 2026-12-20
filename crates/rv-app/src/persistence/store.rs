@@ -6,6 +6,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use rv_core::{
     AppConfig, AppPaths, BookmarkEntry, DeleteMode, EscAction, InputProfile, LanguagePreference,
@@ -99,6 +100,26 @@ impl ConfigStore {
             entries.iter().map(BookmarkEntryDto::from_domain).collect();
         write_atomic_json(&path, &dtos)
     }
+}
+
+/// Reloads config from disk, updates only `last_seen_version`, and saves it atomically.
+///
+/// Holds `live_config` across the read-modify-write so a concurrent settings save cannot be
+/// lost, and so temporary CLI profile overrides held only in memory never reach disk.
+pub fn record_last_seen_version(
+    store: &ConfigStore,
+    live_config: &Mutex<AppConfig>,
+    version: &str,
+) -> io::Result<()> {
+    let mut live = match live_config.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    let mut on_disk = store.load_config_info().config;
+    on_disk.last_seen_version = Some(version.to_owned());
+    store.save_config(&on_disk)?;
+    live.last_seen_version = Some(version.to_owned());
+    Ok(())
 }
 
 fn load_json_with_backup<T, D>(
@@ -629,5 +650,100 @@ impl BookmarkEntryDto {
             label: self.label,
             added_unix_secs: self.added_unix_secs,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "rookieview-persistence-{label}-{}-{id}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("create persistence test temp dir");
+            Self { path }
+        }
+
+        fn app_paths(&self) -> AppPaths {
+            AppPaths {
+                config_dir: self.path.join("config"),
+                cache_dir: self.path.join("cache"),
+                data_dir: self.path.join("data"),
+                logs_dir: self.path.join("logs"),
+                is_portable: false,
+            }
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn record_last_seen_preserves_concurrent_save_extra_fields_and_disk_profile() {
+        let dir = TempDir::new("mark-seen");
+        let paths = dir.app_paths();
+        fs::create_dir_all(&paths.config_dir).expect("create config dir");
+        let config_path = paths.config_dir.join(CONFIG_FILE_NAME);
+        fs::write(
+            &config_path,
+            r##"{
+                "input_profile": "bandi_view_default",
+                "theme": "system",
+                "delete_mode": "recycle_bin",
+                "last_seen_version": "0.1.0",
+                "future_flag": {"enabled": true, "keep": [1, 2, 3]}
+            }"##,
+        )
+        .expect("write initial config");
+        let store = ConfigStore::new(paths);
+        let startup_cfg = store.load_config();
+
+        // A user save races the delayed mark-seen callback before it runs.
+        let user_cfg = AppConfig {
+            theme: ThemePreference::Dark,
+            delete_mode: DeleteMode::Permanent,
+            ..startup_cfg
+        };
+        store.save_config(&user_cfg).expect("save user settings");
+
+        // The live config may carry a temporary CLI profile override; disk must not inherit it.
+        let live_config = Mutex::new(AppConfig {
+            input_profile: InputProfile::ClassicZoom,
+            ..user_cfg
+        });
+        record_last_seen_version(&store, &live_config, "0.1.4").expect("record last seen");
+
+        let disk = store.load_config();
+        assert_eq!(disk.theme, ThemePreference::Dark);
+        assert_eq!(disk.delete_mode, DeleteMode::Permanent);
+        assert_eq!(disk.input_profile, InputProfile::BandiViewDefault);
+        assert_eq!(disk.last_seen_version.as_deref(), Some("0.1.4"));
+
+        let raw: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&config_path).expect("read saved config"))
+                .expect("parse saved config");
+        assert_eq!(raw["future_flag"]["enabled"], serde_json::json!(true));
+        assert_eq!(raw["future_flag"]["keep"], serde_json::json!([1, 2, 3]));
+
+        let live = live_config.lock().expect("live config lock");
+        assert_eq!(live.input_profile, InputProfile::ClassicZoom);
+        assert_eq!(live.theme, ThemePreference::Dark);
+        assert_eq!(live.delete_mode, DeleteMode::Permanent);
+        assert_eq!(live.last_seen_version.as_deref(), Some("0.1.4"));
     }
 }

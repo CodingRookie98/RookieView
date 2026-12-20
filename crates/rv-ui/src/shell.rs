@@ -48,11 +48,11 @@ use shell_effects::{
     rv_timing_enabled,
 };
 pub use shell_effects::{
-    ApplyUpdateFn, DeleteFileFn, NeighborPrefetcher, NoopTelemetry, OpenLogsDirFn,
-    PersistBookmarksFn, PersistConfigFn, PixelTransformFn, PrefetchedDecode, RestartAppFn,
-    SetAlwaysOnTopFn, ShellConfig, ShellTelemetry, SpawnWindowFn, StartUpdateDownloadFn,
-    SurfaceProviderInit, SurfaceProviderPoller, ToggleMaximizeFn, UpdateCheckerFn,
-    UpdateDownloadEvent, UpdateDownloadHandle,
+    ApplyUpdateFn, DeleteFileFn, ExitAutoApplyGate, NeighborPrefetcher, NoopTelemetry,
+    OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn, PixelTransformFn, PrefetchedDecode,
+    RestartAppFn, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
+    StartUpdateDownloadFn, SurfaceProviderInit, SurfaceProviderPoller, ToggleMaximizeFn,
+    UpdateCheckerFn, UpdateDownloadEvent, UpdateDownloadHandle, attempt_exit_auto_apply,
 };
 
 /// GPUI root view isolating GPUI 0.3.0 event handling, background task scheduling, and rendering.
@@ -87,6 +87,7 @@ pub struct ViewerShell {
     pub(super) auto_apply_on_exit_allowed: bool,
     pub(super) skip_next_exit_auto_apply: bool,
     pub(super) ready_update: Option<Arc<std::sync::Mutex<Option<rv_core::UpdateInfo>>>>,
+    pub(super) exit_auto_apply_gate: Arc<ExitAutoApplyGate>,
     pub(super) update_cancel: Option<Arc<AtomicBool>>,
     pub(super) update_download_task: Option<Task<()>>,
     persist_bookmarks: Option<PersistBookmarksFn>,
@@ -193,6 +194,7 @@ impl ViewerShell {
             auto_apply_on_exit_allowed: config.auto_apply_on_exit_allowed,
             skip_next_exit_auto_apply: false,
             ready_update: config.ready_update,
+            exit_auto_apply_gate: config.exit_auto_apply_gate,
             update_cancel: None,
             update_download_task: None,
             persist_bookmarks: config.persist_bookmarks,

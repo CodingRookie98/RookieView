@@ -122,6 +122,42 @@ pub type StartUpdateDownloadFn =
 /// Applies a verified update; `Ok(true)` means the shell should close so the helper runs.
 pub type ApplyUpdateFn = Arc<dyn Fn(&AppConfig, &UpdateInfo) -> Result<bool, String> + Send + Sync>;
 
+/// One-shot latch shared by the shell and app-quit hook for `AutoApplyOnExit`.
+#[derive(Debug, Default)]
+pub struct ExitAutoApplyGate {
+    attempted: AtomicBool,
+}
+
+impl ExitAutoApplyGate {
+    /// Creates a fresh, unclaimed exit gate.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn try_claim(&self) -> bool {
+        self.attempted
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+}
+
+/// Claims the exit auto-apply gate, consumes the ready update, and runs `apply` at most once.
+pub fn attempt_exit_auto_apply(
+    gate: &ExitAutoApplyGate,
+    ready_update: &Mutex<Option<UpdateInfo>>,
+    apply: impl FnOnce(&UpdateInfo) -> Result<bool, String>,
+) -> Option<(UpdateInfo, Result<bool, String>)> {
+    if !gate.try_claim() {
+        return None;
+    }
+    let info = ready_update
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take())?;
+    let result = apply(&info);
+    Some((info, result))
+}
+
 /// Restarts the app without an update; `Ok(true)` means the shell should close.
 pub type RestartAppFn = Arc<dyn Fn(&AppConfig) -> Result<bool, String> + Send + Sync>;
 
@@ -204,6 +240,7 @@ pub struct ShellConfig {
     pub startup_whats_new: WhatsNewPresentation,
     pub auto_apply_on_exit_allowed: bool,
     pub ready_update: Option<Arc<Mutex<Option<UpdateInfo>>>>,
+    pub exit_auto_apply_gate: Arc<ExitAutoApplyGate>,
     pub persist_bookmarks: Option<PersistBookmarksFn>,
     pub persist_config: Option<PersistConfigFn>,
     pub delete_file: Option<DeleteFileFn>,
@@ -243,6 +280,7 @@ impl ShellConfig {
             startup_whats_new: WhatsNewPresentation::None,
             auto_apply_on_exit_allowed: false,
             ready_update: None,
+            exit_auto_apply_gate: Arc::new(ExitAutoApplyGate::new()),
             persist_bookmarks: None,
             persist_config: None,
             delete_file: None,
@@ -892,19 +930,21 @@ impl ViewerShell {
         {
             return false;
         }
-        let Some(info) = self
-            .ready_update
-            .as_ref()
-            .and_then(|slot| slot.lock().ok().and_then(|mut guard| guard.take()))
-        else {
+        let Some(apply) = self.apply_update.clone() else {
             return false;
         };
-        let Some(apply) = self.apply_update.clone() else {
-            self.set_ready_update(Some(info));
+        let Some(ready_update) = self.ready_update.as_ref() else {
             return false;
         };
         let cfg = self.session.config().clone();
-        match apply(&cfg, &info) {
+        let Some((info, result)) =
+            attempt_exit_auto_apply(&self.exit_auto_apply_gate, ready_update, |info| {
+                apply(&cfg, info)
+            })
+        else {
+            return false;
+        };
+        match result {
             Ok(true) => {
                 self.session.on_update_state(UpdateState::Idle);
                 true
@@ -1309,5 +1349,44 @@ mod tests {
         assert_eq!(base, same);
         assert_ne!(base, next_anim);
         assert_ne!(base, light_theme);
+    }
+
+    fn test_update_info() -> UpdateInfo {
+        UpdateInfo {
+            version: "0.1.4".to_owned(),
+            channel: rv_core::UpdateChannel::Stable,
+            release_notes_url: "https://example.invalid/releases/v0.1.4".to_owned(),
+            assets: std::collections::BTreeMap::new(),
+            notes: None,
+        }
+    }
+
+    #[test]
+    fn exit_auto_apply_gate_blocks_quit_hook_retry_after_false_or_error() {
+        for outcome in [Ok(false), Err("installer failed".to_owned())] {
+            let gate = ExitAutoApplyGate::new();
+            let ready = Mutex::new(Some(test_update_info()));
+            let calls = std::sync::atomic::AtomicUsize::new(0);
+
+            let (info, result) = attempt_exit_auto_apply(&gate, &ready, |_| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                outcome.clone()
+            })
+            .expect("first ExitApp attempt must be allowed");
+            assert_eq!(result, outcome);
+            if result != Ok(true) {
+                *ready.lock().expect("ready update slot") = Some(info);
+            }
+
+            let second = attempt_exit_auto_apply(&gate, &ready, |_| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(true)
+            });
+            assert!(
+                second.is_none(),
+                "quit hook must not retry the same exit cycle"
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+        }
     }
 }

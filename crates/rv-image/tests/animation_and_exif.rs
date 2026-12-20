@@ -470,3 +470,56 @@ fn prefetch_pool_enforces_memory_budget_and_cancels_stale_generations() {
     }
     assert!(pool.take_if_ready(&stale).is_none());
 }
+
+#[test]
+fn prefetch_pool_evicts_hot_replaced_file_instead_of_serving_stale_pixels() {
+    let dir = TempDir::new("prefetch_hot_replace");
+    let make_png = |name: &str, w: u32, h: u32, rgb: [u8; 3]| -> PathBuf {
+        let img = DynamicImage::ImageRgb8(image::RgbImage::from_pixel(w, h, image::Rgb(rgb)));
+        let mut buf = Cursor::new(Vec::new());
+        img.write_to(&mut buf, ImageFormat::Png).unwrap();
+        dir.write(name, buf.get_ref())
+    };
+
+    let path = make_png("hot.png", 20, 20, [200, 0, 0]);
+    let pool = PrefetchPool::new(4 * 4096 * 4096);
+    pool.request_neighbors(1, vec![path.clone()]);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while pool.cached_count() == 0 {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for initial cache"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(pool.take_if_ready(&path).expect("initial image").width, 20);
+
+    // Refill the cache, then replace the same path with a different-sized image.
+    pool.request_neighbors(2, vec![path.clone()]);
+    while pool.cached_count() == 0 {
+        assert!(Instant::now() < deadline, "timed out waiting for refill");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    make_png("hot.png", 40, 40, [0, 0, 200]);
+
+    if let Some(cached) = pool.take_if_ready(&path) {
+        assert_eq!(
+            (cached.width, cached.height),
+            (40, 40),
+            "hot replacement must never return the stale image"
+        );
+    } else {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(fresh) = pool.take_if_ready(&path) {
+                assert_eq!((fresh.width, fresh.height), (40, 40));
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for requeued replacement decode"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}

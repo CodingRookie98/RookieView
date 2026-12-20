@@ -17,7 +17,7 @@ use gpui::{
 };
 use gpui_platform::application;
 use rv_app::logging::{init_logging, install_panic_hook, redact_path_for_log};
-use rv_app::persistence::ConfigStore;
+use rv_app::persistence::{ConfigStore, record_last_seen_version};
 use rv_app::platform::paths::resolve_app_paths;
 use rv_app::updater::{
     UpdateChecker, UreqTransport, cleanup_after_update, cleanup_partial_downloads,
@@ -45,10 +45,10 @@ use rv_render::wgpu_engine::{
 use rv_ui::open_directory_in_os;
 use rv_ui::presenter::{SurfaceFrame, SurfaceRenderRequest, ViewportSurfaceProvider};
 use rv_ui::shell::{
-    ApplyUpdateFn, NeighborPrefetcher, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn,
-    PrefetchedDecode, RestartAppFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
+    ApplyUpdateFn, ExitAutoApplyGate, NeighborPrefetcher, OpenLogsDirFn, PersistBookmarksFn,
+    PersistConfigFn, PrefetchedDecode, RestartAppFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
     StartUpdateDownloadFn, SurfaceProviderInit, SurfaceProviderPoller, UpdateCheckerFn,
-    ViewerShell,
+    ViewerShell, attempt_exit_auto_apply,
 };
 use timing::TimingTrace;
 
@@ -536,6 +536,7 @@ struct AppRuntime {
     restart_app: Option<RestartAppFn>,
     auto_apply_on_exit_allowed: bool,
     ready_update: Arc<std::sync::Mutex<Option<UpdateInfo>>>,
+    exit_auto_apply_gate: Arc<ExitAutoApplyGate>,
     stable_startup_cleanup: Option<Arc<dyn Fn() + Send + Sync>>,
     mark_seen_callback: Option<Arc<dyn Fn() + Send + Sync>>,
     persist_bookmarks: PersistBookmarksFn,
@@ -670,6 +671,7 @@ fn open_viewer_window(
         startup_whats_new,
         auto_apply_on_exit_allowed: runtime.auto_apply_on_exit_allowed,
         ready_update: Some(Arc::clone(&runtime.ready_update)),
+        exit_auto_apply_gate: Arc::clone(&runtime.exit_auto_apply_gate),
         persist_bookmarks: Some(Arc::clone(&runtime.persist_bookmarks)),
         persist_config: Some(Arc::clone(&runtime.persist_config)),
         delete_file: Some(delete_file),
@@ -752,7 +754,7 @@ fn main() {
     let config_existed = load_info.config_existed;
     let loaded_config = load_info.config;
     let prior_last_seen = loaded_config.last_seen_version.clone();
-    let mut cfg = apply_profile_override(loaded_config.clone(), cli.profile_override);
+    let mut cfg = apply_profile_override(loaded_config, cli.profile_override);
     let current_version = env!("CARGO_PKG_VERSION");
     let startup_whats_new = decide_whats_new_presentation(
         current_version,
@@ -775,12 +777,13 @@ fn main() {
     if seen_marker_needed {
         cfg.last_seen_version = Some(current_version.to_owned());
     }
+    let live_config: Arc<std::sync::Mutex<AppConfig>> =
+        Arc::new(std::sync::Mutex::new(cfg.clone()));
     let mark_seen_callback: Option<Arc<dyn Fn() + Send + Sync>> = if seen_marker_needed {
         let store_seen = Arc::clone(&store);
-        let mut on_disk_cfg = loaded_config;
-        on_disk_cfg.last_seen_version = Some(current_version.to_owned());
+        let live_seen = Arc::clone(&live_config);
         Some(Arc::new(move || {
-            if let Err(err) = store_seen.save_config(&on_disk_cfg) {
+            if let Err(err) = record_last_seen_version(&store_seen, &live_seen, current_version) {
                 log::warn!("failed to record last_seen_version: {err}");
             }
         }))
@@ -797,8 +800,7 @@ fn main() {
     };
     let ready_update: Arc<std::sync::Mutex<Option<UpdateInfo>>> =
         Arc::new(std::sync::Mutex::new(None));
-    let live_config: Arc<std::sync::Mutex<AppConfig>> =
-        Arc::new(std::sync::Mutex::new(cfg.clone()));
+    let exit_auto_apply_gate = Arc::new(ExitAutoApplyGate::new());
 
     let decoder: Arc<dyn ImageDecoder> = Arc::new(DefaultDecoder);
     let (session, initial_effects) =
@@ -858,12 +860,14 @@ fn main() {
     let store_for_config = Arc::clone(&store);
     let live_for_persist = Arc::clone(&live_config);
     let persist_config: PersistConfigFn = Arc::new(move |next_cfg: &AppConfig| {
+        let mut guard = match live_for_persist.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
         if let Err(err) = store_for_config.save_config(next_cfg) {
             log::warn!("failed to save config: {err}");
         }
-        if let Ok(mut guard) = live_for_persist.lock() {
-            *guard = next_cfg.clone();
-        }
+        *guard = next_cfg.clone();
     });
 
     let logs_dir = app_paths.logs_dir;
@@ -924,6 +928,7 @@ fn main() {
         restart_app: Some(restart_app),
         auto_apply_on_exit_allowed: install_kind.can_auto_apply_on_exit(),
         ready_update: Arc::clone(&ready_update),
+        exit_auto_apply_gate: Arc::clone(&exit_auto_apply_gate),
         stable_startup_cleanup,
         mark_seen_callback,
         persist_bookmarks,
@@ -939,6 +944,7 @@ fn main() {
     let mut initial_state = Some((session, initial_effects, prefetched));
     let mut initial_update = initial_update_rx;
     let ready_for_quit = Arc::clone(&ready_update);
+    let exit_gate_for_quit = Arc::clone(&exit_auto_apply_gate);
     let config_for_quit = Arc::clone(&live_config);
     let single_for_quit = Arc::clone(&single_instance);
     let exe_for_quit = exe_path;
@@ -949,17 +955,15 @@ fn main() {
                 .lock()
                 .map(|config| config.update_mode.auto_apply_on_exit())
                 .unwrap_or(false);
-            if auto_apply_mode && install_kind.can_auto_apply_on_exit() {
-                let info = ready_for_quit
-                    .lock()
-                    .ok()
-                    .and_then(|mut guard| guard.take());
-                if let Some(info) = info
-                    && let Err(err) =
-                        apply_update_runtime(install_kind, &exe_for_quit, &single_for_quit, &info)
-                {
-                    log::warn!("failed to apply update on quit: {err}");
-                }
+            if auto_apply_mode
+                && install_kind.can_auto_apply_on_exit()
+                && let Some((_info, result)) =
+                    attempt_exit_auto_apply(&exit_gate_for_quit, &ready_for_quit, |info| {
+                        apply_update_runtime(install_kind, &exe_for_quit, &single_for_quit, info)
+                    })
+                && let Err(err) = result
+            {
+                log::warn!("failed to apply update on quit: {err}");
             }
             async {}
         })

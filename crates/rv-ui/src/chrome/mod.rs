@@ -30,8 +30,9 @@ pub use hover_bar::{
 };
 pub use menubar::{MenuVisibility, visible_menu_items};
 pub use osd_and_status::{
-    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, update_notice_exif_clearance,
-    update_notice_reserved_height, update_notice_visible, whats_new_banner_visible,
+    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, top_banner_exif_clearance,
+    update_notice_exif_clearance, update_notice_reserved_height, update_notice_visible,
+    whats_new_banner_visible,
 };
 
 /// Whether a top-bar dropdown/panel should be rendered (independent of chrome visibility).

@@ -2,9 +2,11 @@
 //! Bounded 2-thread background image prefetch pool with strict LRU byte budget.
 
 use std::collections::{HashSet, VecDeque};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
+use std::time::SystemTime;
 
 use rv_core::DecodedImage;
 
@@ -24,6 +26,22 @@ struct CacheEntry {
     path: PathBuf,
     image: Arc<DecodedImage>,
     bytes: usize,
+    stamp: FileStamp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+impl FileStamp {
+    fn from_path(path: &Path) -> Option<Self> {
+        fs::metadata(path).ok().map(|meta| Self {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -35,6 +53,7 @@ struct PoolState {
     lru: VecDeque<CacheEntry>,
     cached_bytes: usize,
     budget_bytes: usize,
+    latest_generation: u64,
 }
 
 impl PoolState {
@@ -47,6 +66,7 @@ impl PoolState {
             lru: VecDeque::new(),
             cached_bytes: 0,
             budget_bytes,
+            latest_generation: 0,
         }
     }
 
@@ -54,29 +74,67 @@ impl PoolState {
         let Some(pos) = self.lru.iter().position(|entry| entry.path == path) else {
             return false;
         };
+        let current = FileStamp::from_path(path);
+        let matches = self
+            .lru
+            .get(pos)
+            .is_some_and(|entry| current.is_some_and(|stamp| stamp == entry.stamp));
+        if !matches {
+            self.evict_path(path);
+            return false;
+        }
         if let Some(entry) = self.lru.remove(pos) {
             self.lru.push_back(entry);
         }
         true
     }
 
-    fn remove_cached(&mut self, path: &Path) -> Option<Arc<DecodedImage>> {
-        let pos = self.lru.iter().position(|entry| entry.path == path)?;
-        let entry = self.lru.remove(pos)?;
-        self.cached_bytes = self.cached_bytes.saturating_sub(entry.bytes);
-        Some(entry.image)
+    fn evict_path(&mut self, path: &Path) {
+        if let Some(pos) = self.lru.iter().position(|entry| entry.path == path)
+            && let Some(entry) = self.lru.remove(pos)
+        {
+            self.cached_bytes = self.cached_bytes.saturating_sub(entry.bytes);
+        }
     }
 
-    fn insert_lru(&mut self, path: PathBuf, image: Arc<DecodedImage>) {
+    fn enqueue_retry(&mut self, path: PathBuf) -> bool {
+        if self.shutdown
+            || self.in_flight.contains(&path)
+            || self.queue.iter().any(|job| job.path == path)
+        {
+            return false;
+        }
+        let generation = self.latest_generation.max(self.min_valid_gen);
+        self.queue.push_back(PrefetchJob { generation, path });
+        true
+    }
+
+    fn take_ready(&mut self, path: &Path) -> (Option<Arc<DecodedImage>>, bool) {
+        let Some(pos) = self.lru.iter().position(|entry| entry.path == path) else {
+            return (None, false);
+        };
+        let Some(entry) = self.lru.remove(pos) else {
+            return (None, false);
+        };
+        self.cached_bytes = self.cached_bytes.saturating_sub(entry.bytes);
+        let matches = FileStamp::from_path(path).is_some_and(|stamp| stamp == entry.stamp);
+        if matches {
+            (Some(entry.image), false)
+        } else {
+            (None, self.enqueue_retry(path.to_path_buf()))
+        }
+    }
+
+    fn insert_lru(&mut self, path: PathBuf, image: Arc<DecodedImage>, stamp: FileStamp) -> bool {
+        if FileStamp::from_path(&path) != Some(stamp) {
+            self.evict_path(&path);
+            return self.enqueue_retry(path);
+        }
         let bytes = image.rgba8.len();
         if bytes > self.budget_bytes || self.budget_bytes == 0 {
-            return;
+            return false;
         }
-        if let Some(existing_pos) = self.lru.iter().position(|entry| entry.path == path)
-            && let Some(old) = self.lru.remove(existing_pos)
-        {
-            self.cached_bytes = self.cached_bytes.saturating_sub(old.bytes);
-        }
+        self.evict_path(&path);
         while self.cached_bytes.saturating_add(bytes) > self.budget_bytes {
             let Some(evicted) = self.lru.pop_front() else {
                 break;
@@ -84,7 +142,13 @@ impl PoolState {
             self.cached_bytes = self.cached_bytes.saturating_sub(evicted.bytes);
         }
         self.cached_bytes = self.cached_bytes.saturating_add(bytes);
-        self.lru.push_back(CacheEntry { path, image, bytes });
+        self.lru.push_back(CacheEntry {
+            path,
+            image,
+            bytes,
+            stamp,
+        });
+        false
     }
 }
 
@@ -134,6 +198,7 @@ impl PrefetchPool {
         if state.shutdown || generation < state.min_valid_gen {
             return;
         }
+        state.latest_generation = state.latest_generation.max(generation);
         let mut queued_any = false;
         for path in paths {
             if state.touch_lru(&path) || state.in_flight.contains(&path) {
@@ -159,7 +224,12 @@ impl PrefetchPool {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
-        state.remove_cached(path)
+        let (image, requeued) = state.take_ready(path);
+        drop(state);
+        if requeued {
+            self.inner.cv.notify_all();
+        }
+        image
     }
 
     /// Cancel all queued or in-flight prefetch jobs older than `generation`.
@@ -170,6 +240,7 @@ impl PrefetchPool {
         };
         if generation > state.min_valid_gen {
             state.min_valid_gen = generation;
+            state.latest_generation = state.latest_generation.max(generation);
             state.queue.retain(|job| job.generation >= generation);
         }
     }
@@ -235,18 +306,26 @@ fn worker_loop(inner: Arc<PoolInner>) {
             }
         };
 
+        let stamp_before = FileStamp::from_path(&job.path);
         let decoded = crate::decode_path(&job.path);
-
-        let mut state = match inner.state.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        };
-        state.in_flight.remove(&job.path);
-        if state.shutdown || job.generation < state.min_valid_gen {
-            continue;
+        let mut requeued = false;
+        {
+            let mut state = match inner.state.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            state.in_flight.remove(&job.path);
+            if state.shutdown || job.generation < state.min_valid_gen {
+                continue;
+            }
+            if let Ok(image) = decoded
+                && let Some(stamp) = stamp_before
+            {
+                requeued = state.insert_lru(job.path, Arc::new(image), stamp);
+            }
         }
-        if let Ok(image) = decoded {
-            state.insert_lru(job.path, Arc::new(image));
+        if requeued {
+            inner.cv.notify_all();
         }
     }
 }
