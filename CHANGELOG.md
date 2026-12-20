@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-12-20
+
+Maintenance patch: fixes four small defects, splits five oversized production modules without behavior changes, and prepares the `0.1.4` release metadata.
+
+### Added
+
+- **Regression coverage**: added deterministic tests for last-seen disk merge/preservation, the one-shot exit auto-apply gate, combined update notice / What's New EXIF clearance, and hot-replaced prefetch cache invalidation.
+
+### Changed
+
+- **Module layout**: pure-move splits of `shell_effects.rs`, `main.rs`, `session.rs`, `shell.rs`, and `shell_actions.rs` into focused submodules; all production `.rs` files remain below 1,000 lines and the five split files are at or below 850 lines, with no public API or behavior change.
+- **Release metadata**: bumped the workspace version to `0.1.4`; synced the Windows installer default `AppVersion`, README badges, changelog, and bilingual embedded release notes (`release-notes/v0.1.4.json`). No dependencies were added or upgraded.
+
+### Fixed
+
+- **Delayed last-seen marker (`BL-039`)**: the marker now reloads the current on-disk config, updates only `last_seen_version`, preserves concurrent settings changes and unknown fields, never writes temporary `--profile` overrides, and synchronizes `live_config`.
+- **Duplicate exit-time auto-apply (`BL-040`)**: a shared one-shot gate ensures `AutoApplyOnExit` is attempted at most once per exit cycle, including `Ok(false)` external-link fallback and error paths, while manual retry behavior remains intact.
+- **EXIF overlay clearance (`BL-045`)**: the top-left EXIF card now avoids both the update notice and the What's New banner at medium/narrow widths (including stacked banners), while the legacy `update_notice_exif_clearance` helper remains compatible.
+- **Prefetch hot replacement (`BL-011`)**: cached images now carry a file size/modification stamp; stale or unreadable entries are evicted and queued for decoding instead of returning old pixels after an on-disk replacement.
+
 ## [0.1.3] - 2026-12-20
 
 Delete the currently previewed image safely: Recycle Bin first, explicit confirmation for irreversible actions, and no silent fallback to permanent deletion.

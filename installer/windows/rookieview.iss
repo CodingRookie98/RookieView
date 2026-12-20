@@ -6,7 +6,7 @@
 ; is written only by this installer via [Registry]; the app itself never touches the registry.
 
 #ifndef AppVersion
-#define AppVersion "0.1.3"
+#define AppVersion "0.1.4"
 #endif
 
 #ifndef RepoRoot

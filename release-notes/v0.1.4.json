@@ -1,0 +1,34 @@
+{
+  "version": "0.1.4",
+  "published_at": "2026-12-20T00:00:00Z",
+  "en": {
+    "added": [
+      "Regression coverage for last-seen config merging, exit-time auto-apply gating, combined update/What's New banner clearance, and hot-replaced prefetch cache invalidation."
+    ],
+    "changed": [
+      "Split five oversized production Rust modules into focused submodules with no behavior or public API changes; all production .rs files are now below 1,000 lines.",
+      "Bumped the workspace and Windows installer version to 0.1.4, synced bilingual README badges, and refreshed embedded release notes. No dependencies were added or upgraded."
+    ],
+    "fixed": [
+      "The delayed last_seen_version marker now reloads the current config from disk, updates only that field, preserves concurrent settings and unknown fields, and never writes temporary --profile overrides.",
+      "AutoApplyOnExit now uses a shared one-shot exit gate, so an external-link fallback or error no longer repeats the apply attempt during the same quit cycle.",
+      "The EXIF overlay now stays clear of both the update notice and the What's New banner at medium and narrow window widths, including when both banners are visible.",
+      "The prefetch cache now validates file size and modification time before use; replaced files are evicted and queued for fresh decoding instead of returning stale pixels."
+    ]
+  },
+  "zh-CN": {
+    "added": [
+      "新增回归测试，覆盖 last_seen_version 磁盘合并、退出时自动应用一次性门闩、更新提示与 What's New 横幅组合避让，以及预取缓存的同名文件热替换失效。"
+    ],
+    "changed": [
+      "将五个超长生产 Rust 模块纯搬运拆分为聚焦子模块，不改变行为与公共 API；所有生产 .rs 文件均低于 1,000 行。",
+      "工作区与 Windows 安装器版本升至 0.1.4，同步双语 README 徽章并刷新内嵌更新说明；未新增或升级任何依赖。"
+    ],
+    "fixed": [
+      "延迟写入的 last_seen_version 标记现在会从磁盘重读当前配置，仅更新该字段，保留并发保存的设置与未知字段，且绝不写入临时 --profile 覆盖。",
+      "AutoApplyOnExit 现在使用共享的一次性退出门闩，外链回退或失败后不会在同一退出周期内重复尝试自动应用。",
+      "EXIF 浮层现在会在中窄窗口下同时避让更新提示条与 What's New 横幅，两者叠加显示时也不会重叠。",
+      "预取缓存现在在取用前校验文件大小与修改时间；同名文件被替换后会驱逐旧条目并重新排队解码，不再返回旧图像像素。"
+    ]
+  }
+}

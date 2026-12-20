@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.3-blue" alt="Version v0.1.3" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.1.4-blue" alt="Version v0.1.4" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** is an open-source local image viewer focused on fast startup, sharp GPU-accelerated rendering, keyboard-first workflows, and zero telemetry. Its long-term clean-room feature baseline targets **BandiView v8.06 Professional** (`Build 35311`, see [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)).
 
 - **Author**: `CodingRookie98` · **Repository**: [https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **Stage**: `v0.1.3` (Windows x64 daily-driver release; evolves through `0.x.0` until `1.0.0` stability)
+- **Stage**: `v0.1.4` (Windows x64 maintenance patch; evolves through `0.x.0` until `1.0.0` stability)
 
 ---
 
@@ -57,12 +57,12 @@
 | Platform | Status | Notes |
 | :--- | :---: | :--- |
 | **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User / Per-Machine installer, portable zip, and CLI companion verified |
-| **Linux (`x86_64`)** | **Paused / Experimental** | No official Linux support in `v0.1.3`. Build & XDG install scripts (`K1`/`K2`) passed in WSL2, while GUI visual/interaction acceptance (`K3`) is deferred (`BL-024`) |
+| **Linux (`x86_64`)** | **Paused / Experimental** | No official Linux support in `v0.1.4`. Build & XDG install scripts (`K1`/`K2`) passed in WSL2, while GUI visual/interaction acceptance (`K3`) is deferred (`BL-024`) |
 | **macOS** | **Not yet supported** | No test hardware yet; core crates (`rv-core` / `rv-image`) remain pure Rust and platform-free |
 
 ---
 
-## Implemented Features (`v0.1.3`)
+## Implemented Features (`v0.1.4`)
 
 ### Image Decoding & Browsing
 - **10 image formats**: PNG, JPEG (`.jpg` / `.jpeg`), BMP, WebP, GIF, TIFF, ICO, TGA, QOI, and PNM (via `image 0.25.10`), with automatic **EXIF orientation** correction and non-crashing error handling for corrupted, empty, fake, or oversized inputs.
@@ -103,7 +103,7 @@
 
 ## Roadmap (Planned Features)
 
-`v0.1.3` delivered safe current-image deletion (Recycle Bin default with explicit confirmations) on top of the `v0.1.2` Settings center, signed self-updater, and bilingual release notes. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
+`v0.1.4` is a maintenance patch that fixes four small reliability defects and splits oversized modules on top of the `v0.1.3` safe-deletion release. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
@@ -121,13 +121,13 @@
 
 - **Requirements**: Windows 10 / Windows 11 (`x86_64`) with **Microsoft Visual C++ 2015–2022 Redistributable (x64)** (`VCRUNTIME140.dll`); setup detects missing runtime and guides you to Microsoft's official download page.
   - *Why dynamic CRT (`/MD`)?* Most Windows PCs already have it installed, and keeping `/MD` enables clean integration with native C/C++ decoders (such as `LibRaw`) in `v0.2.0+` without cross-DLL heap conflicts.
-- **Installer** (`RookieView-v0.1.3-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall. Optional **Shell integration** tasks add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate (it never takes over existing default associations). The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
-- **Portable** (`RookieView-v0.1.3-win-x64.zip`): Unzip anywhere; ships with `portable.flag` and `rookieview-updater.exe` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries.
+- **Installer** (`RookieView-v0.1.4-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall. Optional **Shell integration** tasks add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate (it never takes over existing default associations). The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
+- **Portable** (`RookieView-v0.1.4-win-x64.zip`): Unzip anywhere; ships with `portable.flag` and `rookieview-updater.exe` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries.
 - **Scripted version check**: Use `rookieview-cli.exe --version`.
 
 Full directory layout, log redaction rules, and uninstall behavior: [docs/guides/installation-and-data.md](docs/guides/installation-and-data.md).
 
-> **Linux users**: Official Linux support is paused in `v0.1.3`. The repository still retains `installer/linux/install-user.sh` for developers who want to compile from source experimentally.
+> **Linux users**: Official Linux support is paused in `v0.1.4`. The repository still retains `installer/linux/install-user.sh` for developers who want to compile from source experimentally.
 
 ---
 
