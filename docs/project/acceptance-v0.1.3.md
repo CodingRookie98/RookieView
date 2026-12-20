@@ -52,3 +52,32 @@
 - **确认缺陷 `BL-044`（已在本版本 `v0.1.3` 修复并验证）**: 空状态曾仍渲染 EXIF 浮层。`rv-ui/src/chrome/exif_overlay.rs` 原仅判断 `exif_visible && has_list`，删除末张图回空屏（或空目录列表）时 `has_list=true` 但无当前文件，左上角显示“未知文件/Unknown”卡片；深/浅主题、中/英文均实机复现，`main` 基线已存在。修复为提取 `exif_overlay_visible()` 并要求 `current_path.is_some()`（`exif_visible && has_list && current_path.is_some()`）；先写失败回归测试 `exif_overlay_hides_for_empty_list_and_shows_for_current_image` 再转绿。`local-check.ps1`、WSL2 K1/deny 复跑全通过；release 二进制 CUA 实测删除唯一图片后空屏仅显示空目录提示与“已永久删除”Toast，不再出现“未知文件”卡片。`release-notes/v0.1.3.json` 与 `CHANGELOG.md` 已补 Fixed 条目。
 - **代码级风险 `BL-045`（建议下个版本 `v0.2.0`，可提前）**: `update_notice_exif_clearance` 仅在 `view_w <= 640` 时避让更新提示条（`osd_and_status.rs:72-80`），且 What's New 横幅未纳入 EXIF 避让；中窄宽度下更新提示/升级后横幅可见时理论上可能与 EXIF 卡重叠。属 `v0.1.2` 既有布局逻辑，本次未触发对应运行时状态、未实机复现；仅 UI 布局风险，不涉及数据安全，可随 `v0.2.0` 统一顶部浮层避让模型一并处理。
 
+## 6. 发版前增量 QA 与制品指纹（2026-12-20）
+
+### 6.1 自动化与安装/升级专项
+
+| 检查 | 结果 | 证据摘要 |
+| :--- | :---: | :--- |
+| `scripts/qa/s3-acceptance.ps1`（`target/release/rookieview.exe`） | PASS 4/4 | 12 张混合格式图 natural sort，`End/Home/Left/Right/PageDown/PageUp` 全部命中预期标题；missing/corrupt 错误保护 2/2 存活并诊断；残进程 0、临时目录已清理 |
+| `scripts/qa/v010-smoke.ps1 -Runs 3` | PASS | T-03 median 772.6ms / worst 839.7ms（≤1000/1500）；T-05 Peak WorkingSet 368.87 MiB（≤512）；T-06 steady GPU p95 8.331ms（≤16.7）；zoom/pan/Esc 全 PASS、残进程 0 |
+| `scripts/qa/s2-acceptance.ps1 -Runs 3` | PASS 4/4 | `--version` = `RookieView 0.1.3`；T-03 median 765ms / worst 801.1ms（6000×4000 24MP）；缩放注入 12 步/9 个不同值；残进程 0 |
+| `scripts/qa/v011-shell-registration.ps1`（v0.1.3 setup） | PASS 19/19 | silent Per-User 安装/卸载退出 0；`Applications\rookieview.exe` + 10 ProgID + 16 OpenWithProgids + Capabilities + 16 文件级联菜单 + Directory 级联菜单注册正确；默认关联未改；卸载清理全部键并保留用户数据 sentinel；便携 CLI 输出 `RookieView 0.1.3` 且零注册表写入 |
+| v0.1.2→v0.1.3 升级与便携更新 QA（由 `v012-updater-and-installer.ps1` 在临时副本按版本替换后运行） | PASS 6/6 | v0.1.2 静默安装成功；`/CURRENTUSER /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /RVPOSTUPDATE=1` 静默升级到 0.1.3 并自动启动、写入 `last_seen_version=0.1.3`，配置 sentinel/未知字段保留，AppMutex 存在；静默卸载移除程序并保留用户数据；便携 zip 含 PE 子系统 2 且无 UPX 的 updater；白名单替换后 exe 哈希更新、`portable.flag/data/user-note` 哈希不变、`.old` 与 staged 清理完成 |
+| 本地最终门禁（`7808d7e` 内容） | PASS | `local-check.ps1` 全通过（305 passed / 0 failed / 1 ignored GPU）；双目标 `cargo-deny --locked check` 四项 ok；WSL2 `cargo test --workspace --locked` 退出 0（40 块 ok）+ deny ok；`cargo-audit` 退出 0（2 个既有 unmaintained warning：`paste`、`ttf-parser`）；发布清单生成器单测 17 tests OK |
+
+### 6.2 Windows 制品（本机 Inno Setup 6.7.1 构建，未提交 `dist/`）
+
+| 产物 | 字节数 | SHA-256 |
+| :--- | ---: | :--- |
+| `dist/RookieView-v0.1.3-win-x64-setup.exe` | 9,904,743 | `96f6bfa823e14a79af4d498eaf726a19c072110154cdb9e0c81ddd193ebbd4d9` |
+| `dist/RookieView-v0.1.3-win-x64.zip` | 12,112,651 | `c1e933b96bcae59fc10c2c7e54c64714c5f5672088543702034ae9c93cb95c3d` |
+| `dist/SHA256SUMS.txt` | 198 | `c5ca8d87652892928312a47ae8c3906df8080cc3e64e8b01a147aba00c31dbb5` |
+
+- `package-win.ps1 -Version 0.1.3` 退出 0；setup `ProductVersion=0.1.3`；portable ZIP 清单 9 项：`rookieview.exe`(28,264,960)、`rookieview-cli.exe`(402,944)、`rookieview-updater.exe`(587,776)、`portable.flag`(0)、`LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`THIRD_PARTY_LICENSES.txt`、`ATTRIBUTION.md`。
+
+### 6.3 验收范围说明
+
+- 本次为 `v0.1.3` 补丁版本，按本计划 §5 的定向门禁执行：L0/L1、删除流程 L2/L3 场景、WSL2 K1、双轮独立对抗审查均已清零；未逐项重跑 Tier 3 `A–F` 23 项手工清单，相关未改行为以 `v0.1.2` 基线验收与本次自动化/单元契约覆盖。未在本机重跑的项目包括：`F4` 真实 Explorer OLE 拖放、`A2` 标题栏拖拽四按钮、`C` 全屏滑出标题栏、`F1–F3` 完整交互、`G3` 点击打开日志目录、`H1–H3` 真实频道 UI（由单测与既有 v0.1.2 验收覆盖）、Linux WSLg `K3`（`BL-024` 既定豁免）。
+- `v0.1.3` 为补丁发布，未重拍 `docs/assets/` 展示截图；双语 README 的版本徽章、阶段、删除功能与路线图文字已同步，展示截图为 v0.1.2 基线。
+
+
