@@ -80,4 +80,21 @@
 - 本次为 `v0.1.3` 补丁版本，按本计划 §5 的定向门禁执行：L0/L1、删除流程 L2/L3 场景、WSL2 K1、双轮独立对抗审查均已清零；未逐项重跑 Tier 3 `A–F` 23 项手工清单，相关未改行为以 `v0.1.2` 基线验收与本次自动化/单元契约覆盖。未在本机重跑的项目包括：`F4` 真实 Explorer OLE 拖放、`A2` 标题栏拖拽四按钮、`C` 全屏滑出标题栏、`F1–F3` 完整交互、`G3` 点击打开日志目录、`H1–H3` 真实频道 UI（由单测与既有 v0.1.2 验收覆盖）、Linux WSLg `K3`（`BL-024` 既定豁免）。
 - `v0.1.3` 为补丁发布，未重拍 `docs/assets/` 展示截图；双语 README 的版本徽章、阶段、删除功能与路线图文字已同步，展示截图为 v0.1.2 基线。
 
+## 7. GitHub Release 发布记录（2026-12-20）
+
+- **提交 / Tag**：`main` @ `a7e4ed7`，annotated tag `v0.1.3`（已推送 `origin/main`、`origin/tags/v0.1.3`）。
+- **Release workflow**：[run 50600599441](https://github.com/CodingRookie98/RookieView/actions/runs/50600599441) 结论 **success**（Linux x64 release tarball、Windows x64 release artifacts、Publish GitHub release and rolling update manifest 三作业均通过）；`main` CI run 50600576638（a7e4ed7）与 50599468555（c61a7aa）均为 **success**。
+- **GitHub Release**：<https://github.com/CodingRookie98/RookieView/releases/tag/v0.1.3>（非 draft、非 prerelease，发布时间 2026-12-20T08:28:29Z）。
+
+| 官方发布资产 | 字节数 | SHA-256 |
+| :--- | ---: | :--- |
+| `RookieView-v0.1.3-win-x64-setup.exe` | 9,899,556 | `2bc39a17091edfd4f25f73ed2a54b39356836911d074d595468bbee5c0271529` |
+| `RookieView-v0.1.3-win-x64.zip` | 12,104,519 | `1e5713688cebc7df28ff460f80010eb0b228cf2ba2b82015861650d192fba12d` |
+| `RookieView-v0.1.3-linux-x64.tar.gz` | 12,468,990 | `685b0be555253519b292fc05ea1b053a676cdd7304c3df7c11a4fe23a5311873` |
+| `SHA256SUMS.txt` | 299 | `438783744ac04b5aca580175b431c1864c8001e6926256632a1766901685d10a` |
+
+- **资产复核**：下载全部 v0.1.3 Release 资产并逐项校验 `SHA256SUMS.txt` → 三条命中；滚动 `update-manifest` 的 `channels.json`（4748 bytes）已更新 `stable` 通道至 `0.1.3`（含 `windows-x64-installer` / `windows-x64-portable` / `linux-x64-tarball`），`channels.json.sig`（89 bytes base64）经内置 Ed25519 公钥 `openssl pkeyutl -verify` 判定 `Signature Verified Successfully`。
+- **说明**：§6.2 为本机 Inno Setup 6.7.1 构建的本地指纹，CI 生成的官方发布资产因构建环境不同具备独立指纹（上表为准）。
+
+
 
