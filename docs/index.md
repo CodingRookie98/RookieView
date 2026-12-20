@@ -24,7 +24,7 @@
 
 ## 当前活跃计划与待办
 
-- [v0.1.4 维护补丁实施计划（IN PROGRESS，已派发执行：4 项小债 + 拆分超 1000 行生产文件）](project/plans/2026-12-20-v0.1.4-maintenance-plan.md)
+- [v0.1.4 维护补丁实施计划（VERIFIED，待合入发布：4 项小债 + 拆分超 1000 行生产文件）](project/plans/2026-12-20-v0.1.4-maintenance-plan.md) · [v0.1.4 验收记录](project/acceptance-v0.1.4.md)
 - [v0.2.0 实施计划（QUEUED，排在 v0.1.4 之后：多格式 + 元数据 + 缩略图胶片条 + 分组）](project/plans/2026-12-20-v0.2.0-plan.md)
 - [ADR-0010（Accepted）：v0.2.0 多格式解码、动态链接/专利边界与安全方案](project/decisions/0010-v0.2.0-codecs-safety-metadata-thumbnails.md)
 - [长期需求与待办台账（Backlog）](project/backlog.md)

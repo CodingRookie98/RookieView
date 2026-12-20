@@ -4,7 +4,7 @@
 
 ## 当前计划与待办
 
-- [v0.1.4 维护补丁实施计划（IN PROGRESS，已派发执行）](plans/2026-12-20-v0.1.4-maintenance-plan.md)
+- [v0.1.4 维护补丁实施计划（VERIFIED，待合入发布）](plans/2026-12-20-v0.1.4-maintenance-plan.md) · [v0.1.4 验收记录](acceptance-v0.1.4.md)
 - [v0.2.0 实施计划（QUEUED，排在 v0.1.4 之后）](plans/2026-12-20-v0.2.0-plan.md)
 - [分级验收规范（Tier 0–3）](verification-policy.md)
 - [长期需求与待办台账（Backlog，唯一登记表）](backlog.md)
