@@ -1,13 +1,13 @@
 # RookieView 文档总入口
 
-> 当前版本：**v0.1.4**（已发布，tag `v0.1.4` @ `4c73208`）→ 当前活跃：**`v0.2.0` 多格式 / 元数据 / 缩略图 / 同名分组**（`E-0` Spike 完成，`E-1` 待开工）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
+> 当前版本：**v0.2.0**（已发布，tag `v0.2.0`；见 [验收记录](project/acceptance-v0.2.0.md)）→ 下一阶段：**`v0.2.1`**（可选进程外 RAW 插件与 `v0.2.0` 审查遗留项加固，待规划）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
 >
 > **文档许可与适用范围**：本项目原创文档（`docs/guides/`、`docs/project/`、`docs/analysis/` 等）采用 **[CC-BY-4.0](LICENSE-CC-BY-4.0)** 许可；`docs/reference/` 中引用的外部资料、第三方摘要与事实记录保留各自原始权属与许可；`docs/project/evidence/` 中的脚本代码随仓库遵循 `GPL-3.0-only`。
 
 ## 用户与贡献者
 
 - [安装、目录布局与卸载指南](guides/installation-and-data.md)
-- [v0.1.3 验收记录](project/acceptance-v0.1.3.md) · [v0.1.2 验收记录](project/acceptance-v0.1.2.md)
+- [v0.2.0 验收记录](project/acceptance-v0.2.0.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md) · [v0.1.2 验收记录](project/acceptance-v0.1.2.md)
 - [更新日志](../CHANGELOG.md) · [贡献与反馈指引](../CONTRIBUTING.md) · [安全问题](../SECURITY.md)
 - [项目 README](../README.md) · [简体中文 README](../README.zh-CN.md)
 
@@ -24,13 +24,14 @@
 
 ## 当前活跃计划与待办
 
-- [v0.2.0 实施计划（READY FOR E-1：纯 Rust 多格式 + 元数据 + 缩略图胶片条 + 分组）](project/plans/2026-12-20-v0.2.0-plan.md)
+- [v0.2.0 实施计划（E-5 已收口：纯 Rust 多格式 + 元数据 + 缩略图胶片条 + 分组）](project/plans/2026-12-20-v0.2.0-plan.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md)
 - [ADR-0010（Accepted 全量定稿）：v0.2.0 多格式解码、安全边界与元数据/缩略图方案](project/decisions/0010-v0.2.0-codecs-safety-metadata-thumbnails.md)
 - [长期需求与待办台账（Backlog）](project/backlog.md)
 
 ## 已发布版本与历史归档（只读快照，非当前活跃状态）
 
 - [计划总索引](project/plans/index.md)
+- [v0.2.0 实施计划（E-5 已收口）](project/plans/2026-12-20-v0.2.0-plan.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md)
 - [v0.1.4 维护补丁计划](project/plans/2026-12-20-v0.1.4-maintenance-plan.md) · [v0.1.4 验收记录](project/acceptance-v0.1.4.md)
 - [v0.1.3 删除图片计划](project/plans/2026-12-20-v0.1.3-delete-image-plan.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md)
 - [v0.1.2 设置与更新计划](project/plans/2026-12-19-v0.1.2-plan.md) · [v0.1.2 验收记录](project/acceptance-v0.1.2.md)

@@ -1,10 +1,10 @@
 # RookieView 路径规划（Roadmap）
 
-> 2026-12-21 更新 · 长期路线图（`v0.0.1`–`v0.1.4` 已发布；当前进入 `v0.2.0` `E-1` 实施）
+> 2026-12-21 更新 · 长期路线图（`v0.0.1`–`v0.2.0` 已发布；下一站 `v0.2.1` 可选原生 RAW 插件与加固）
 
 ## 1. 北极星与路径总览
 
-**最终目标**：BandiView v8.06 全功能等价复刻（Rust + GPUI）。**当前状态**：**`v0.1.4` 已发布**（tag `v0.1.4` @ `4c73208`，[验收](./acceptance-v0.1.4.md)）；**`v0.2.0` `E-0` Spike 已定稿**（[`ADR-0010` Accepted](./decisions/0010-v0.2.0-codecs-safety-metadata-thumbnails.md)），即将启动 **`E-1` 契约与依赖锁定**（[计划](./plans/2026-12-20-v0.2.0-plan.md)）。
+**最终目标**：BandiView v8.06 全功能等价复刻（Rust + GPUI）。**当前状态**：**`v0.2.0` 已发布**（tag `v0.2.0`，[验收](./acceptance-v0.2.0.md)；[`ADR-0010` Accepted](./decisions/0010-v0.2.0-codecs-safety-metadata-thumbnails.md) · [计划](./plans/2026-12-20-v0.2.0-plan.md)），交付 19 种内置格式、元数据信息弹窗、缩略图胶片条、同名文件分组与 Windows WIC HEIF 探测；下一里程碑 `v0.2.1` 聚焦可选进程外 RAW 插件与审查遗留项。
 
 策略：**先纵切、再横扩**。0.0.1 只做一条端到端最窄的“打开→看→翻”；验证技术栈与产品闭环后，再按能力层一个个加宽。不要先铺平台（插件系统/全部 crate/多语言）。
 
@@ -16,7 +16,8 @@
 | **v0.1.2** | 设置迁移 + 签名自更新 + 双语更新说明 | 轻量可扩展 `Settings` 弹窗（左栏分组 + 扩展位，迁出 `About` 设置项并接出既有 `AppConfig`，含 `需重启生效` 徽章与未知字段保留）；Windows 安装版 + 便携版应用内下载、**Ed25519 签名验证**、SHA-256 与重启更新（`UpdateMode` 4 档、Per-Machine UAC 降级、Inno `AppMutex`、`rookieview-updater.exe` 白名单替换回滚）；更新前/后双语同源 `What's New`（`release-notes/vX.Y.Z.json` + 非阻塞顶部提示条）；`BL-023` 失败退避、`BL-025` 核心清单容错、`BL-037` 截图重拍与 `BL-038` 权限位回退（[ADR-0009](./decisions/0009-v0.1.2-settings-signed-updater-whats-new.md) · [计划](./plans/2026-12-19-v0.1.2-plan.md) · [验收](./acceptance-v0.1.2.md)）；**已交付 v0.1.2（2026-12-19）** | ✅ 已交付 |
 | **v0.1.3** | 预览时删除当前图片 | `Delete` 按设置删除（默认移至系统回收站），`Shift+Delete` 临时永久删除（不绑 `Backspace`）；回收站默认确认（可勾选不再提示），永久删除始终强制确认；双页模式仅删主图并按当前排序补位邻图 / 末张回空屏；位置不支持回收站时弹「取消 / 改为永久删除」绝不静默降级；接入 `Settings` 与右键菜单；修复 `BL-044` 空态 EXIF 残影（`BL-041`，[计划](./plans/2026-12-20-v0.1.3-delete-image-plan.md) · [验收](./acceptance-v0.1.3.md)） | ✅ 已发布（tag `v0.1.3`） |
 | **v0.1.4** | 维护补丁与大文件瘦身 | 修复 `BL-011`、`BL-039`、`BL-040`、`BL-045`；拆分 5 个超 1000 行生产 `.rs` 文件（[计划](./plans/2026-12-20-v0.1.4-maintenance-plan.md) · [验收](./acceptance-v0.1.4.md)） | ✅ 已发布（tag `v0.1.4`） |
-| v0.2.0 | 多格式 + 缩略图体验 | 纯 Rust 多格式（`hdr`/`exr`/`dds`/`jxl-oxide`/`psd`/`resvg`/`hayro-jpeg2000`/`pcx`/`avif-decode` + `nasm`）+ Win WIC HEIF 探测（`D-HEVC=A`；**RAW 拆 `v0.2.1` `BL-047`**），`Group RAW+JPG / PSD+CLIP`、`Meta information` 弹窗、导航器缩略图胶片条（`BL-027`）、`BL-009` 样本与 fuzz 门禁、`BL-035` 增量关联 | 🔄 **`E-1` 待启动** |
+| v0.2.0 | 多格式 + 缩略图体验 | 纯 Rust 多格式（`hdr`/`exr`/`dds`/`jxl-oxide`/`psd`/`resvg`/`hayro-jpeg2000`/`pcx`/`avif-decode` + `nasm`）+ Win WIC HEIF 探测（`D-HEVC=A`；**RAW 拆 `v0.2.1` `BL-047`**），`Group RAW+JPG / PSD+CLIP`、`Meta information` 弹窗、导航器缩略图胶片条（`BL-027`）、`BL-009` 样本与 fuzz 门禁、`BL-035` 增量关联（[验收](./acceptance-v0.2.0.md)） | ✅ 已发布（tag `v0.2.0`） |
+| v0.2.1 | 原生 RAW 插件与加固 | 可选进程外 `LibRaw` 插件包（`BL-047`）与 `v0.2.0` 审查遗留项（`BL-049`–`BL-059`：缩略图/分组性能与失败占位、AVIF/JXL 上限校准、启动抖动与更新注入可测性） | v0.2.0 |
 | v0.3.0 | 图像效果 / 色彩与 HDR | P4（`lcms2` ICC、HDR10/PQ 链路、`HDR Settings` 亮度/白电平面板）、`Image` 控制面板（插值切换/滤镜/反相/伽马/亮度/灰度/棕褐/拉伸小图）、`Zoom` 高级面板（固定缩放/滚动位置，`BL-028`） | v0.2.0 |
 | v0.4.0 | 压缩包 / Webtoon 漫画 | P5（ZIP/CBZ/7Z/RAR 等 + 嵌套/密码）、`Webtoon` 纵向阅读 + 右下角 Minimap 小地图、压缩包/文件夹排序与 Explorer 排序（`BL-029`）；按需增量注册 CBZ/CBR 等关联候选（`BL-035`） | v0.2.0 |
 | v0.5.0 | 文件操作与幻灯片增强 | 应用内右键菜单 7 图标快捷栏、剪贴板复制/粘贴、重命名（删除确认已提前至 `v0.1.3` / `BL-041`）、资源管理器定位、外部编辑器 `Ctrl+E`、`Slideshow` 增强（`Ctrl+1~9`/重复/随机/翻页特效，`BL-030`）；经典右键级联菜单按需挂入新动作（`BL-036`） | v0.1.x |

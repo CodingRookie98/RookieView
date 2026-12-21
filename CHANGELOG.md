@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-21
+
+Minor feature release: nine additional built-in pure-Rust image decoders, the read-only Meta Information dialog, a bounded thumbnail filmstrip inside the file navigator, optional same-name paired-file grouping, a Windows WIC HEIF/HEVC runtime probe, and incremental shell associations for the newly supported formats.
+
+### Added
+
+- **Nine built-in pure-Rust decoders (`rv-image`)**: Radiance HDR (`.hdr`), OpenEXR (`.exr`, non-deep RGB), DDS (`.dds`, BC1/BC3/BC5 subset), JPEG XL (`.jxl`, `jxl-oxide` without `lcms2`), PSD (`.psd`, flattened 8-bit RGB/RGBA without `.psb`, 16-bit, or ZIP compression), SVG (`.svg`, `resvg` with external resources disabled), JPEG 2000 (`.jp2`/`.j2k`/`.j2c`), PCX (`.pcx`, 8-bit), and AVIF (`.avif`/`.avifs`, `avif-decode 3.0.0` with bundled `rav1d` asm). Every codec goes through magic-byte validation, pre-decode resource limits (AVIF currently accepts a single reduced still-picture sequence header; JXL is conservatively capped at roughly 19 MP for the 512 MiB working budget), and `catch_unwind` containment.
+- **Complete read-only Meta Information dialog (`rv-ui`)**: opened from the third EXIF overlay button (`i`) or the context menu entry; groups File, Image, Capture / EXIF, and Copyright & Notes fields (including camera/lens, exposure program, metering, flash, white balance, bit depth, pixel format, color space, orientation, GPS when present), with **Copy All** to the clipboard.
+- **Navigator thumbnail filmstrip (`rv-ui` + `rv-image` + `rv-app`)**: the `Enter` file navigator renders a bounded strip of thumbnails above the list/grid, backed by an isolated `ThumbnailPool` with a 64 MiB LRU cache budget and 160x120 fitted thumbnails. Clicking a tile synchronizes the list selection; cached frames invalidate on hot file replacement via the reused `FileStamp` stamp semantics.
+- **Optional same-name paired-file grouping (`rv-core` + `rv-ui`)**: `group_paired_files` (default `false`, backward-compatible config migration) pairs same-directory files by lowercase stem for RAW+JPG and PSD+CLIP. The navigator and EXIF overlay show lightweight group badges, companion `.clip` files are explicitly marked as not previewable, and delete confirmation lists every affected file in the group while only the primary displayed image is deleted; RAW and `.clip` companions are preserved.
+- **Windows WIC HEIF/HEVC runtime probe (`rv-app`)**: reports whether the Microsoft HEIF Decoder extension is installed and returns a readable hint; no HEVC decoder is bundled and HEIC/HEIF pixels are not decoded in-process in `v0.2.0`.
+- **Incremental Windows shell integration (`installer/windows/rookieview.iss`)**: registers `Open with` candidates, Default Apps capabilities, and the classic `RookieView >` cascading context menu for the nine newly built-in formats (12 new extensions). With the existing 10 formats the installer now covers 19 ProgIDs and 28 extension aliases; `.psb`, RAW, `.clip`, and HEIC/HEIF are not registered, existing default apps are never changed, uninstall removes all keys, and portable builds never write the registry.
+
+### Changed
+
+- Workspace version and Windows installer version bumped to `0.2.0`; refreshed the embedded bilingual release notes (`release-notes/v0.2.0.json`) and this changelog.
+- Locked the new pure-Rust decoder dependencies under permissive or MPL-2.0 file-level weak-copyleft licenses (`jxl-oxide`, `psd`, `resvg`, `hayro-jpeg2000`, `pcx`, `avif-decode`, and direct `avif-parse`), refreshed `THIRD_PARTY_NOTICES.md` and `THIRD_PARTY_LICENSES.txt`, and kept zero `tokio`, zero `lcms2`, and zero bundled native DLLs or HEVC decoders.
+- README and documentation screenshots refreshed for `v0.2.0` (dark theme hero, dual-page light mode, Simplified Chinese file navigator with filmstrip, Meta Information dialog, and Settings → View & Input with the paired-file grouping option).
+
+### Fixed
+
+- R2 hardening: AVIF rejects non-reduced, duplicate, and non-size-delimited sequence headers before decoding; JXL pre-checks VarDCT+EPF working-set limits so oversized inputs fail as `TooLarge` instead of `Decode(OutOfMemory)`; PSD descriptor parsing follows the locked `psd 0.3.5` layout.
+
+### Known limitations (tracked in `docs/project/backlog.md`)
+
+- AVIF support is intentionally limited to single reduced still-picture sequence headers with size-delimited OBUs (`BL-055`); all JXL decoding uses the conservative ~19 MP cap (`BL-056`); RAW decoding is deferred to an optional out-of-process `LibRaw` plugin in `v0.2.1` (`BL-047`); HEVC in-process decoding is not provided.
+- Thumbnail failure placeholders, large-directory pairing performance, and the v0.2.0 review follow-ups are tracked in `BL-049`–`BL-054`, `BL-057`, and `BL-058`; live signed-update UI mock injection is tracked in `BL-059`.
+
 ## [0.1.4] - 2026-12-20
 
 Maintenance patch: fixes four small defects, splits five oversized production modules without behavior changes, and prepares the `0.1.4` release metadata.

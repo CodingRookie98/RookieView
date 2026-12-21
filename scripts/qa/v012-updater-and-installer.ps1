@@ -1,22 +1,25 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-    RookieView v0.1.2 QA: Per-User silent upgrade + AppMutex + config preservation, and
+    RookieView silent-upgrade QA (default v0.1.4 -> v0.2.0): Per-User silent upgrade +
+    AppMutex + config preservation, and
     portable whitelist swap with data/portable.flag untouched and .old cleanup.
 .DESCRIPTION
-    ASCII-only PowerShell 5.1/7 harness. Installs the supplied v0.1.1 setup silently into a
-    temporary directory, upgrades to v0.1.2 with /CURRENTUSER + /CLOSEAPPLICATIONS +
+    ASCII-only PowerShell 5.1/7 harness. Installs the supplied old-version setup silently into a
+    temporary directory, upgrades to the new version with /CURRENTUSER + /CLOSEAPPLICATIONS +
     /RESTARTAPPLICATIONS, checks version/config/AppMutex presence, uninstalls, then runs the
-    real rookieview-updater.exe against a v0.1.1 portable copy staged with v0.1.2 files.
+    real rookieview-updater.exe against an old-version portable copy staged with new-version files.
     Never builds anything; restores any existing config.json in finally.
     Exit codes: 0 = PASS, 1 = FAIL.
 #>
 [CmdletBinding()]
 param(
-    [string]$OldSetupPath = 'dist\RookieView-v0.1.1-win-x64-setup.exe',
-    [string]$SetupPath = 'dist\RookieView-v0.1.2-win-x64-setup.exe',
-    [string]$OldPortableZip = 'dist\RookieView-v0.1.1-win-x64.zip',
-    [string]$NewPortableZip = 'dist\RookieView-v0.1.2-win-x64.zip',
+    [string]$OldVersion = '0.1.4',
+    [string]$NewVersion = '0.2.0',
+    [string]$OldSetupPath = 'dist\RookieView-v0.1.4-win-x64-setup.exe',
+    [string]$SetupPath = 'dist\RookieView-v0.2.0-win-x64-setup.exe',
+    [string]$OldPortableZip = 'dist\RookieView-v0.1.4-win-x64.zip',
+    [string]$NewPortableZip = 'dist\RookieView-v0.2.0-win-x64.zip',
     [string]$OutFile = 'scripts/qa/out/v012-updater-and-installer.json',
     [ValidateRange(5000, 600000)][int]$TimeoutMs = 120000
 )
@@ -27,6 +30,9 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if ($OldVersion -notmatch '^\d+\.\d+\.\d+$' -or $NewVersion -notmatch '^\d+\.\d+\.\d+$') {
+    throw "OldVersion and NewVersion must be dotted x.y.z versions (got '$OldVersion' -> '$NewVersion')."
+}
 $Checks = New-Object System.Collections.ArrayList
 $FatalError = $null
 $TempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('RookieView-v012-qa-' + [guid]::NewGuid().ToString('N'))
@@ -192,23 +198,23 @@ try {
     $sentinelConfig = '{"input_profile":"classic_zoom","update_auto_check":false,"v012_qa_marker":"preserve-me","future_unknown":{"keep":true}}'
     [System.IO.File]::WriteAllText($ConfigPath, $sentinelConfig, [System.Text.UTF8Encoding]::new($false))
 
-    # 1) Install v0.1.1 silently Per-User into an isolated directory.
+    # 1) Install the old version silently Per-User into an isolated directory.
     $InstallAttempted = $true
     $oldArgs = '/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $InstallDir + '"'
     $oldInstall = Invoke-ProcessWait -FilePath $OldSetup -Arguments $oldArgs -TimeoutMs $TimeoutMs
     $oldExe = Join-Path $InstallDir 'rookieview.exe'
     $oldCli = Join-Path $InstallDir 'rookieview-cli.exe'
     $failures = New-Object System.Collections.Generic.List[string]
-    if ($oldInstall.TimedOut) { Add-Failure -Failures $failures -Message 'v0.1.1 silent install timed out' }
-    if ($oldInstall.ExitCode -ne 0) { Add-Failure -Failures $failures -Message ('v0.1.1 install exit=' + [string]$oldInstall.ExitCode) }
-    if (-not (Test-Path -LiteralPath $oldExe -PathType Leaf)) { Add-Failure -Failures $failures -Message 'v0.1.1 rookieview.exe missing' }
-    $oldVersion = Invoke-CliVersion -CliPath $oldCli -TimeoutMs 20000
-    if ($oldVersion.TimedOut -or $oldVersion.ExitCode -ne 0 -or ($oldVersion.StdOut -ne 'RookieView 0.1.1')) {
-        Add-Failure -Failures $failures -Message ('v0.1.1 cli version=[' + $oldVersion.StdOut + '] exit=' + [string]$oldVersion.ExitCode)
+    if ($oldInstall.TimedOut) { Add-Failure -Failures $failures -Message ('v' + $OldVersion + ' silent install timed out') }
+    if ($oldInstall.ExitCode -ne 0) { Add-Failure -Failures $failures -Message ('v' + $OldVersion + ' install exit=' + [string]$oldInstall.ExitCode) }
+    if (-not (Test-Path -LiteralPath $oldExe -PathType Leaf)) { Add-Failure -Failures $failures -Message ('v' + $OldVersion + ' rookieview.exe missing') }
+    $oldCliVersion = Invoke-CliVersion -CliPath $oldCli -TimeoutMs 20000
+    if ($oldCliVersion.TimedOut -or $oldCliVersion.ExitCode -ne 0 -or ($oldCliVersion.StdOut -ne ('RookieView ' + $OldVersion))) {
+        Add-Failure -Failures $failures -Message ('v' + $OldVersion + ' cli version=[' + $oldCliVersion.StdOut + '] exit=' + [string]$oldCliVersion.ExitCode)
     }
-    Complete-Check -Id 'install.v011_silent_per_user' -Failures $failures -PassDetail ('v0.1.1 installed silently to ' + $InstallDir + '; cli=' + $oldVersion.StdOut)
+    Complete-Check -Id 'install.v011_silent_per_user' -Failures $failures -PassDetail ('v' + $OldVersion + ' installed silently to ' + $InstallDir + '; cli=' + $oldCliVersion.StdOut)
 
-    # 2) Silent upgrade to v0.1.2 with /CURRENTUSER + restart/close flags; config preserved.
+    # 2) Silent upgrade to the new version with /CURRENTUSER + restart/close flags; config preserved.
     $newArgs = '/CURRENTUSER /VERYSILENT /SUPPRESSMSGBOXES /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /RVPOSTUPDATE=1 /NORESTART /DIR="' + $InstallDir + '"'
     $upgrade = Invoke-ProcessWait -FilePath $NewSetup -Arguments $newArgs -TimeoutMs $TimeoutMs
     $relaunched = $null
@@ -219,31 +225,31 @@ try {
         while ([DateTime]::UtcNow -lt $seenDeadline) {
             $seenProbe = ''
             try { $seenProbe = [System.IO.File]::ReadAllText($ConfigPath) } catch { }
-            if ($seenProbe -match '"last_seen_version"\s*:\s*"0\.1\.2"') { break }
+            if ($seenProbe -match ('"last_seen_version"\s*:\s*"' + [regex]::Escape($NewVersion) + '"')) { break }
             Start-Sleep -Milliseconds 200
         }
         Start-Sleep -Milliseconds 300
     }
     $failures = New-Object System.Collections.Generic.List[string]
-    if ($upgrade.TimedOut) { Add-Failure -Failures $failures -Message 'v0.1.2 upgrade timed out' }
-    if ($upgrade.ExitCode -ne 0) { Add-Failure -Failures $failures -Message ('v0.1.2 upgrade exit=' + [string]$upgrade.ExitCode) }
+    if ($upgrade.TimedOut) { Add-Failure -Failures $failures -Message ('v' + $NewVersion + ' upgrade timed out') }
+    if ($upgrade.ExitCode -ne 0) { Add-Failure -Failures $failures -Message ('v' + $NewVersion + ' upgrade exit=' + [string]$upgrade.ExitCode) }
     if ($null -eq $relaunched) { Add-Failure -Failures $failures -Message 'installer did not relaunch RookieView from install dir after /RVPOSTUPDATE=1' }
-    $newVersion = Invoke-CliVersion -CliPath $oldCli -TimeoutMs 20000
-    if ($newVersion.TimedOut -or $newVersion.ExitCode -ne 0 -or ($newVersion.StdOut -ne 'RookieView 0.1.2')) {
-        Add-Failure -Failures $failures -Message ('v0.1.2 cli version=[' + $newVersion.StdOut + '] exit=' + [string]$newVersion.ExitCode)
+    $newCliVersion = Invoke-CliVersion -CliPath $oldCli -TimeoutMs 20000
+    if ($newCliVersion.TimedOut -or $newCliVersion.ExitCode -ne 0 -or ($newCliVersion.StdOut -ne ('RookieView ' + $NewVersion))) {
+        Add-Failure -Failures $failures -Message ('v' + $NewVersion + ' cli version=[' + $newCliVersion.StdOut + '] exit=' + [string]$newCliVersion.ExitCode)
     }
     if (-not (Test-Path -LiteralPath (Join-Path $InstallDir 'unins000.exe') -PathType Leaf)) { Add-Failure -Failures $failures -Message 'unins000.exe missing after upgrade' }
     $configAfterUpgrade = ''
     try { $configAfterUpgrade = [System.IO.File]::ReadAllText($ConfigPath) } catch { }
     if ($configAfterUpgrade -notmatch 'v012_qa_marker') { Add-Failure -Failures $failures -Message 'config.json sentinel not preserved across upgrade' }
-    if ($configAfterUpgrade -notmatch '"last_seen_version"\s*:\s*"0\.1\.2"') { Add-Failure -Failures $failures -Message 'relaunched app did not record last_seen_version 0.1.2 on stable first frame' }
+    if ($configAfterUpgrade -notmatch ('"last_seen_version"\s*:\s*"' + [regex]::Escape($NewVersion) + '"')) { Add-Failure -Failures $failures -Message ('relaunched app did not record last_seen_version ' + $NewVersion + ' on stable first frame') }
     if ($configAfterUpgrade -notmatch '"future_unknown"') { Add-Failure -Failures $failures -Message 'unknown config fields not preserved when relaunched app saved config' }
-    if (-not (Get-BytesContainAscii -Path $oldExe -Needle 'RookieViewSingleMutex')) { Add-Failure -Failures $failures -Message 'installed v0.1.2 exe does not contain AppMutex name' }
+    if (-not (Get-BytesContainAscii -Path $oldExe -Needle 'RookieViewSingleMutex')) { Add-Failure -Failures $failures -Message ('installed v' + $NewVersion + ' exe does not contain AppMutex name') }
     if ($null -ne $relaunched) {
         try { Stop-Process -Id $relaunched.Id -Force -ErrorAction SilentlyContinue } catch { }
         Start-Sleep -Milliseconds 400
     }
-    Complete-Check -Id 'install.v012_silent_upgrade_and_config_preserved' -Failures $failures -PassDetail ('upgraded in place with /CURRENTUSER /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /RVPOSTUPDATE=1; installer relaunched app; cli=' + $newVersion.StdOut + '; config sentinel/unknown fields/last_seen_version preserved; AppMutex name present')
+    Complete-Check -Id 'install.v012_silent_upgrade_and_config_preserved' -Failures $failures -PassDetail ('upgraded v' + $OldVersion + ' -> v' + $NewVersion + ' in place with /CURRENTUSER /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS /RVPOSTUPDATE=1; installer relaunched app; cli=' + $newCliVersion.StdOut + '; config sentinel/unknown fields/last_seen_version preserved; AppMutex name present')
 
     # 3) Silent uninstall keeps user data (default), removes installed files.
     $unins = Join-Path $InstallDir 'unins000.exe'
@@ -306,7 +312,7 @@ try {
     $deadPid = $deadProc.Id
     try { $deadProc.Dispose() } catch { }
     $existingIds = @(Get-Process -Name 'rookieview' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-    $helperArgs = '--parent-pid ' + [string]$deadPid + ' --install-dir "' + $PortableDir + '" --staged-dir "' + $stagedDir + '" --version 0.1.2'
+    $helperArgs = '--parent-pid ' + [string]$deadPid + ' --install-dir "' + $PortableDir + '" --staged-dir "' + $stagedDir + '" --version ' + $NewVersion
     $helperResult = Invoke-ProcessWait -FilePath $helperDst -Arguments $helperArgs -TimeoutMs $TimeoutMs
     $childProc = $null
     try { $childProc = Wait-NewRookieViewProcess -ExePathPrefix $PortableDir -ExistingIds $existingIds -TimeoutMs 15000 } catch { }
@@ -327,7 +333,7 @@ try {
     $statusPath = Join-Path $PortableDir '.update\update-status.json'
     $statusText = ''
     try { $statusText = [System.IO.File]::ReadAllText($statusPath) } catch { }
-    if ($statusText -notmatch '"status"\s*:\s*"applied"' -or $statusText -notmatch '0\.1\.2') { Add-Failure -Failures $failures -Message ('unexpected update-status.json: ' + $statusText) }
+    if ($statusText -notmatch '"status"\s*:\s*"applied"' -or $statusText -notmatch [regex]::Escape($NewVersion)) { Add-Failure -Failures $failures -Message ('unexpected update-status.json: ' + $statusText) }
     $swappedHash = Get-Sha256Hex (Join-Path $PortableDir 'rookieview.exe')
     if ($swappedHash -ne $newExeHash) { Add-Failure -Failures $failures -Message ('rookieview.exe not replaced: ' + [string]$swappedHash) }
     if ($oldExeHash -eq $newExeHash) { Add-Failure -Failures $failures -Message 'old/new portable exe hashes unexpectedly identical' }
@@ -390,6 +396,8 @@ $report = [ordered]@{
     schema = 'rookieview-v012-updater-and-installer/v1'
     generatedAtUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
     overallPass = $OverallPass
+    oldVersion = $OldVersion
+    newVersion = $NewVersion
     inputs = [ordered]@{ oldSetup = $OldSetup; newSetup = $NewSetup; oldPortableZip = $OldZip; newPortableZip = $NewZip }
     checks = @($Checks)
     evidence = $Evidence
