@@ -22,6 +22,7 @@ pub mod codecs;
 pub mod date_taken;
 pub mod metadata;
 pub mod prefetch;
+pub mod thumbnail;
 pub mod transform;
 
 use std::fs::File;
