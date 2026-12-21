@@ -158,6 +158,21 @@
 - 遗留为 **1 个 P3 UI 缺陷（`BL-057`）、1 个既有启动抖动类性能告警（`BL-058`）、1 个测试可注入性限制（`BL-059`）** 与少量受工具/历史边界限制的未复测子项（§8），均不影响解码正确性、数据安全、许可证合规与安装升级主链路；建议按计划以已知遗留项发布 `v0.2.0` 并在 `v0.2.1` 优先处理 `BL-057`/`BL-058`。
 - 正式封版：`main` 提交本验收记录与文档/截图提交后打 annotated tag `v0.2.0` 并推送；后续回填 §10。
 
-## 10. GitHub Release 发布记录（待发布后回填）
+## 10. GitHub Release 发布记录（2026-12-22 回填）
 
-- 待 CI 完成后回填：`main` / tag `v0.2.0` 提交 SHA、Release workflow run 结论、GitHub Release 资产名/字节数/SHA-256、滚动 `update-manifest` `channels.json` 版本与 `channels.json.sig` 验签结果、`main` CI 结论。
+- **提交 / Tag**：发布内容提交 `main` @ `9ab9d16`（`docs(release): record v0.2.0 E-5 acceptance…`）；annotated tag `v0.2.0`（tag object `adfc1e7` → commit `9ab9d16`），已推送 `origin/main` 与 `origin/tag: v0.2.0`。
+- **CI 修复提交**：首次 tag 触发的 Release run [50855256533](https://github.com/CodingRookie98/RookieView/actions/runs/50855256533) 与 CI run 50855251603 中，Windows x64 与 License Gate 成功，但 Linux x64 作业在 `Install NASM 2.16.x` 步骤失败（Ubuntu 托管 runner 的 apt `nasm` 已升级为 `3.01-1`，不满足版本断言 `NASM version 2.16.`；与本产品代码无关）。随后提交 `5d9fed0`（`fix(ci): build pinned NASM 2.16.03 from verified source on Linux runners`）在 `ci.yml` 与 `release.yml` 的 Linux 作业中改为下载官方 `nasm-2.16.03.tar.xz`（SHA-256 `1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148`）校验后在 `RUNNER_TEMP` 源码构建并加入 `GITHUB_PATH`；Windows 作业继续固定 Chocolatey NASM 2.16.3。旧 run 保留为失败历史，未删除/改写 tag。
+- **最终 CI**：[run 50856101999](https://github.com/CodingRookie98/RookieView/actions/runs/50856101999)（`push main` @ `5d9fed0`）结论 **success**（Windows x64、Linux x64、License & Advisory Gate 全成功）。
+- **最终 Release workflow**：从 `main` @ `5d9fed0` 通过 `workflow_dispatch` 传入 `tag=v0.2.0`（检出 tag 的源码 `9ab9d16`，使用已修复的 workflow 定义）：[run 50856155528](https://github.com/CodingRookie98/RookieView/actions/runs/50856155528) 结论 **success** — `Windows x64 release artifacts`、`Linux x64 release tarball`、`Publish GitHub release and rolling update manifest` 三作业均成功。
+- **GitHub Release**：<https://github.com/CodingRookie98/RookieView/releases/tag/v0.2.0>（`draft=false`、`prerelease=false`，发布时间 `2026-12-21T17:34:27Z`）。
+
+| 官方发布资产（CI 构建，以此为准） | 字节数 | SHA-256 |
+| :--- | ---: | :--- |
+| `RookieView-v0.2.0-win-x64-setup.exe` | 12,471,039 | `441ecb5c6d90fb67611ce2ef9464fa44e5918b446b055c4a9901b4107df11ff7` |
+| `RookieView-v0.2.0-win-x64.zip` | 15,723,678 | `dd61405a4335011066abcef48c467f6896232864f5a38e10ae0ca1e4c2e93e25` |
+| `RookieView-v0.2.0-linux-x64.tar.gz` | 16,259,783 | `08fc669dc27c0900b0466283883e5e30203fc4776f0b584dedf00a6999d5d3bc` |
+| `SHA256SUMS.txt` | 299 | `7db13442ada4303d5553f11aa5e4f865b357ea94b2540fe4d25fa29d5456b491` |
+
+- **资产复核**：下载全部 v0.2.0 Release 资产到 `qa-cua/runs/2026-12-21-v0.2.0-full/release-verify/v020/`，按 `SHA256SUMS.txt` 逐项校验 → **三条全部 match=True**；GitHub API `assets[].digest` 与上表一致。本机 §6.1 指纹为本地 Inno Setup 构建，官方资产以本表为准。
+- **滚动更新清单复核**：下载 `update-manifest` 的 `channels.json`（6,791 bytes）与 `channels.json.sig`（89 bytes base64 → 64 bytes 二进制）：`schema_version=2`、`generated_at=2026-12-21T17:34:28Z`，`stable` 通道 `version=0.2.0`（无 preview 条目），`assets` 三项 `windows-x64-installer` / `windows-x64-portable` / `linux-x64-tarball` 的 URL、size 与 SHA-256 与上表逐一一致；使用 `crates/rv-core/src/update.rs` 编译期内嵌公钥（`fWo0IMuKQCYcGpcfGgIRSOiCPOqe9Xbmhsk2/zUV0SM=`）构造 PEM 执行 `openssl pkeyutl -verify -pubin -rawin` → **`Signature Verified Successfully`**（`release-verify/sig-verify.txt`、`release-verify/update-manifest/`）。
+- **说明**：验收期间实测的官方 `v0.1.4` 输入制品哈希（§6.3）与 v0.1.4 发布清单一致；`v0.2.0` 标签未移动，CI 修复与本文档回填作为 tag 之后的 `main` 提交保留。
