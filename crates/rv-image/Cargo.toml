@@ -8,6 +8,12 @@ license.workspace = true
 rv-core = { path = "../rv-core" }
 image = { workspace = true }
 kamadak-exif = { workspace = true }
+jxl-oxide = { workspace = true }
+psd = { workspace = true }
+resvg = { workspace = true }
+hayro-jpeg2000 = { workspace = true }
+pcx = { workspace = true }
+avif-decode = { workspace = true }
 
 [lints]
 workspace = true

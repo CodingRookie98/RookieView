@@ -3,6 +3,7 @@
 
 pub mod command;
 pub mod delete;
+pub mod grouping;
 pub mod metadata;
 pub mod navigation;
 pub mod ports;
@@ -17,6 +18,10 @@ pub mod viewport;
 pub use command::{Command, Effect};
 pub use delete::{
     DeleteFileError, effective_delete_mode, plan_delete_effect, requires_delete_confirmation,
+};
+pub use grouping::{
+    GroupingPreference, GroupingSettings, LinkedOperationImpact, PairedFormat, PairedGroup,
+    PairedGroupKind, classify_paired_format, group_paired_files, linked_operation_impact,
 };
 pub use metadata::{AnimationFrame, ImageMetadata};
 pub use navigation::{DocumentList, NavOutcome, collect_images, natural_cmp};
@@ -47,6 +52,9 @@ use std::fmt;
 use std::path::Path;
 
 /// Supported image container formats recognized by RookieView.
+///
+/// RAW extensions (`.cr2`, `.nef`, `.arw`, `.dng`, …), `.psb`, and `.clip` are
+/// intentionally absent: they are pairing-only roles in [`crate::grouping`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormatKind {
     Png,
@@ -59,6 +67,30 @@ pub enum FormatKind {
     Tga,
     Qoi,
     Pnm,
+    /// Radiance HDR (`.hdr`), previewed through an SDR tone-mapping path.
+    Hdr,
+    /// OpenEXR (`.exr`).
+    Exr,
+    /// DirectDraw Surface (`.dds`).
+    Dds,
+    /// JPEG XL (`.jxl`).
+    Jxl,
+    /// Adobe Photoshop document (`.psd`); `.psb` is intentionally not accepted.
+    Psd,
+    /// Scalable Vector Graphics (`.svg`).
+    Svg,
+    /// JPEG 2000 container or codestream (`.jp2`, `.j2k`, `.j2c`).
+    Jp2,
+    /// ZSoft PCX (`.pcx`).
+    Pcx,
+    /// AVIF image or image sequence (`.avif`, `.avifs`).
+    Avif,
+    /// HEIC/HEIF/HIF container (`.heic`, `.heif`, `.hif`).
+    ///
+    /// Used only to route the Windows WIC runtime capability probe and surface a
+    /// readable availability hint. It is never registered as a default
+    /// `Open with` association and does not imply a bundled HEVC decoder.
+    Heif,
 }
 
 impl FormatKind {
@@ -80,6 +112,16 @@ impl FormatKind {
             "tga" => Some(Self::Tga),
             "qoi" => Some(Self::Qoi),
             "pbm" | "pgm" | "ppm" | "pnm" => Some(Self::Pnm),
+            "hdr" => Some(Self::Hdr),
+            "exr" => Some(Self::Exr),
+            "dds" => Some(Self::Dds),
+            "jxl" => Some(Self::Jxl),
+            "psd" => Some(Self::Psd),
+            "svg" => Some(Self::Svg),
+            "jp2" | "j2k" | "j2c" => Some(Self::Jp2),
+            "pcx" => Some(Self::Pcx),
+            "avif" | "avifs" => Some(Self::Avif),
+            "heic" | "heif" | "hif" => Some(Self::Heif),
             _ => None,
         }
     }
