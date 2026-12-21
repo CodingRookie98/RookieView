@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+[package]
+name = "rv-image-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rv-image = { path = "../crates/rv-image" }
+
+[[bin]]
+name = "decode_bytes"
+path = "fuzz_targets/decode_bytes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "probe_header"
+path = "fuzz_targets/probe_header.rs"
+test = false
+doc = false
+bench = false
+
+[profile.release]
+debug = 1

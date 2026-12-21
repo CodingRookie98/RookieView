@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//! JPEG XL (`.jxl`) decoder backed by `jxl-oxide` (container and raw codestream).
+//! `lcms2` is intentionally never enabled.
+
+use std::io::Cursor;
+
+use jxl_oxide::integration::JxlDecoder;
+use rv_core::{DecodedImage, FormatKind, ImageError};
+
+use super::HeaderInfo;
+use super::builtin::decode_with_decoder;
+use super::header_info_from_decoder;
+
+const JXL_CONTAINER_SIGNATURE: &[u8; 12] = b"\x00\x00\x00\x0CJXL \x0D\x0A\x87\x0A";
+const JXL_CODESTREAM_SIGNATURE: &[u8; 2] = &[0xFF, 0x0A];
+
+pub(crate) fn has_magic(bytes: &[u8]) -> bool {
+    bytes.starts_with(JXL_CONTAINER_SIGNATURE) || bytes.starts_with(JXL_CODESTREAM_SIGNATURE)
+}
+
+pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
+    let decoder = JxlDecoder::new(Cursor::new(bytes)).map_err(crate::map_image_error)?;
+    decode_with_decoder(decoder, FormatKind::Jxl)
+}
+
+pub(crate) fn probe_header(bytes: &[u8]) -> HeaderInfo {
+    match JxlDecoder::new(Cursor::new(bytes)) {
+        Ok(decoder) => header_info_from_decoder(&decoder),
+        Err(_) => HeaderInfo::default(),
+    }
+}
