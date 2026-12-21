@@ -38,8 +38,9 @@ impl HeifRuntimeAvailability {
                  does not decode HEIC pixels in-process yet (no bundled HEVC decoder)"
             }
             Self::UnsupportedPlatform => {
-                "HEIF/HEIC decoding is not built in on this platform; Windows can use the system \
-                 Microsoft HEIF/HEVC extension through WIC, and no bundled HEVC decoder is included"
+                "HEIF/HEIC decoding is not built in on this platform; RookieView v0.2.0 only \
+                 probes Windows WIC availability and does not decode HEIC pixels in-process yet \
+                 (no bundled HEVC decoder)"
             }
         }
     }

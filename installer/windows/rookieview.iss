@@ -4,7 +4,7 @@
 ; Intentionally DOES NOT create portable.flag so installed and portable copies coexist cleanly.
 ; Shell integration (Open with/default-app candidates + classic RookieView cascading menu)
 ; is written only by this installer via [Registry]; the app never writes to the registry
-; (it only performs a read-only probe for the Microsoft HEIF WIC CLSID).
+; (read-only queries only: Microsoft HEIF WIC CLSID probe and updater InstallLocation lookup).
 
 #ifndef AppVersion
 #define AppVersion "0.2.0"

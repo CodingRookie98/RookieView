@@ -832,13 +832,15 @@ fn wrap_psd_slice_resource(payload: &[u8]) -> Vec<u8> {
 fn psd_sanitizes_malicious_image_resources_and_layer_sections() {
     let raw_1x1 = [0u8, 0, 12, 34, 56]; // compression=0 (raw), RGB=(12,34,56)
 
-    // Vector 1 (R1 P0-1): rid=1050 slices descriptor claiming 0x2000_0000 fields.
+    // Vector 1 (R1 P0-1, byte-aligned for psd 0.3.5 `read_key_length`):
+    // rid=1050 slices descriptor claiming 0x2000_0000 fields (24-byte payload).
     // Without sanitization, `psd 0.3.5` calls `HashMap::with_capacity(536_870_912)` and aborts.
     let mut huge_fields = Vec::new();
     huge_fields.extend_from_slice(&7u32.to_be_bytes()); // slice version 7
     huge_fields.extend_from_slice(&16u32.to_be_bytes()); // descriptor version 16
     huge_fields.extend_from_slice(&0u32.to_be_bytes()); // empty unicode name
-    huge_fields.extend_from_slice(&0u32.to_be_bytes()); // empty class id
+    huge_fields.extend_from_slice(&0u32.to_be_bytes()); // class id key len = 0 (inline 4B)
+    huge_fields.extend_from_slice(b"TEST"); // inline class id
     huge_fields.extend_from_slice(&0x2000_0000u32.to_be_bytes()); // malicious field count
     let psd_huge_alloc =
         build_psd_with_sections(&[], &wrap_psd_slice_resource(&huge_fields), &[], &raw_1x1);
@@ -847,20 +849,23 @@ fn psd_sanitizes_malicious_image_resources_and_layer_sections() {
     assert_eq!((decoded.width, decoded.height), (1, 1));
     assert_eq!(rgba_at(&decoded, 0, 0), [12, 34, 56, 255]);
 
-    // Vector 2 (R1 P0-1): deeply nested Objc descriptors inside rid=1050.
+    // Vector 2 (R1 P0-1, byte-aligned): deeply nested Objc descriptors inside rid=1050.
     let mut nested = Vec::new();
     nested.extend_from_slice(&7u32.to_be_bytes());
     nested.extend_from_slice(&16u32.to_be_bytes());
     for _ in 0..512 {
-        nested.extend_from_slice(&0u32.to_be_bytes()); // name len
-        nested.extend_from_slice(&0u32.to_be_bytes()); // class id len
+        nested.extend_from_slice(&0u32.to_be_bytes()); // unicode name len
+        nested.extend_from_slice(&0u32.to_be_bytes()); // class id key len = 0 (inline 4B)
+        nested.extend_from_slice(b"CLID"); // inline class id
         nested.extend_from_slice(&1u32.to_be_bytes()); // 1 field
-        nested.extend_from_slice(&0u32.to_be_bytes()); // key len
+        nested.extend_from_slice(&0u32.to_be_bytes()); // field key len = 0 (inline 4B)
+        nested.extend_from_slice(b"K000"); // inline field key
         nested.extend_from_slice(b"Objc"); // recursive descriptor
     }
-    nested.extend_from_slice(&0u32.to_be_bytes());
-    nested.extend_from_slice(&0u32.to_be_bytes());
-    nested.extend_from_slice(&0u32.to_be_bytes());
+    nested.extend_from_slice(&0u32.to_be_bytes()); // terminator unicode name len
+    nested.extend_from_slice(&0u32.to_be_bytes()); // terminator class id key len = 0
+    nested.extend_from_slice(b"CLID"); // terminator inline class id
+    nested.extend_from_slice(&0u32.to_be_bytes()); // 0 fields
     let psd_deep = build_psd_with_sections(&[], &wrap_psd_slice_resource(&nested), &[], &raw_1x1);
     let decoded = decode_bytes(&psd_deep, Some(FormatKind::Psd))
         .expect("sanitized PSD must decode without rid=1050 recursion abort");
@@ -915,17 +920,19 @@ fn avif_rejects_forged_small_ispe_with_oversized_av1_sequence_header() {
         }
         obu_payload.push(byte);
     }
-    // Pad the sequence header OBU payload with zeros so optional trailing flags decode as false.
-    obu_payload.resize(16, 0);
+    // Pad the sequence header OBU payload so it fills the existing mdat extent cleanly
+    // without leaving trailing zero bytes that parse as invalid unframed OBUs.
+    let target_payload_len = (payload_end - payload_start) - 2;
+    obu_payload.resize(target_payload_len, 0);
 
     let mut mdat_payload = vec![0x0A, obu_payload.len() as u8]; // OBU_SEQUENCE_HEADER + size
     mdat_payload.extend_from_slice(&obu_payload);
-    assert!(
-        mdat_payload.len() <= payload_end - payload_start,
-        "OBU fits within existing mdat extent"
+    assert_eq!(
+        mdat_payload.len(),
+        payload_end - payload_start,
+        "OBU fills existing mdat extent"
     );
-    bytes[payload_start..payload_end].fill(0);
-    bytes[payload_start..payload_start + mdat_payload.len()].copy_from_slice(&mdat_payload);
+    bytes[payload_start..payload_end].copy_from_slice(&mdat_payload);
 
     match decode_bytes(&bytes, Some(FormatKind::Avif)) {
         Err(ImageError::TooLarge(message)) => {

@@ -19,8 +19,18 @@ pub(crate) fn has_magic(bytes: &[u8]) -> bool {
     bytes.starts_with(JXL_CONTAINER_SIGNATURE) || bytes.starts_with(JXL_CODESTREAM_SIGNATURE)
 }
 
+/// Estimated peak working memory per pixel for `jxl-oxide`'s default VarDCT + EPF pipeline
+/// (`fb`: 3×f32 = 12 B/px, `EPF scratch`: 3×f32 = 12 B/px).
+const JXL_WORKING_BYTES_PER_PIXEL: u64 = 24;
+
 pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
     let mut decoder = JxlDecoder::new(Cursor::new(bytes)).map_err(crate::map_image_error)?;
+    let (width, height) = decoder.dimensions();
+    crate::check_dimensions(width, height)?;
+    let estimated_working = u64::from(width)
+        .saturating_mul(u64::from(height))
+        .saturating_mul(JXL_WORKING_BYTES_PER_PIXEL);
+    crate::check_memory(width, height, estimated_working)?;
     decoder
         .set_limits(decode_limits())
         .map_err(crate::map_image_error)?;

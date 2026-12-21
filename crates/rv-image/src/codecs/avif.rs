@@ -168,13 +168,108 @@ fn validate_meta_dimensions(label: &str, width: u32, height: u32) -> Result<(), 
     })
 }
 
-/// Validate AV1 sequence-header dimensions inside the primary (and optional alpha) item
-/// before invoking `avif-decode` / `rav1d`. Container `ispe` alone can be forged small while
-/// the AV1 bitstream allocates multi-GB buffers inside `rav1d` (`frame_size_limit = 0`).
+fn read_uleb128(bytes: &[u8]) -> Option<(usize, usize)> {
+    let mut value = 0u64;
+    for (idx, &byte) in bytes.iter().take(8).enumerate() {
+        let chunk = u64::from(byte & 0x7F);
+        let shift = (idx as u32) * 7;
+        if shift >= 64 {
+            return None;
+        }
+        value |= chunk.checked_shl(shift)?;
+        if byte & 0x80 == 0 {
+            if value > u32::MAX as u64 {
+                return None;
+            }
+            return Some((usize::try_from(value).ok()?, idx + 1));
+        }
+    }
+    None
+}
+
+/// Ensure an AV1 still-image item contains strictly size-delimited OBUs and exactly one
+/// `OBU_SEQUENCE_HEADER` with `reduced_still_picture_header == 1`.
+///
+/// In `rav1d 1.1.0`, `reduced_still_picture_header == 1` forces `frame_size_override = false`,
+/// and disallowing extra sequence headers prevents `state.seq_hdr` from being replaced mid-stream.
+/// Because `avif-decode 3.0.0` does not set `Dav1dSettings.frame_size_limit`, this guarantees
+/// allocated frame buffers never exceed the `max_frame_width`/`max_frame_height` checked below.
+fn validate_av1_still_item(label: &str, bytes: &[u8]) -> Result<(), ImageError> {
+    let mut pos = 0usize;
+    let mut seq_hdr_count = 0usize;
+    while pos < bytes.len() {
+        let header = *bytes
+            .get(pos)
+            .ok_or_else(|| ImageError::Decode(format!("AVIF {label}: truncated OBU header")))?;
+        pos += 1;
+        if header & 0x80 != 0 {
+            return Err(ImageError::Decode(format!(
+                "AVIF {label}: invalid OBU forbidden bit"
+            )));
+        }
+        let obu_type = (header >> 3) & 0x0F;
+        let extension_flag = (header >> 2) & 1 != 0;
+        let has_size_field = (header >> 1) & 1 != 0;
+        if extension_flag {
+            if pos >= bytes.len() {
+                return Err(ImageError::Decode(format!(
+                    "AVIF {label}: truncated OBU extension header"
+                )));
+            }
+            pos += 1;
+        }
+        if !has_size_field {
+            return Err(ImageError::Unsupported(format!(
+                "AVIF {label}: unframed AV1 OBU without size field is not supported"
+            )));
+        }
+        let (obu_size, size_bytes) = read_uleb128(&bytes[pos..])
+            .ok_or_else(|| ImageError::Decode(format!("AVIF {label}: invalid OBU size")))?;
+        pos = pos
+            .checked_add(size_bytes)
+            .ok_or_else(|| ImageError::Decode(format!("AVIF {label}: OBU offset overflow")))?;
+        let payload_end = pos
+            .checked_add(obu_size)
+            .ok_or_else(|| ImageError::Decode(format!("AVIF {label}: OBU length overflow")))?;
+        let payload = bytes
+            .get(pos..payload_end)
+            .ok_or_else(|| ImageError::Decode(format!("AVIF {label}: truncated OBU payload")))?;
+        if obu_type == 1 {
+            seq_hdr_count += 1;
+            if seq_hdr_count > 1 {
+                return Err(ImageError::Unsupported(format!(
+                    "AVIF {label}: multiple AV1 sequence headers are not supported"
+                )));
+            }
+            let first = *payload.first().ok_or_else(|| {
+                ImageError::Decode(format!("AVIF {label}: empty AV1 sequence header"))
+            })?;
+            // Sequence header bits (MSB-first): seq_profile(3), still_picture(1),
+            // reduced_still_picture_header(1).
+            let reduced_still = (first >> 3) & 1 != 0;
+            if !reduced_still {
+                return Err(ImageError::Unsupported(format!(
+                    "AVIF {label}: non-reduced AV1 sequence header is not supported"
+                )));
+            }
+        }
+        pos = payload_end;
+    }
+    if seq_hdr_count != 1 {
+        return Err(ImageError::Decode(format!(
+            "AVIF {label}: expected exactly one AV1 sequence header, found {seq_hdr_count}"
+        )));
+    }
+    Ok(())
+}
+
+/// Validate AV1 sequence-header dimensions and single reduced still-picture framing inside
+/// the primary (and optional alpha) item before invoking `avif-decode` / `rav1d`.
 fn validate_bitstream_dimensions(bytes: &[u8]) -> Result<(), ImageError> {
     let mut cursor = std::io::Cursor::new(bytes);
     let avif = avif_parse::read_avif(&mut cursor)
         .map_err(|error| ImageError::Decode(format!("invalid AVIF container: {error}")))?;
+    validate_av1_still_item("primary AV1 stream", &avif.primary_item)?;
     let primary = avif
         .primary_item_metadata()
         .map_err(|error| ImageError::Decode(format!("invalid AVIF primary stream: {error}")))?;
@@ -183,6 +278,9 @@ fn validate_bitstream_dimensions(bytes: &[u8]) -> Result<(), ImageError> {
         primary.max_frame_width.get(),
         primary.max_frame_height.get(),
     )?;
+    if let Some(alpha_bytes) = avif.alpha_item.as_deref() {
+        validate_av1_still_item("alpha AV1 stream", alpha_bytes)?;
+    }
     if let Some(alpha) = avif
         .alpha_item_metadata()
         .map_err(|error| ImageError::Decode(format!("invalid AVIF alpha stream: {error}")))?
@@ -200,6 +298,7 @@ fn alloc_rgba_checked(
     width: usize,
     height: usize,
     pixel_count: usize,
+    native_bytes_per_pixel: u64,
 ) -> Result<(u32, u32, Vec<u8>), ImageError> {
     let width_u32 = u32::try_from(width)
         .map_err(|_| ImageError::TooLarge("AVIF width exceeds u32 range".into()))?;
@@ -212,7 +311,7 @@ fn alloc_rgba_checked(
             .saturating_mul(4),
     )
     .map_err(|_| ImageError::TooLarge("AVIF output does not fit in memory".into()))?;
-    let native_bytes = (pixel_count as u64).saturating_mul(4);
+    let native_bytes = (pixel_count as u64).saturating_mul(native_bytes_per_pixel);
     crate::check_memory(width_u32, height_u32, native_bytes)?;
     let mut out = Vec::new();
     out.try_reserve_exact(expected_len)
@@ -234,7 +333,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
     let (width, height, rgba8) = match image {
         AvifImage::Rgb8(img) => {
             let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len())?;
+                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 4)?;
             for pixel in img.pixels() {
                 out.extend_from_slice(&[pixel.r, pixel.g, pixel.b, 255]);
             }
@@ -242,7 +341,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
         }
         AvifImage::Rgba8(img) => {
             let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len())?;
+                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 4)?;
             for pixel in img.pixels() {
                 out.extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
             }
@@ -250,7 +349,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
         }
         AvifImage::Gray8(img) => {
             let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len())?;
+                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 1)?;
             for pixel in img.pixels() {
                 let gray = pixel.value();
                 out.extend_from_slice(&[gray, gray, gray, 255]);
@@ -259,7 +358,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
         }
         AvifImage::Rgb16(img) => {
             let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len())?;
+                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 6)?;
             for pixel in img.pixels() {
                 out.extend_from_slice(&[
                     u16_to_u8(pixel.r),
@@ -272,7 +371,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
         }
         AvifImage::Rgba16(img) => {
             let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len())?;
+                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 8)?;
             for pixel in img.pixels() {
                 out.extend_from_slice(&[
                     u16_to_u8(pixel.r),
@@ -285,7 +384,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
         }
         AvifImage::Gray16(img) => {
             let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len())?;
+                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 2)?;
             for pixel in img.pixels() {
                 let gray = u16_to_u8(pixel.value());
                 out.extend_from_slice(&[gray, gray, gray, 255]);
