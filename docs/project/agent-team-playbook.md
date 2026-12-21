@@ -31,6 +31,16 @@
 - **只读智能体（Reviewer / Researcher）**：绝不修改文件、绝不运行写操作；可以只读共享主目录或指向目标 worktree 查看 diff。
 - **协调者（Lead / Coordinator）**：独占主仓库 `main`，负责前置门禁检查、拆包派单、零信任验收、按序合并、更新文档与清理 worktree。
 
+### 1.3 低配宿主机器适配规程（2026-12-21 用户拍板：方案 A）
+
+> **实证背景**：`v0.2.0` 并行期间，`v020-e2a-codecs\target` 单目录占用 **19.42 GB**、`v020-e2b-thumbnail\target` 占用 **2.40 GB**，`v020-e3-ui` 一度耗尽 C 盘（剩余 **0.00 GB**），合并后 `main` 全量冷编 `local-check.ps1` 耗时 **16 分 36 秒**。真正拖垮机器的不是 `git worktree` 源码本身，而是**多份独立 `target/` 与并发抢占 CPU/内存的 `rustc`/链接器**。
+
+因此在本机默认执行 **方案 A**：
+
+- **凡涉及本地 Windows `cargo` 编译 / 测试 / 链接的任务**：**一律线性串行执行**，统一复用**单一固定开发工作区**（优先放 **D 盘**，例如 `D:\workspace\projects\RookieView` 或单一固定 `D:\workspace\orca\RookieView\dev`）并切短命分支，持续复用同一份增量 `target/`。**不再为并行 Rust 编码任务同时创建多个带独立 `target/` 的 worktree**。
+- **不涉及本地 Windows Rust 工具链编译的任务**（调研、文档、UI 规格、独立只读审查 R1/R2、Python/PowerShell 脚本、`cargo-deny`/元数据只读检查、WSL2 `ubuntu_dev` 验证等）：可继续并行派发，按需使用轻量隔离 worktree。
+- 若未来确需切换至高配机或多工作区并行 Rust 开发，再按 §1.2 与 §2–§3 执行。
+
 ---
 
 ## 2. 并行 vs 串行判定规则（防止“假并行、真冲突”）
@@ -43,7 +53,7 @@
 |:---|:---:|:---|
 | 改根 `Cargo.toml`、`Cargo.lock`、`clippy.toml`、`rust-toolchain.toml` | **❌ 严禁并行** | 必须单人串行完成并合入 `main` 后，下游分支再从新 `main` 切出（如 Task R1） |
 | 改跨 crate 公共契约（`rv-core/src/lib.rs`、`ports.rs`、`command.rs`、`model`） | **❌ 严禁并行** | 契约任务（如 Task R2）先合入 `main`；下游各 crate 实现再基于锁定契约并行 |
-| 写入目录完全互斥（例如 Worker A 只写 `crates/rv-image/**`，Worker B 只写 `crates/rv-core/src/session.rs` + `command.rs`） | **✅ 允许并行** | 各开独立 worktree，派单白名单严格互斥（如 Task R3 ∥ Task R4） |
+| 写入目录完全互斥（例如 Worker A 只写 `crates/rv-image/**`，Worker B 只写 `crates/rv-core/src/session.rs` + `command.rs`） | **✅ 理论允许 / ⚠️ 本机默认串行** | 高配机可各开独立 worktree 并行；**本机按 §1.3 方案 A 执行**：涉及本地 `cargo` 编译的任务默认线性串行复用同一 D 盘工作区与增量 `target/` |
 | 整合接线层（同时修改 `rv-ui` + `rv-app` + 跑真实桌面 GUI QA） | **❌ 严禁并行** | 单人串行完成（如 Task R5），且 Windows 桌面 GUI QA 抢前台焦点时**同一时刻只能跑 1 个进程** |
 | 写 `docs/`（含 `Active Checkpoint`） | **❌ 严禁 Worker 碰** | 由 Lead 合并代码后统一维护，杜绝多人并发改文档冲突（注：`docs/SHA256SUMS.txt` 已按 `BL-008` 停用强制同步，仅保留发版 `dist/SHA256SUMS.txt` 与只读 `docs/analysis/SHA256SUMS.txt`） |
 
@@ -79,7 +89,7 @@ git worktree add <worktrees-root>\r3-image -b refactor/r3-image main
 git worktree add <worktrees-root>\r4-session -b feat/r4-session main
 ```
 
-- **Cargo 隔离须知**：不要设置全局共享的 `CARGO_TARGET_DIR`！让每个 worktree 各自使用自己的 `target/` 目录（已被 `.gitignore` 忽略），依赖源码缓存会自动共享 `%USERPROFILE%\.cargo`，彻底消除 Windows 构建文件锁冲突。
+- **Cargo 隔离须知**：**仅在确认需要多 worktree 并行跑 `cargo` 时**（高配机场景），不要设置全局共享的 `CARGO_TARGET_DIR`，让每个 worktree 各自使用独立 `target/`；在本机默认按 §1.3 方案 A 串行复用单一 D 盘工作区及增量 `target/`。凡需创建 Orca worktree，优先落盘 **D 盘**并及时在合并后移除已合入工作区释放空间。
 - **MSVC 封装铁律**：所有 worktree 内的 `cargo` 命令仍必须套 `vcvars64.bat`（见 [engineering-playbook.md §1](./engineering-playbook.md#1-windows-本地构建与环境红线最常见第-1-坑)）。
 
 ### 3.2 Worker 在 Worktree 内的行为约束
