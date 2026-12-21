@@ -10,6 +10,8 @@
 
 | ID | 登记日期 | 领域 | 待办内容 | 来源 | 建议目标版本 | 状态 |
 | :--- | :---: | :--- | :--- | :--- | :---: | :---: |
+| **BL-048** | 2026-12-21 | 解码 / 安全加固 | `avif.rs` 当前仅在解码前预检 `ispe` box 尺寸（`avif_decode` 无尺寸回调）；若畸形样本将 `ispe` 伪造为极小值而 AV1 比特流实际分辨率超大，仅在解码后复检 `check_dimensions`。待 WSL2 节点 2 `cargo-fuzz` 实跑压测并评估上游/解析层补强 | `v0.2.0` E-2A 合并审查 | `v0.2.1+` | Open |
+| **BL-049** | 2026-12-21 | 缩略图 / 性能 | `ThumbnailPool` 的 `rv-thumb-*` 工作线程未调用 OS 级线程优先级降级，且 `touch_lru` / `get_if_ready` 在持有 `Mutex` 期间执行 `fs::metadata`（本地盘无碍；网络盘/慢速介质场景可移出锁外并按需降优先级） | `v0.2.0` E-2B 合并审查 | `v0.2.1+` | Open |
 | **BL-047** | 2026-12-21 | 解码 / 原生插件 | `LibRaw`（`CDDL-1.0 OR LGPL-2.1`，禁 Demosaic Pack）可选原生动态插件包 + 完整 **`rv-codec-host` 进程外子进程隔离**（Windows Job Object / Linux `rlimit` / 超时 / 共享内存或管道协议 / 插件目录加固）+ 统一双端 `LibRaw` 版本（E-0 实测 vcpkg `0.22.3` vs Ubuntu `0.21.2`）+ `THIRD_PARTY_NATIVE.json` 原生第三方许可与源码镜像校验。E-0 实测 10MP CR2 为 1.0–1.3s（对 `T-03` 有显著风险），故按 `ADR-0010` `D-RAW=A` 从 `v0.2.0` 拆出 | `v0.2.0` `E-0` Spike 实证 | `v0.2.1` | Open |
 | **BL-046** | 2026-12-20 | HDR / 测试环境 | 本机外接屏 `XMI300C`（4K@60Hz，EDID 申报 HDR400/PQ/BT.2020）当前走 HDMI 2.0（`18 Gbps`，无法 `4K@60Hz 10-bit RGB 4:4:4`）。① `SDRWhiteLevel` 已于 2026-12-20 由 `6000`（480 nits）调回 **`2250`（`180 nits` / 25%）**；② 待 DP / Type-C 视频线材到位配置后，重新检测链路协议、`bits_per_channel`、色度采样与 `DisplayConfig` 并回填 [performance-targets.md §1.1](./performance-targets.md)（实机 HDR 测试前须过 [verification-policy.md §3 L](./verification-policy.md) 确认门禁） | 用户要求（2026-12-20） | `v0.3.0` 前置 | Open（① 已完成） |
 | **BL-042** | 2026-12-20 | 文件操作 / 依赖维护 | `trash 5.4.2` 上游标注 unmaintained（最终计划版本，无后续安全修复）；当前锁定精确版本并隔离在 `rv-app/src/platform/delete.rs`（Windows 经 `ITransferSource::RecycleItem` 只做回收、Linux 走 Freedesktop），通过 `deny.toml` 与零 `tokio` 门禁。后续评估在 `v0.2.0+` 切换至维护中的实现或本地薄封装以消除未维护依赖 | v0.1.3 E-0 依赖评估（A-05） | `v0.2.0+` | Open |
@@ -19,7 +21,7 @@
 | **BL-004** | 2026-12-18 | Linux 移植 | 评估并完善 Linux（X11/Wayland）下「窗口置顶 `Always on Top`」以及 `.deb`（`cargo-deb`）/ AppImage 官方分发包制作 | ADR-0005 / WSL2 移植规划 | `v0.2.0` / `v0.6.0` | Open |
 | **BL-005** | 2026-12-18 | 性能 | 调查 `v010-smoke.ps1` 中 `T-03` 首帧中位 ~1.29s（Wave 4 1.29s / Wave 5C Tier 2 1295.5ms，基线一致）中 `gpui_platform::application().run()` ~1s 启动耗时的根因与优化空间（对比历史空闲基线 879ms） | Wave 4 / Tier 2 实测记录 | `v0.1.x` / `v0.2.0` | Open |
 | **BL-006** | 2026-12-18 | 诊断与支持 | 评估在基础日志目录入口之外，是否增加「一键导出脱敏诊断包（`.zip`）」方便社区在 GitHub Issue 附带系统环境与最近日志 | ADR-0006 方案对比 | `v0.2.0+` | Open |
-| **BL-009** | 2026-12-18 | 安全 / 质量 | `v0.2.0` 引入 C/C++ FFI 解码器（`libheif`/`LibRaw`/`PSD` 等）时，同步建立畸形图样本回归库与 `cargo-fuzz` 安全门禁，防范原生代码内存破坏/UB | Solo + AI 整体工程评估（2026-12-18） | `v0.2.0` | Open |
+| **BL-009** | 2026-12-18 | 安全 / 质量 | `v0.2.0` 引入 C/C++ FFI 解码器（`libheif`/`LibRaw`/`PSD` 等）时，同步建立畸形图样本回归库与 `cargo-fuzz` 安全门禁，防范原生代码内存破坏/UB（注：纯 Rust 阶段 32 正例+坏例样本及独立 `fuzz/` 脚手架已随 `v0.2.0` `E-2A` 交付，待 WSL2 节点 2 实跑 `cargo-fuzz` 冒烟） | Solo + AI 整体工程评估（2026-12-18） | `v0.2.0` | Open（脚手架已就绪） |
 | **BL-013** | 2026-12-18 | 国际化 (i18n) | 中文错误态主文案已本地化，但 `{ $error }` 插入的 `ImageError` 解码器技术详情（如 `decode error: empty image data`）仍为英文，后续可结构化映射多语言 | Wave 5C Tier 2 观察 | `v0.2.0` | Open |
 | **BL-019** | 2026-12-18 | 主题 / 渲染缓存 | 主题色存在多个独立消费点（GPUI 元素、GPU 清屏色、渲染缓存键），缺少统一的「主题变化 → 缓存失效」契约测试；需定期审计全仓硬编码色值，防止再出现 `F-01` 类遗漏 | Wave 6 R1 复盘（交接 §5） | `v0.1.x` | Open |
 | **BL-024** | 2026-12-19 | 验收 / 平台 | `v0.1.0` 暂缓官方 Linux 支持并豁免 K3（已在 README / 安装指南披露为实验性）；后续若重启 Linux 支持，需补测 K3 交互/视觉（WSLg 下中文渲染、翻页缩放、Open Logs Folder）；另确认 Windows 最终二进制是否补跑全量 Tier 3 | 2026-12-19 用户决策 | `v0.6.0` 或按需重启 | Open |
