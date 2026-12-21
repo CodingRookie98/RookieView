@@ -52,12 +52,18 @@ impl ViewerShell {
                 if modal == UiModalKind::DeleteConfirm {
                     return;
                 }
+                if self.ui_state.active_modal == UiModalKind::FileNavigator
+                    && modal != UiModalKind::FileNavigator
+                {
+                    self.clear_thumbnail_strip();
+                }
                 if self.ui_state.active_modal == UiModalKind::DeleteConfirm {
                     let _ = crate::delete_flow::cancel_delete_dialog(&mut self.ui_state);
                 }
                 if modal == UiModalKind::FileNavigator {
                     self.ui_state.file_nav_selected =
                         self.session.snapshot().current_index.unwrap_or(0);
+                    self.refresh_paired_candidates();
                 }
                 if modal == UiModalKind::WhatsNew
                     && self.ui_state.whats_new_notes.is_none()
@@ -68,6 +74,12 @@ impl ViewerShell {
                 }
                 self.ui_state.active_modal = modal;
                 self.ui_state.active_top_panel = None;
+                if modal == UiModalKind::FileNavigator {
+                    self.refresh_thumbnail_strip(cx);
+                    self.start_thumbnail_poll_task(cx);
+                } else if modal == UiModalKind::MetaInformation {
+                    self.refresh_paired_candidates();
+                }
                 cx.notify();
             }
             UiAction::CloseModal => {
@@ -76,6 +88,9 @@ impl ViewerShell {
                 } else if self.ui_state.active_modal == UiModalKind::WhatsNew {
                     self.dismiss_whats_new(cx);
                 } else if self.ui_state.active_modal != UiModalKind::None {
+                    if self.ui_state.active_modal == UiModalKind::FileNavigator {
+                        self.clear_thumbnail_strip();
+                    }
                     self.ui_state.active_modal = UiModalKind::None;
                     cx.notify();
                 }
@@ -100,12 +115,13 @@ impl ViewerShell {
                 let len = self.session.snapshot().files.len();
                 if len > 0 {
                     self.ui_state.file_nav_selected = idx.min(len - 1);
-                    cx.notify();
+                    self.refresh_thumbnail_strip(cx);
                 }
             }
             UiAction::ConfirmFileNavJump => {
                 let idx = self.ui_state.file_nav_selected;
                 self.ui_state.active_modal = UiModalKind::None;
+                self.clear_thumbnail_strip();
                 self.dispatch_command(Command::NavJump(idx), window, cx);
             }
             UiAction::CopyExifToClipboard => {
@@ -116,6 +132,17 @@ impl ViewerShell {
                 if !text.is_empty() {
                     cx.write_to_clipboard(ClipboardItem::new_string(text));
                     let msg = self.translator.t("exif-copied-toast");
+                    self.show_ui_toast(msg, cx);
+                }
+            }
+            UiAction::CopyMetaInfoToClipboard => {
+                let text = crate::dialogs::format_meta_information_clipboard_text(
+                    &self.session.snapshot(),
+                    &self.translator,
+                );
+                if !text.is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                    let msg = self.translator.t("meta-copied-toast");
                     self.show_ui_toast(msg, cx);
                 }
             }

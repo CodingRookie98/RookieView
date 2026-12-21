@@ -110,6 +110,8 @@ pub struct AppConfig {
     pub update_backoff_until_unix_secs: u64,
     pub delete_mode: DeleteMode,
     pub confirm_delete_to_trash: bool,
+    /// Whether same-stem RAW+JPEG / PSD+CLIP companion files are grouped in the UI.
+    pub group_paired_files: bool,
 }
 
 impl Default for AppConfig {
@@ -135,6 +137,7 @@ impl Default for AppConfig {
             update_backoff_until_unix_secs: 0,
             delete_mode: DeleteMode::default(),
             confirm_delete_to_trash: true,
+            group_paired_files: false,
         }
     }
 }

@@ -13,6 +13,7 @@ use crate::delete_flow::{
     classify_delete_result, confirm_delete_dialog, open_delete_dialog,
     open_trash_unsupported_dialog, plan_delete_target, toggle_dont_ask_again,
 };
+use crate::dialogs::group_labels::{linked_companions_for_path, scan_paired_candidates};
 
 impl ViewerShell {
     /// Apply `Effect::DeleteCurrent { path, mode }` by opening the confirmation dialog or
@@ -50,12 +51,19 @@ impl ViewerShell {
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+        let linked_companions = if self.session.config().group_paired_files {
+            let candidates = scan_paired_candidates(&ordered_files);
+            linked_companions_for_path(&candidates, path)
+        } else {
+            Vec::new()
+        };
         DeleteTarget {
             path: path.to_path_buf(),
             mode,
             ordered_files,
             current_index,
             source_dir,
+            linked_companions,
         }
     }
 
@@ -120,6 +128,7 @@ impl ViewerShell {
             ordered_files,
             current_index,
             source_dir,
+            linked_companions,
         } = target;
 
         self.prepare_for_delete(&path, cx);
@@ -176,6 +185,7 @@ impl ViewerShell {
                     ordered_files,
                     current_index,
                     source_dir,
+                    linked_companions,
                 };
                 if !open_trash_unsupported_dialog(
                     &mut self.ui_state,

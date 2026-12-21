@@ -532,6 +532,7 @@ mod tests {
             UiModalKind::Update,
             UiModalKind::WhatsNew,
             UiModalKind::DeleteConfirm,
+            UiModalKind::MetaInformation,
         ] {
             let ui = ShellUiState {
                 active_modal: modal,
@@ -552,5 +553,25 @@ mod tests {
                 "{modal:?} must consume Shift+Delete"
             );
         }
+    }
+
+    #[test]
+    fn meta_information_modal_closes_on_escape_and_consumes_delete_keys() {
+        let ui = ShellUiState {
+            active_modal: UiModalKind::MetaInformation,
+            ..ShellUiState::default()
+        };
+        assert!(matches!(
+            route_modal_or_overlay_key(&ui, OverlayState::None, "escape", true),
+            ModalKeyResult::Action(UiAction::CloseModal)
+        ));
+        assert!(matches!(
+            route_modal_or_overlay_key(&ui, OverlayState::None, "escape", false),
+            ModalKeyResult::Consumed
+        ));
+        assert!(matches!(
+            route_modal_or_overlay_key(&ui, OverlayState::None, "delete", true),
+            ModalKeyResult::Consumed
+        ));
     }
 }

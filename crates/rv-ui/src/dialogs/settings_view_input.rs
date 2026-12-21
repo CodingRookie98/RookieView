@@ -172,5 +172,21 @@ pub(super) fn render_view_input_section(
                 .child(tr.t("settings-confirm-delete-permanent-note")),
         );
     }
+    section = section
+        .child(heading(tr.t("settings-group-paired-label"), palette))
+        .child(checkbox_row(
+            "rv-settings-group-paired-files",
+            tr.t("settings-group-paired-files"),
+            snap.group_paired_files,
+            palette,
+            UiAction::Dispatch(Command::SetGroupPairedFiles(!snap.group_paired_files)),
+            cx,
+        ))
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(palette.text_muted))
+                .child(tr.t("settings-group-paired-note")),
+        );
     section.into_any_element()
 }
