@@ -46,7 +46,7 @@ fn skip_length_prefixed_section(bytes: &[u8], offset: usize) -> Result<usize, Im
     Ok(end)
 }
 
-fn validate_psd(bytes: &[u8]) -> Result<(u32, u32), ImageError> {
+fn validate_psd(bytes: &[u8]) -> Result<(u32, u32, usize), ImageError> {
     if bytes.len() < PSD_HEADER_LEN {
         return Err(ImageError::Decode("truncated PSD header".into()));
     }
@@ -118,6 +118,7 @@ fn validate_psd(bytes: &[u8]) -> Result<(u32, u32), ImageError> {
     offset = skip_length_prefixed_section(bytes, offset)?; // image resources
     offset = skip_length_prefixed_section(bytes, offset)?; // layer and mask info
 
+    let image_data_start = offset;
     let compression =
         be_u16(bytes, offset).ok_or_else(|| ImageError::Decode("missing PSD image data".into()))?;
     let data_start = offset
@@ -180,12 +181,40 @@ fn validate_psd(bytes: &[u8]) -> Result<(u32, u32), ImageError> {
         .saturating_mul(u64::from(height))
         .saturating_mul(u64::from(channels));
     crate::check_memory(width, height, native_bytes)?;
-    Ok((width, height))
+    Ok((width, height, image_data_start))
+}
+
+/// Strip color-mode, image-resources, and layer-and-mask sections before handing bytes to
+/// `psd::Psd::from_bytes`. Those sections are unused for composite preview and `psd 0.3.5`
+/// allocates `HashMap::with_capacity(count)` and recurses without bounds when parsing
+/// `rid == 1050` descriptor blocks, which can trigger an uncatchable process abort.
+fn sanitize_psd_for_composite(
+    bytes: &[u8],
+    image_data_start: usize,
+) -> Result<Vec<u8>, ImageError> {
+    let image_section = bytes
+        .get(image_data_start..)
+        .ok_or_else(|| ImageError::Decode("PSD image data offset out of bounds".into()))?;
+    let total_len = PSD_HEADER_LEN
+        .checked_add(12)
+        .and_then(|n| n.checked_add(image_section.len()))
+        .ok_or_else(|| ImageError::TooLarge("sanitized PSD buffer size overflow".into()))?;
+    let mut sanitized = Vec::new();
+    sanitized
+        .try_reserve_exact(total_len)
+        .map_err(|_| ImageError::TooLarge("cannot allocate sanitized PSD buffer".into()))?;
+    sanitized.extend_from_slice(&bytes[..PSD_HEADER_LEN]);
+    sanitized.extend_from_slice(&0u32.to_be_bytes()); // color mode data (unused for RGB/Gray)
+    sanitized.extend_from_slice(&0u32.to_be_bytes()); // image resources (bypass rid=1050)
+    sanitized.extend_from_slice(&0u32.to_be_bytes()); // layer and mask info (unused for composite)
+    sanitized.extend_from_slice(image_section);
+    Ok(sanitized)
 }
 
 pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
-    let (width, height) = validate_psd(bytes)?;
-    let psd = psd::Psd::from_bytes(bytes)
+    let (width, height, image_data_start) = validate_psd(bytes)?;
+    let sanitized = sanitize_psd_for_composite(bytes, image_data_start)?;
+    let psd = psd::Psd::from_bytes(&sanitized)
         .map_err(|error| ImageError::Decode(format!("PSD parse error: {error}")))?;
     if psd.width() != width || psd.height() != height {
         return Err(ImageError::Decode(

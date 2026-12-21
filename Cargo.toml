@@ -36,6 +36,7 @@ resvg = { version = "=0.51.0", default-features = false, features = ["text", "fo
 hayro-jpeg2000 = { version = "=0.6.0", default-features = false, features = ["std"] }
 pcx = "=0.2.5"
 avif-decode = "=3.0.0"
+avif-parse = "=2.1.0"
 
 [profile.release]
 lto = "thin"

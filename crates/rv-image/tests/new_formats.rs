@@ -783,3 +783,157 @@ fn hdr_exr_jxl_jp2_pcx_avif_pixel_smoke() {
         "avif lossy output should contain varied pixels"
     );
 }
+
+fn push_bits(bits: &mut Vec<u8>, value: u32, count: usize) {
+    for shift in (0..count).rev() {
+        bits.push(((value >> shift) & 1) as u8);
+    }
+}
+
+fn build_psd_with_sections(
+    color_mode: &[u8],
+    image_resources: &[u8],
+    layer_and_mask: &[u8],
+    image_data: &[u8],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"8BPS");
+    out.extend_from_slice(&1u16.to_be_bytes()); // version 1
+    out.extend_from_slice(&[0u8; 6]); // reserved
+    out.extend_from_slice(&3u16.to_be_bytes()); // channels: RGB
+    out.extend_from_slice(&1u32.to_be_bytes()); // height: 1
+    out.extend_from_slice(&1u32.to_be_bytes()); // width: 1
+    out.extend_from_slice(&8u16.to_be_bytes()); // depth: 8-bit
+    out.extend_from_slice(&3u16.to_be_bytes()); // color mode: RGB
+    out.extend_from_slice(&(color_mode.len() as u32).to_be_bytes());
+    out.extend_from_slice(color_mode);
+    out.extend_from_slice(&(image_resources.len() as u32).to_be_bytes());
+    out.extend_from_slice(image_resources);
+    out.extend_from_slice(&(layer_and_mask.len() as u32).to_be_bytes());
+    out.extend_from_slice(layer_and_mask);
+    out.extend_from_slice(image_data);
+    out
+}
+
+fn wrap_psd_slice_resource(payload: &[u8]) -> Vec<u8> {
+    let mut res = Vec::new();
+    res.extend_from_slice(b"8BIM");
+    res.extend_from_slice(&1050u16.to_be_bytes()); // slices resource block
+    res.extend_from_slice(&[0u8; 2]); // empty pascal name + even padding
+    res.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    res.extend_from_slice(payload);
+    if payload.len() % 2 == 1 {
+        res.push(0);
+    }
+    res
+}
+
+#[test]
+fn psd_sanitizes_malicious_image_resources_and_layer_sections() {
+    let raw_1x1 = [0u8, 0, 12, 34, 56]; // compression=0 (raw), RGB=(12,34,56)
+
+    // Vector 1 (R1 P0-1): rid=1050 slices descriptor claiming 0x2000_0000 fields.
+    // Without sanitization, `psd 0.3.5` calls `HashMap::with_capacity(536_870_912)` and aborts.
+    let mut huge_fields = Vec::new();
+    huge_fields.extend_from_slice(&7u32.to_be_bytes()); // slice version 7
+    huge_fields.extend_from_slice(&16u32.to_be_bytes()); // descriptor version 16
+    huge_fields.extend_from_slice(&0u32.to_be_bytes()); // empty unicode name
+    huge_fields.extend_from_slice(&0u32.to_be_bytes()); // empty class id
+    huge_fields.extend_from_slice(&0x2000_0000u32.to_be_bytes()); // malicious field count
+    let psd_huge_alloc =
+        build_psd_with_sections(&[], &wrap_psd_slice_resource(&huge_fields), &[], &raw_1x1);
+    let decoded = decode_bytes(&psd_huge_alloc, Some(FormatKind::Psd))
+        .expect("sanitized PSD must decode without rid=1050 alloc abort");
+    assert_eq!((decoded.width, decoded.height), (1, 1));
+    assert_eq!(rgba_at(&decoded, 0, 0), [12, 34, 56, 255]);
+
+    // Vector 2 (R1 P0-1): deeply nested Objc descriptors inside rid=1050.
+    let mut nested = Vec::new();
+    nested.extend_from_slice(&7u32.to_be_bytes());
+    nested.extend_from_slice(&16u32.to_be_bytes());
+    for _ in 0..512 {
+        nested.extend_from_slice(&0u32.to_be_bytes()); // name len
+        nested.extend_from_slice(&0u32.to_be_bytes()); // class id len
+        nested.extend_from_slice(&1u32.to_be_bytes()); // 1 field
+        nested.extend_from_slice(&0u32.to_be_bytes()); // key len
+        nested.extend_from_slice(b"Objc"); // recursive descriptor
+    }
+    nested.extend_from_slice(&0u32.to_be_bytes());
+    nested.extend_from_slice(&0u32.to_be_bytes());
+    nested.extend_from_slice(&0u32.to_be_bytes());
+    let psd_deep = build_psd_with_sections(&[], &wrap_psd_slice_resource(&nested), &[], &raw_1x1);
+    let decoded = decode_bytes(&psd_deep, Some(FormatKind::Psd))
+        .expect("sanitized PSD must decode without rid=1050 recursion abort");
+    assert_eq!(rgba_at(&decoded, 0, 0), [12, 34, 56, 255]);
+
+    // Vector 3: malformed layer-and-mask section (triggers underflow panic in psd 0.3.5 if parsed).
+    let bad_layers = [0u8, 0, 0, 10, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+    let psd_layers = build_psd_with_sections(&[], &[], &bad_layers, &raw_1x1);
+    let decoded = decode_bytes(&psd_layers, Some(FormatKind::Psd))
+        .expect("sanitized PSD must ignore malformed layer section");
+    assert_eq!(rgba_at(&decoded, 0, 0), [12, 34, 56, 255]);
+}
+
+#[test]
+fn avif_rejects_forged_small_ispe_with_oversized_av1_sequence_header() {
+    // Start from a valid 3x2 AVIF container, forge `ispe` down to 2x2, and overwrite the `mdat`
+    // payload with a minimal reduced-still AV1 Sequence Header OBU declaring 20000x2.
+    let mut bytes = fixture_bytes("good/avif/rgb6_3x2.avif");
+    let ispe_pos = bytes
+        .windows(4)
+        .position(|w| w == b"ispe")
+        .expect("ispe box present");
+    bytes[ispe_pos + 8..ispe_pos + 12].copy_from_slice(&2u32.to_be_bytes());
+    bytes[ispe_pos + 12..ispe_pos + 16].copy_from_slice(&2u32.to_be_bytes());
+
+    let mdat_pos = bytes
+        .windows(4)
+        .position(|w| w == b"mdat")
+        .expect("mdat box present");
+    let mdat_size =
+        u32::from_be_bytes(bytes[mdat_pos - 4..mdat_pos].try_into().expect("mdat size")) as usize;
+    let payload_start = mdat_pos + 4;
+    let payload_end = mdat_pos - 4 + mdat_size;
+
+    let mut bits = Vec::new();
+    push_bits(&mut bits, 0, 3); // seq_profile = 0
+    push_bits(&mut bits, 1, 1); // still_picture = 1
+    push_bits(&mut bits, 1, 1); // reduced_still_picture_header = 1
+    push_bits(&mut bits, 0, 5); // seq_level_idx = 0
+    push_bits(&mut bits, 14, 4); // frame_width_bits_minus_1 = 14 (15 bits)
+    push_bits(&mut bits, 1, 4); // frame_height_bits_minus_1 = 1 (2 bits)
+    push_bits(&mut bits, 19_999, 15); // max_frame_width = 20000
+    push_bits(&mut bits, 1, 2); // max_frame_height = 2
+    while !bits.len().is_multiple_of(8) {
+        bits.push(0);
+    }
+    let mut obu_payload = Vec::new();
+    for chunk in bits.chunks(8) {
+        let mut byte = 0u8;
+        for &bit in chunk {
+            byte = (byte << 1) | bit;
+        }
+        obu_payload.push(byte);
+    }
+    // Pad the sequence header OBU payload with zeros so optional trailing flags decode as false.
+    obu_payload.resize(16, 0);
+
+    let mut mdat_payload = vec![0x0A, obu_payload.len() as u8]; // OBU_SEQUENCE_HEADER + size
+    mdat_payload.extend_from_slice(&obu_payload);
+    assert!(
+        mdat_payload.len() <= payload_end - payload_start,
+        "OBU fits within existing mdat extent"
+    );
+    bytes[payload_start..payload_end].fill(0);
+    bytes[payload_start..payload_start + mdat_payload.len()].copy_from_slice(&mdat_payload);
+
+    match decode_bytes(&bytes, Some(FormatKind::Avif)) {
+        Err(ImageError::TooLarge(message)) => {
+            assert!(
+                message.contains("primary AV1 stream"),
+                "expected primary AV1 stream limit error, got: {message}"
+            );
+        }
+        other => panic!("expected TooLarge for forged ispe AVIF, got {other:?}"),
+    }
+}

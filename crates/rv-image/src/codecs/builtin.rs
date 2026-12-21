@@ -31,7 +31,7 @@ fn image_format(format: FormatKind) -> Option<ImageFormat> {
     }
 }
 
-fn decode_limits() -> Limits {
+pub(crate) fn decode_limits() -> Limits {
     let mut limits = Limits::default();
     limits.max_image_width = Some(crate::MAX_DIMENSION);
     limits.max_image_height = Some(crate::MAX_DIMENSION);

@@ -232,8 +232,8 @@ impl CodecRegistry {
 
 fn heif_unsupported_error() -> ImageError {
     ImageError::Unsupported(
-        "HEIF/HEIC decoding is not built in; Windows uses the optional Microsoft HEIF/HEVC \
-         WIC extension at runtime and no bundled HEVC decoder is provided"
+        "HEIF/HEIC decoding is not built in; RookieView v0.2.0 only probes Windows WIC \
+         availability and does not decode HEIC pixels in-process yet (no bundled HEVC decoder)"
             .into(),
     )
 }

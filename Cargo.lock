@@ -4669,6 +4669,7 @@ name = "rv-image"
 version = "0.2.0"
 dependencies = [
  "avif-decode",
+ "avif-parse",
  "hayro-jpeg2000",
  "image",
  "jxl-oxide",

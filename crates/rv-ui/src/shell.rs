@@ -401,6 +401,7 @@ impl ViewerShell {
 
         let cmd_for_anim = cmd.clone();
         let is_language_change = matches!(cmd, Command::SetLanguage(_));
+        let is_sort_change = matches!(cmd, Command::SetSortOrder(_));
         let is_input_config_change =
             matches!(cmd, Command::SetInputProfile(_) | Command::SetEscAction(_));
         let effects = self.session.dispatch(cmd);
@@ -414,6 +415,9 @@ impl ViewerShell {
         let _anim_stepped = self.step_manual_animation_command(&cmd_for_anim, target_frame);
         self.apply_effects_opt(effects, Some(window), cx);
         self.refresh_paired_candidates();
+        if is_sort_change && self.ui_state.active_modal == UiModalKind::FileNavigator {
+            self.refresh_thumbnail_strip(cx);
+        }
 
         let next_snap = self.session.snapshot();
         let next_zoom = next_snap.viewport.zoom();

@@ -4,11 +4,12 @@
 
 use std::io::Cursor;
 
+use image::ImageDecoder as _;
 use jxl_oxide::integration::JxlDecoder;
 use rv_core::{DecodedImage, FormatKind, ImageError};
 
 use super::HeaderInfo;
-use super::builtin::decode_with_decoder;
+use super::builtin::{decode_limits, decode_with_decoder};
 use super::header_info_from_decoder;
 
 const JXL_CONTAINER_SIGNATURE: &[u8; 12] = b"\x00\x00\x00\x0CJXL \x0D\x0A\x87\x0A";
@@ -19,7 +20,10 @@ pub(crate) fn has_magic(bytes: &[u8]) -> bool {
 }
 
 pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
-    let decoder = JxlDecoder::new(Cursor::new(bytes)).map_err(crate::map_image_error)?;
+    let mut decoder = JxlDecoder::new(Cursor::new(bytes)).map_err(crate::map_image_error)?;
+    decoder
+        .set_limits(decode_limits())
+        .map_err(crate::map_image_error)?;
     decode_with_decoder(decoder, FormatKind::Jxl)
 }
 

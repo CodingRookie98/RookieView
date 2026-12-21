@@ -19,11 +19,11 @@ Windows 侧主智能体在完成以下 **3 个节点** 时，必须主动提示�
 
 ## 2. WSL2 环境准备与操作红线（必读）
 
-1. **严禁在 `<windows-mount>/...` 共享 Windows `target/` 编译**！必须在 WSL2 原生 ext4 文件系统工作（例如 `~/workspace/RookieView`）：
+1. **严禁在 `<windows-mount>/...` 共享 Windows `target/` 编译**！必须在 WSL2 原生 ext4 文件系统工作（约定唯一目录：`~/workspace/projects/RookieView`）：
    ```bash
    # 首次初始化（如尚未克隆）
-   mkdir -p ~/workspace && git clone <win-repo-path> ~/workspace/RookieView
-   cd ~/workspace/RookieView && git remote rename origin win
+   mkdir -p ~/workspace/projects && git clone <win-repo-path> ~/workspace/projects/RookieView
+   cd ~/workspace/projects/RookieView && git remote rename origin win
 
    # 每次接单同步 Windows 最新 main 并切出 Linux 短命分支
    git fetch win main

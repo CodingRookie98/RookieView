@@ -14,6 +14,7 @@ resvg = { workspace = true }
 hayro-jpeg2000 = { workspace = true }
 pcx = { workspace = true }
 avif-decode = { workspace = true }
+avif-parse = { workspace = true }
 
 [lints]
 workspace = true

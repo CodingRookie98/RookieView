@@ -72,6 +72,13 @@ pub(crate) fn format_has_alpha(format: FormatKind) -> bool {
             | FormatKind::Tiff
             | FormatKind::Ico
             | FormatKind::Tga
+            | FormatKind::Exr
+            | FormatKind::Dds
+            | FormatKind::Jxl
+            | FormatKind::Psd
+            | FormatKind::Svg
+            | FormatKind::Jp2
+            | FormatKind::Avif
     )
 }
 

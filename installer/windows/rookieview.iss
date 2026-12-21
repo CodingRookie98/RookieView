@@ -3,7 +3,8 @@
 ; Per-User (no UAC) by default; Per-Machine optional via dialog.
 ; Intentionally DOES NOT create portable.flag so installed and portable copies coexist cleanly.
 ; Shell integration (Open with/default-app candidates + classic RookieView cascading menu)
-; is written only by this installer via [Registry]; the app itself never touches the registry.
+; is written only by this installer via [Registry]; the app never writes to the registry
+; (it only performs a read-only probe for the Microsoft HEIF WIC CLSID).
 
 #ifndef AppVersion
 #define AppVersion "0.2.0"

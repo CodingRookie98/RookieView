@@ -33,9 +33,9 @@ impl HeifRuntimeAvailability {
                  in-process yet; no bundled HEVC decoder is included"
             }
             Self::ExtensionMissing => {
-                "HEIF/HEIC requires the Microsoft HEIF/HEVC extensions (Microsoft HEIF Image \
-                 Extensions and HEVC Video Extensions); install them from the Microsoft Store \
-                 and reopen the file — RookieView bundles no HEVC decoder"
+                "Microsoft HEIF/HEVC extensions are not installed; even if installed from the \
+                 Microsoft Store, RookieView v0.2.0 only probes Windows WIC availability and \
+                 does not decode HEIC pixels in-process yet (no bundled HEVC decoder)"
             }
             Self::UnsupportedPlatform => {
                 "HEIF/HEIC decoding is not built in on this platform; Windows can use the system \
@@ -112,6 +112,40 @@ impl WicHeifDecoder {
     }
 }
 
+fn looks_like_heif_ftyp(bytes: &[u8]) -> bool {
+    const HEIF_BRANDS: [&[u8; 4]; 12] = [
+        b"heic", b"heix", b"hevc", b"hevx", b"heif", b"hif1", b"mif1", b"msf1", b"heim", b"heis",
+        b"hevm", b"hevs",
+    ];
+    if bytes.len() < 12 || bytes.get(4..8) != Some(b"ftyp".as_slice()) {
+        return false;
+    }
+    let Some(size_raw) = bytes.get(0..4).and_then(|s| <[u8; 4]>::try_from(s).ok()) else {
+        return false;
+    };
+    let size = u32::from_be_bytes(size_raw) as usize;
+    let end = if size == 0 {
+        bytes.len()
+    } else {
+        size.min(bytes.len())
+    };
+    let major = &bytes[8..12];
+    if major == b"avif" || major == b"avis" {
+        return false;
+    }
+    let mut has_heif = HEIF_BRANDS.iter().any(|b| b.as_slice() == major);
+    let mut offset = 16usize;
+    while offset + 4 <= end {
+        let brand = &bytes[offset..offset + 4];
+        if brand == b"avif" || brand == b"avis" {
+            return false;
+        }
+        has_heif |= HEIF_BRANDS.iter().any(|b| b.as_slice() == brand);
+        offset += 4;
+    }
+    has_heif
+}
+
 impl ImageDecoder for WicHeifDecoder {
     fn decode_path(&self, path: &Path) -> Result<DecodedImage, ImageError> {
         if FormatKind::from_path(path) == Some(FormatKind::Heif) {
@@ -125,7 +159,8 @@ impl ImageDecoder for WicHeifDecoder {
         bytes: &[u8],
         declared: Option<FormatKind>,
     ) -> Result<DecodedImage, ImageError> {
-        if declared == Some(FormatKind::Heif) {
+        if declared == Some(FormatKind::Heif) || (declared.is_none() && looks_like_heif_ftyp(bytes))
+        {
             return Err(self.heif_unsupported());
         }
         self.inner.decode_bytes(bytes, declared)
@@ -198,13 +233,25 @@ mod tests {
         for name in ["photo.heic", "photo.HEIF", "photo.hif"] {
             let message = assert_unsupported_message(
                 decoder.decode_path(Path::new(name)),
-                &["microsoft", "heif", "hevc", "install"],
+                &[
+                    "microsoft",
+                    "heif",
+                    "hevc",
+                    "only probes",
+                    "does not decode",
+                ],
             );
-            assert!(message.contains("extension"), "{message}");
+            assert!(message.contains("not installed"), "{message}");
         }
         assert_unsupported_message(
             decoder.decode_bytes(b"ftypheic", Some(FormatKind::Heif)),
-            &["microsoft", "heif", "hevc"],
+            &["microsoft", "heif", "hevc", "does not decode"],
+        );
+        // Sniffed raw HEIF ftyp bytes also surface the probed hint without calling inner.
+        let heif_ftyp = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic";
+        assert_unsupported_message(
+            decoder.decode_bytes(heif_ftyp, None),
+            &["microsoft", "heif", "hevc", "only probes"],
         );
         assert_eq!(inner.path_calls.load(Ordering::SeqCst), 0);
         assert_eq!(inner.bytes_calls.load(Ordering::SeqCst), 0);
