@@ -41,12 +41,14 @@ use rv_ui::open_directory_in_os;
 use rv_ui::shell::{
     ApplyUpdateFn, ExitAutoApplyGate, NeighborPrefetcher, OpenLogsDirFn, PersistBookmarksFn,
     PersistConfigFn, PrefetchedDecode, RestartAppFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
-    StartUpdateDownloadFn, UpdateCheckerFn, ViewerShell, attempt_exit_auto_apply,
+    StartUpdateDownloadFn, ThumbnailProvider, UpdateCheckerFn, ViewerShell,
+    attempt_exit_auto_apply,
 };
 use timing::TimingTrace;
 
 mod cli;
 mod surface_provider;
+mod thumbnail_provider;
 
 use cli::{
     apply_profile_override, format_image_error_for_log, parse_cli_args, resolve_debug_log_active,
@@ -162,6 +164,7 @@ struct AppRuntime {
     store: Arc<ConfigStore>,
     decoder: Arc<dyn ImageDecoder>,
     prefetch_pool: Arc<dyn NeighborPrefetcher>,
+    thumbnail_pool: Arc<dyn ThumbnailProvider>,
     metadata_extractor: Arc<dyn MetadataExtractor>,
     animation_opener: Arc<dyn AnimationOpener>,
     update_checker: UpdateCheckerFn,
@@ -272,7 +275,7 @@ fn open_viewer_window(
         bookmarks,
         surface_poller: Some(surface_poller),
         prefetch_pool: Some(Arc::clone(&runtime.prefetch_pool)),
-        thumbnail_pool: None,
+        thumbnail_pool: Some(Arc::clone(&runtime.thumbnail_pool)),
         metadata_extractor: Some(Arc::clone(&runtime.metadata_extractor)),
         animation_opener: Some(Arc::clone(&runtime.animation_opener)),
         update_checker: Some(Arc::clone(&runtime.update_checker)),
@@ -385,6 +388,8 @@ fn main() {
             None
         }
     };
+    let heif_availability = rv_app::platform::wic_heif::probe_heif_availability();
+    log::info!("HEIF/HEIC runtime availability: {heif_availability:?}");
     let seen_marker_needed = prior_last_seen.as_deref() != Some(current_version);
     if seen_marker_needed {
         cfg.last_seen_version = Some(current_version.to_owned());
@@ -414,7 +419,12 @@ fn main() {
         Arc::new(std::sync::Mutex::new(None));
     let exit_auto_apply_gate = Arc::new(ExitAutoApplyGate::new());
 
-    let decoder: Arc<dyn ImageDecoder> = Arc::new(DefaultDecoder);
+    let decoder: Arc<dyn ImageDecoder> = Arc::new(
+        rv_app::platform::wic_heif::WicHeifDecoder::with_availability(
+            Arc::new(DefaultDecoder),
+            heif_availability,
+        ),
+    );
     let (session, initial_effects) =
         build_session_for_path(cli.target_path.as_deref(), &cfg, effective_debug);
     let prefetched = spawn_initial_prefetch(&initial_effects, &decoder);
@@ -424,6 +434,8 @@ fn main() {
         .saturating_mul(1024 * 1024);
     let prefetch_pool: Arc<dyn NeighborPrefetcher> =
         Arc::new(LazyAppPrefetcher::new(prefetch_bytes));
+    let thumbnail_pool: Arc<dyn ThumbnailProvider> =
+        Arc::new(thumbnail_provider::LazyAppThumbnailPool::new());
     let metadata_extractor: Arc<dyn MetadataExtractor> = Arc::new(ExifMetadataExtractor);
     let animation_opener: Arc<dyn AnimationOpener> = Arc::new(DefaultAnimationOpener);
 
@@ -527,6 +539,7 @@ fn main() {
         store,
         decoder,
         prefetch_pool,
+        thumbnail_pool,
         metadata_extractor,
         animation_opener,
         update_checker,

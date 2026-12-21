@@ -12,6 +12,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -562,6 +563,31 @@ class GenerateLatestJsonTests(unittest.TestCase):
                     self.mod.validate_release_notes(
                         bad_notes, expected_version=expected_version
                     )
+
+    def test_repository_release_version_and_notes_are_consistent(self) -> None:
+        repo_root = Path(__file__).resolve().parents[2]
+        cargo_toml = (repo_root / "Cargo.toml").read_text(encoding="utf-8")
+        match = re.search(
+            r'^\[workspace\.package\][^\[]*?^version\s*=\s*"([^"]+)"',
+            cargo_toml,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        self.assertIsNotNone(match, "workspace.package version not found in Cargo.toml")
+        assert match is not None
+        version = match.group(1)
+        self.assertEqual(version, "0.2.0")
+        notes_path = repo_root / "release-notes" / f"v{version}.json"
+        self.assertTrue(notes_path.is_file(), f"missing release notes: {notes_path}")
+        notes = self.mod.load_release_notes(notes_path, expected_version=version)
+        self.assertEqual(notes["version"], version)
+        update_rs = (
+            repo_root / "crates" / "rv-ui" / "src" / "dialogs" / "update.rs"
+        ).read_text(encoding="utf-8")
+        self.assertIn(f"release-notes/v{version}.json", update_rs)
+        installer = (
+            repo_root / "installer" / "windows" / "rookieview.iss"
+        ).read_text(encoding="utf-8")
+        self.assertIn(f'#define AppVersion "{version}"', installer)
 
     def test_notes_embedding_v1_and_v2_and_legacy_manifests(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

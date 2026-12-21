@@ -384,4 +384,4 @@ settings-group-paired-files = 合并同名配对文件（RAW+JPG / PSD+CLIP）
 settings-group-paired-note = 开启后，配对文件会显示轻量组标签；伴生 .clip 文件暂不支持预览，删除确认框会始终列出所有同组文件。
 delete-dialog-grouped-title = 删除当前图片（同名分组检查）？
 delete-dialog-grouped-files-label = 同组受影响文件：
-delete-dialog-grouped-preserve-note = 伴生文件将保留（仅操作主显示图片；联动删除/重命名/复制执行回调将在 E-4 接线）。
+delete-dialog-grouped-preserve-note = 同组伴生文件（如 RAW 或 .clip）将安全保留：当前仅删除主显示图片，不会静默删除任何副文件。

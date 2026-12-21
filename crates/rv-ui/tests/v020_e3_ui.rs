@@ -726,5 +726,12 @@ fn e3_ftl_keys_resolve_in_en_and_zh_with_matching_interpolation() {
         preserve.contains("preserved") || preserve.contains("preserve"),
         "{preserve}"
     );
-    assert!(preserve.contains("E-4"), "{preserve}");
+    assert!(!preserve.contains("E-4"), "{preserve}");
+    assert!(
+        preserve.contains("RAW") && preserve.contains(".clip"),
+        "{preserve}"
+    );
+    let preserve_zh = Translator::new("zh-CN").t("delete-dialog-grouped-preserve-note");
+    assert!(!preserve_zh.contains("E-4"), "{preserve_zh}");
+    assert!(preserve_zh.contains("保留"), "{preserve_zh}");
 }

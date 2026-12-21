@@ -4,5 +4,6 @@
 pub mod console;
 pub mod delete;
 pub mod paths;
+pub mod wic_heif;
 
 pub use paths::resolve_app_paths;
