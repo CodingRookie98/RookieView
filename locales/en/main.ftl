@@ -384,4 +384,4 @@ settings-group-paired-files = Group same-name RAW+JPG / PSD+CLIP files
 settings-group-paired-note = When enabled, paired files show a lightweight group label; companion .clip files are not previewed yet and delete confirmation always lists every grouped file.
 delete-dialog-grouped-title = Delete current image with paired group?
 delete-dialog-grouped-files-label = Affected files in the same group:
-delete-dialog-grouped-preserve-note = Companion files will be preserved (only the primary displayed image is operated on; linked delete/rename/copy execution callbacks are wired in E-4).
+delete-dialog-grouped-preserve-note = Companion files (such as RAW or .clip) are safely preserved: only the primary displayed image will be deleted, and no companion file is removed silently.

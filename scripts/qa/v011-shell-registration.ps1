@@ -15,7 +15,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$SetupPath = 'dist\RookieView-v0.1.1-win-x64-setup.exe',
+    [string]$SetupPath = 'dist\RookieView-v0.2.0-win-x64-setup.exe',
     [string]$CliExe = 'target/release/rookieview-cli.exe',
     [string]$OutFile = 'scripts/qa/out/v011-shell-registration.json',
     [ValidateRange(5000, 600000)][int]$TimeoutMs = 120000
@@ -42,6 +42,15 @@ $Formats = @(
     [pscustomobject]@{ Fmt = 'tga';  ProgId = 'RookieView.Image.tga';  Description = 'RookieView TGA image';  Extensions = @('.tga') }
     [pscustomobject]@{ Fmt = 'qoi';  ProgId = 'RookieView.Image.qoi';  Description = 'RookieView QOI image';  Extensions = @('.qoi') }
     [pscustomobject]@{ Fmt = 'pnm';  ProgId = 'RookieView.Image.pnm';  Description = 'RookieView PNM image';  Extensions = @('.pbm', '.pgm', '.ppm', '.pnm') }
+    [pscustomobject]@{ Fmt = 'hdr';  ProgId = 'RookieView.Image.hdr';  Description = 'RookieView HDR image';  Extensions = @('.hdr') }
+    [pscustomobject]@{ Fmt = 'exr';  ProgId = 'RookieView.Image.exr';  Description = 'RookieView EXR image';  Extensions = @('.exr') }
+    [pscustomobject]@{ Fmt = 'dds';  ProgId = 'RookieView.Image.dds';  Description = 'RookieView DDS image';  Extensions = @('.dds') }
+    [pscustomobject]@{ Fmt = 'jxl';  ProgId = 'RookieView.Image.jxl';  Description = 'RookieView JXL image';  Extensions = @('.jxl') }
+    [pscustomobject]@{ Fmt = 'psd';  ProgId = 'RookieView.Image.psd';  Description = 'RookieView PSD image';  Extensions = @('.psd') }
+    [pscustomobject]@{ Fmt = 'svg';  ProgId = 'RookieView.Image.svg';  Description = 'RookieView SVG image';  Extensions = @('.svg') }
+    [pscustomobject]@{ Fmt = 'jp2';  ProgId = 'RookieView.Image.jp2';  Description = 'RookieView JPEG 2000 image';  Extensions = @('.jp2', '.j2k', '.j2c') }
+    [pscustomobject]@{ Fmt = 'pcx';  ProgId = 'RookieView.Image.pcx';  Description = 'RookieView PCX image';  Extensions = @('.pcx') }
+    [pscustomobject]@{ Fmt = 'avif'; ProgId = 'RookieView.Image.avif'; Description = 'RookieView AVIF image'; Extensions = @('.avif', '.avifs') }
 )
 $Aliases = New-Object System.Collections.Generic.List[object]
 foreach ($fmt in $Formats) {
@@ -502,7 +511,7 @@ try {
             Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($progSub + '\DefaultIcon') -ValueName '' -ExpectedAny @($ExpectedIcon) -Label ('ProgID ' + $fmt.Fmt + ' DefaultIcon') -CaseInsensitive
             Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($progSub + '\shell\open\command') -ValueName '' -ExpectedAny @($ExpectedCommand) -Label ('ProgID ' + $fmt.Fmt + ' open command') -CaseInsensitive
         }
-        Complete-Check -Id 'assoc.progids' -Failures $failures -PassDetail ('10 ProgIDs with friendly description, DefaultIcon, and open command')
+        Complete-Check -Id 'assoc.progids' -Failures $failures -PassDetail ([string]$Formats.Count + ' ProgIDs with friendly description, DefaultIcon, and open command')
 
         $failures = New-Object System.Collections.Generic.List[string]
         foreach ($alias in $Aliases) {

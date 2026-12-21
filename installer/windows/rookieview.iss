@@ -6,7 +6,7 @@
 ; is written only by this installer via [Registry]; the app itself never touches the registry.
 
 #ifndef AppVersion
-#define AppVersion "0.1.4"
+#define AppVersion "0.2.0"
 #endif
 
 #ifndef RepoRoot
@@ -134,6 +134,18 @@ Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"
 Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".pgm"; ValueData: ""; Tasks: associations
 Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".ppm"; ValueData: ""; Tasks: associations
 Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".pnm"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".hdr"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".exr"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".dds"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".jxl"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".psd"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".svg"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".jp2"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".j2k"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".j2c"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".pcx"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".avif"; ValueData: ""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\Applications\rookieview.exe\SupportedTypes"; ValueType: string; ValueName: ".avifs"; ValueData: ""; Tasks: associations
 
 ; ProgIDs (one per decoded format, named after the canonical extension).
 Root: HKA; Subkey: "Software\Classes\RookieView.Image.png"; ValueType: string; ValueName: ""; ValueData: "RookieView PNG image"; Flags: uninsdeletekey; Tasks: associations
@@ -166,6 +178,33 @@ Root: HKA; Subkey: "Software\Classes\RookieView.Image.qoi\shell\open\command"; V
 Root: HKA; Subkey: "Software\Classes\RookieView.Image.pnm"; ValueType: string; ValueName: ""; ValueData: "RookieView PNM image"; Flags: uninsdeletekey; Tasks: associations
 Root: HKA; Subkey: "Software\Classes\RookieView.Image.pnm\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\rookieview.exe,0"; Tasks: associations
 Root: HKA; Subkey: "Software\Classes\RookieView.Image.pnm\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.hdr"; ValueType: string; ValueName: ""; ValueData: "RookieView HDR image"; Flags: uninsdeletekey; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.hdr\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\rookieview.exe,0"; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.hdr\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.exr"; ValueType: string; ValueName: ""; ValueData: "RookieView EXR image"; Flags: uninsdeletekey; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.exr\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\rookieview.exe,0"; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.exr\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.dds"; ValueType: string; ValueName: ""; ValueData: "RookieView DDS image"; Flags: uninsdeletekey; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.dds\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\rookieview.exe,0"; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.dds\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.jxl"; ValueType: string; ValueName: ""; ValueData: "RookieView JXL image"; Flags: uninsdeletekey; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.jxl\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\rookieview.exe,0"; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.jxl\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.psd"; ValueType: string; ValueName: ""; ValueData: "RookieView PSD image"; Flags: uninsdeletekey; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.psd\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\rookieview.exe,0"; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.psd\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.svg"; ValueType: string; ValueName: ""; ValueData: "RookieView SVG image"; Flags: uninsdeletekey; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.svg\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\rookieview.exe,0"; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.svg\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.jp2"; ValueType: string; ValueName: ""; ValueData: "RookieView JPEG 2000 image"; Flags: uninsdeletekey; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.jp2\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\rookieview.exe,0"; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.jp2\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.pcx"; ValueType: string; ValueName: ""; ValueData: "RookieView PCX image"; Flags: uninsdeletekey; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.pcx\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\rookieview.exe,0"; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.pcx\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.avif"; ValueType: string; ValueName: ""; ValueData: "RookieView AVIF image"; Flags: uninsdeletekey; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.avif\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\rookieview.exe,0"; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\RookieView.Image.avif\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: associations
 
 ; Per-extension OpenWithProgids values (empty data). No .ext default values are touched.
 Root: HKA; Subkey: "Software\Classes\.png\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.png"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
@@ -184,6 +223,18 @@ Root: HKA; Subkey: "Software\Classes\.pbm\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\.pgm\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.pnm"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
 Root: HKA; Subkey: "Software\Classes\.ppm\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.pnm"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
 Root: HKA; Subkey: "Software\Classes\.pnm\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.pnm"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.hdr\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.hdr"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.exr\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.exr"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.dds\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.dds"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.jxl\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.jxl"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.psd\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.psd"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.svg\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.svg"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.jp2\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.jp2"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.j2k\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.jp2"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.j2c\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.jp2"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.pcx\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.pcx"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.avif\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.avif"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
+Root: HKA; Subkey: "Software\Classes\.avifs\OpenWithProgids"; ValueType: string; ValueName: "RookieView.Image.avif"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: associations
 
 ; Registered application capabilities (default-app candidate metadata).
 Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "RookieView"; ValueData: "Software\RookieView\Capabilities"; Flags: uninsdeletevalue; Tasks: associations
@@ -207,6 +258,18 @@ Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueTyp
 Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pgm"; ValueData: "RookieView.Image.pnm"; Tasks: associations
 Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".ppm"; ValueData: "RookieView.Image.pnm"; Tasks: associations
 Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pnm"; ValueData: "RookieView.Image.pnm"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".hdr"; ValueData: "RookieView.Image.hdr"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".exr"; ValueData: "RookieView.Image.exr"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".dds"; ValueData: "RookieView.Image.dds"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".jxl"; ValueData: "RookieView.Image.jxl"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".psd"; ValueData: "RookieView.Image.psd"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".svg"; ValueData: "RookieView.Image.svg"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".jp2"; ValueData: "RookieView.Image.jp2"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".j2k"; ValueData: "RookieView.Image.jp2"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".j2c"; ValueData: "RookieView.Image.jp2"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pcx"; ValueData: "RookieView.Image.pcx"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".avif"; ValueData: "RookieView.Image.avif"; Tasks: associations
+Root: HKA; Subkey: "Software\RookieView\Capabilities\FileAssociations"; ValueType: string; ValueName: ".avifs"; ValueData: "RookieView.Image.avif"; Tasks: associations
 
 ; --- Classic cascading context menu RookieView > (Task: contextmenu) ---
 ; Files: one action per supported extension alias; only the implemented Open action is registered.
@@ -290,6 +353,66 @@ Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.pnm\shell\RookieVie
 Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.pnm\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
 Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.pnm\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
 Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.pnm\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.hdr\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.hdr\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.hdr\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.hdr\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.hdr\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.exr\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.exr\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.exr\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.exr\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.exr\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.dds\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.dds\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.dds\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.dds\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.dds\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.jxl\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.jxl\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.jxl\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.jxl\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.jxl\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.psd\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.psd\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.psd\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.psd\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.psd\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.svg\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.svg\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.svg\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.svg\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.svg\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.jp2\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.jp2\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.jp2\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.jp2\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.jp2\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.j2k\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.j2k\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.j2k\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.j2k\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.j2k\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.j2c\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.j2c\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.j2c\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.j2c\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.j2c\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.pcx\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.pcx\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.pcx\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.pcx\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.pcx\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.avif\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.avif\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.avif\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.avif\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.avif\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.avifs\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.avifs\shell\RookieView"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rookieview.exe,0"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.avifs\shell\RookieView"; ValueType: string; ValueName: "SubCommands"; ValueData: ""; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.avifs\shell\RookieView\shell\open"; ValueType: string; ValueName: ""; ValueData: "{cm:OpenWithRookieView}"; Tasks: contextmenu
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.avifs\shell\RookieView\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\rookieview.exe"" ""%1"""; Tasks: contextmenu
 
 ; Directories: one implemented Browse action (main.rs opens directory arguments as a folder list).
 Root: HKA; Subkey: "Software\Classes\Directory\shell\RookieView"; ValueType: string; ValueName: "MUIVerb"; ValueData: "RookieView"; Flags: uninsdeletekey; Tasks: contextmenu

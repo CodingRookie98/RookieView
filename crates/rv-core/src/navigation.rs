@@ -754,6 +754,32 @@ mod tests {
     }
 
     #[test]
+    fn collect_images_includes_new_v020_formats_and_excludes_psb_raw_and_clip() {
+        let dir = TempDir::new("collect-v020-formats");
+        let included = [
+            "a.hdr", "b.exr", "c.dds", "d.jxl", "e.psd", "f.svg", "g.jp2", "h.j2k", "i.j2c",
+            "j.pcx", "k.avif", "l.avifs",
+        ];
+        let excluded = [
+            "m.psb", "n.cr2", "o.nef", "p.dng", "q.arw", "r.clip", "s.txt",
+        ];
+        for name in included.iter().chain(excluded.iter()) {
+            write_file(dir.path(), name);
+        }
+
+        let images = match collect_images(dir.path()) {
+            Ok(images) => images,
+            Err(error) => panic!("collect images failed: {error}"),
+        };
+        let names: Vec<String> = images
+            .iter()
+            .filter_map(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, included);
+    }
+
+    #[test]
     fn from_file_selects_current_image_and_formats_title() {
         let dir = TempDir::new("from-file");
         let path = |name: &str| dir.path().join(name);

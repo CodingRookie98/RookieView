@@ -1,0 +1,34 @@
+{
+  "version": "0.2.0",
+  "published_at": "2026-12-21T00:00:00Z",
+  "en": {
+    "added": [
+      "Added nine built-in pure-Rust decoders for Radiance HDR (.hdr), OpenEXR (.exr), DDS (.dds), JPEG XL (.jxl), PSD (.psd), SVG (.svg), JPEG 2000 (.jp2/.j2k/.j2c), PCX (.pcx), and AVIF (.avif/.avifs), with magic-byte validation, pre-decode resource limits, and panic containment.",
+      "Added the read-only Meta Information dialog, opened from the EXIF overlay and context menu, with categorized file, pixel, color, camera, capture, copyright, and GPS fields plus one-click Copy All.",
+      "Added a thumbnail filmstrip to the file navigator, backed by an isolated 64 MiB ThumbnailPool with 160x120 fitted thumbnails and file-stamp cache invalidation.",
+      "Added optional same-name paired-file grouping (RAW+JPG and PSD+CLIP, off by default) with group badges and a grouped delete confirmation that lists every same-group file; only the primary displayed image is deleted and companion RAW or .clip files are preserved.",
+      "Added a Windows WIC HEIF/HEVC runtime probe that reports whether the Microsoft HEIF Decoder extension is installed and returns an honest readable hint; no HEVC decoder is bundled and HEIC/HEIF is not decoded in-process.",
+      "The Windows installer now registers Open with candidates and the classic RookieView cascading context menu for the nine built-in v0.2.0 formats (12 extensions); .psb, RAW, .clip, and HEIC/HEIF are not registered."
+    ],
+    "changed": [
+      "Bumped the workspace and Windows installer version to 0.2.0 and refreshed the embedded bilingual release notes.",
+      "Locked the new pure-Rust decoders (jxl-oxide, psd, resvg, hayro-jpeg2000, pcx, avif-decode) under permissive licenses; no native DLLs, no HEVC decoder, and no tokio are included."
+    ],
+    "fixed": []
+  },
+  "zh-CN": {
+    "added": [
+      "新增 9 个内置纯 Rust 解码器，支持 Radiance HDR（.hdr）、OpenEXR（.exr）、DDS（.dds）、JPEG XL（.jxl）、PSD（.psd）、SVG（.svg）、JPEG 2000（.jp2/.j2k/.j2c）、PCX（.pcx）与 AVIF（.avif/.avifs），并附带魔数校验、解码前资源上限与 panic 隔离。",
+      "新增只读“元数据信息”弹窗，可从 EXIF 浮层与右键菜单打开，按文件、像素、色彩、相机、拍摄、版权与 GPS 分类展示字段，并支持一键复制全部。",
+      "文件导航器新增缩略图胶片条，由独立的 64 MiB 有界 ThumbnailPool 驱动，按 160×120 槽位等比缩放，并复用文件时间戳语义在文件热替换后自动失效缓存。",
+      "新增可选的同名文件分组（RAW+JPG 与 PSD+CLIP，默认关闭），显示轻量组标签，并在删除确认框中列出全部同组文件；当前仅删除主显示图片，RAW 或 .clip 等伴生文件会安全保留。",
+      "新增 Windows WIC HEIF/HEVC 运行时探测：检测系统是否安装 Microsoft HEIF 解码扩展并给出诚实可读的提示；官方包不内置任何 HEVC 软解，也暂不在进程内解码 HEIC/HEIF 像素。",
+      "Windows 安装器现为 v0.2.0 默认内置的 9 个新格式（12 个扩展名）注册“打开方式”候选与经典 RookieView 级联右键菜单；不注册 .psb、RAW、.clip 与 HEIC/HEIF。"
+    ],
+    "changed": [
+      "工作区与 Windows 安装器版本升至 0.2.0，并刷新内嵌的双语更新说明。",
+      "以宽松许可锁定新的纯 Rust 解码依赖（jxl-oxide、psd、resvg、hayro-jpeg2000、pcx、avif-decode）；不随包分发任何原生 DLL、不内置 HEVC 解码器、也不引入 tokio。"
+    ],
+    "fixed": []
+  }
+}
