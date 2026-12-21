@@ -9,6 +9,7 @@ use super::osd_and_status::{
     top_banner_exif_clearance, update_notice_visible, whats_new_banner_visible,
 };
 use super::{ChromeFrameParams, top_chrome_height};
+use crate::dialogs::group_labels::paired_badge_for_path;
 use crate::i18n::Translator;
 use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
@@ -93,10 +94,10 @@ pub(super) fn render_exif_overlay(
                     cx,
                 ))
                 .child(circle_btn(
-                    "rv-exif-nav",
-                    UiIcon::List,
+                    "rv-exif-meta",
+                    UiIcon::Info,
                     palette,
-                    UiAction::OpenModal(UiModalKind::FileNavigator),
+                    UiAction::OpenModal(UiModalKind::MetaInformation),
                     cx,
                 )),
         )
@@ -108,6 +109,26 @@ pub(super) fn render_exif_overlay(
         );
 
     card = append_primary_details(card, snap, is_failed, tr, palette);
+
+    if snap.group_paired_files
+        && let Some(path) = snap.current_path
+        && let Some(badge) = paired_badge_for_path(&ui.paired_candidates, path, tr)
+    {
+        card = card.child(
+            div()
+                .text_xs()
+                .text_color(rgb(palette.accent_text))
+                .child(badge.label),
+        );
+        if let Some(note) = badge.sidecar_note {
+            card = card.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(note),
+            );
+        }
+    }
 
     if snap.reading_mode != ReadingMode::Single
         && let Some(sec_name) = snap.secondary_file_name.as_deref()

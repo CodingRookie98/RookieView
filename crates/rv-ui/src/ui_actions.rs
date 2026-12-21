@@ -2,11 +2,13 @@
 //! Shared UI chrome/dialog state and action vocabulary bridging `chrome`, `modes`, `dialogs`,
 //! and [`crate::ViewerShell`].
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use rv_core::{Command, LoadState, UpdateInfo, UpdateNotes, ViewSnapshot};
 
 use crate::delete_flow::DeleteDialog;
+use crate::shell::ThumbnailFrame;
 
 /// Top-bar dropdown / side panel currently open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +32,7 @@ pub enum UiModalKind {
     Update,
     WhatsNew,
     DeleteConfirm,
+    MetaInformation,
 }
 
 /// Categories shown in the left navigation rail of the Settings dialog.
@@ -82,6 +85,14 @@ pub struct ShellUiState {
     pub whats_new_banner_visible: bool,
     /// Pending deletion dialog details while `active_modal == UiModalKind::DeleteConfirm`.
     pub delete_dialog: Option<DeleteDialog>,
+    /// Paired-file candidates (document list plus same-directory companions) when grouping is on.
+    pub paired_candidates: Vec<PathBuf>,
+    /// Document-list snapshot key used to avoid rescanning paired companions repeatedly.
+    pub paired_candidates_key: Vec<PathBuf>,
+    /// Whether the composition root injected a [`crate::shell::ThumbnailProvider`].
+    pub thumbnail_pool_attached: bool,
+    /// Ready thumbnail frames captured for the current filmstrip request window.
+    pub thumbnail_frames: BTreeMap<PathBuf, ThumbnailFrame>,
 }
 
 impl ShellUiState {
@@ -135,6 +146,8 @@ pub enum UiAction {
     ConfirmFileNavJump,
     /// Copy formatted EXIF/file metadata text to the system clipboard.
     CopyExifToClipboard,
+    /// Copy the complete Meta Information modal contents to the system clipboard.
+    CopyMetaInfoToClipboard,
     /// Copy current image file path to the system clipboard.
     CopyImagePathToClipboard,
     /// Reveal the current image file in the OS file explorer.

@@ -6,6 +6,9 @@ mod about;
 mod bookmarks;
 mod delete_confirm;
 mod file_navigator;
+pub mod file_navigator_strip;
+pub mod group_labels;
+pub mod meta_info;
 mod photo_folders;
 mod settings;
 mod update;
@@ -25,6 +28,22 @@ pub use bookmarks::{bookmark_display_name, render_bookmarks_panel};
 pub use file_navigator::{
     FILE_NAV_WINDOW_GRID_SIZE, FILE_NAV_WINDOW_LIST_SIZE, SortColumn, compute_file_nav_window,
     format_file_nav_item_label, is_sort_column_active, next_sort_order_for_column,
+};
+pub use file_navigator_strip::{
+    FILE_NAV_STRIP_REQUEST_MARGIN, FILE_NAV_STRIP_WINDOW_SIZE, STRIP_NARROW_WIDTH_PX, StripLayout,
+    StripTileStatus, StripTileStyle, compute_strip_window, fit_thumbnail_dimensions,
+    render_file_navigator_strip, strip_layout, strip_request_paths, strip_request_range,
+    strip_tile_status, strip_tile_style,
+};
+pub use group_labels::{
+    PairedBadge, linked_companions_for_path, linked_operation_file_names, paired_badge_for_path,
+    paired_badge_label, scan_paired_candidates,
+};
+pub use meta_info::{
+    META_SECTION_EXIF, META_SECTION_FILE, META_SECTION_IMAGE, META_SECTION_NOTES, MetaRow,
+    MetaSection, build_meta_information, format_file_size_human,
+    format_meta_information_clipboard_text, format_unix_utc, map_coordinates, meta_path_for_log,
+    render_meta_info_modal,
 };
 pub use photo_folders::{
     MAX_PHOTO_FOLDER_SLOTS, format_photo_folder_name, photo_folder_slot_number,
@@ -73,5 +92,8 @@ pub fn render_active_modal(
         UiModalKind::DeleteConfirm => {
             delete_confirm::render_delete_confirm_modal(snap, ui, view_w, view_h, tr, palette, cx)
         }
+        UiModalKind::MetaInformation => Some(meta_info::render_meta_info_modal(
+            snap, view_w, view_h, tr, palette, cx,
+        )),
     }
 }

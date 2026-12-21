@@ -12,6 +12,8 @@ mod shell_actions;
 mod shell_delete;
 #[path = "shell_effects.rs"]
 mod shell_effects;
+#[path = "shell_thumbnails.rs"]
+mod shell_thumbnails;
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -47,15 +49,15 @@ pub use shell_actions::{
 };
 use shell_effects::{
     ActiveAnimation, DecodeTargetSlot, SurfaceRenderKey, decode_slot_for_id, format_has_alpha,
-    format_image_error_for_log, open_path_in_session, redact_path_for_log, rotate_180,
-    rv_timing_enabled,
+    format_image_error_for_log, open_path_in_session, rotate_180, rv_timing_enabled,
 };
 pub use shell_effects::{
     ApplyUpdateFn, DeleteFileFn, ExitAutoApplyGate, NeighborPrefetcher, NoopTelemetry,
     OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn, PixelTransformFn, PrefetchedDecode,
     RestartAppFn, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
-    StartUpdateDownloadFn, SurfaceProviderInit, SurfaceProviderPoller, ToggleMaximizeFn,
-    UpdateCheckerFn, UpdateDownloadEvent, UpdateDownloadHandle, attempt_exit_auto_apply,
+    StartUpdateDownloadFn, SurfaceProviderInit, SurfaceProviderPoller, ThumbnailFrame,
+    ThumbnailProvider, ToggleMaximizeFn, UpdateCheckerFn, UpdateDownloadEvent,
+    UpdateDownloadHandle, attempt_exit_auto_apply, redact_path_for_log,
 };
 
 /// GPUI root view isolating GPUI 0.3.0 event handling, background task scheduling, and rendering.
@@ -80,6 +82,9 @@ pub struct ViewerShell {
     prefetched: Option<PrefetchedDecode>,
     prefetch_pool: Option<Arc<dyn NeighborPrefetcher>>,
     prefetch_generation: u64,
+    pub(super) thumbnail_pool: Option<Arc<dyn ThumbnailProvider>>,
+    pub(super) thumbnail_generation: u64,
+    pub(super) thumbnail_poll_generation: u64,
     pub(super) metadata_extractor: Option<Arc<dyn MetadataExtractor>>,
     pub(super) animation_opener: Option<Arc<dyn AnimationOpener>>,
     pub(super) active_animation: Option<ActiveAnimation>,
@@ -187,6 +192,9 @@ impl ViewerShell {
             prefetched: config.prefetched,
             prefetch_pool: config.prefetch_pool,
             prefetch_generation: 0,
+            thumbnail_pool: config.thumbnail_pool,
+            thumbnail_generation: 0,
+            thumbnail_poll_generation: 0,
             metadata_extractor: config.metadata_extractor,
             animation_opener: config.animation_opener,
             active_animation: None,
@@ -245,6 +253,8 @@ impl ViewerShell {
         .detach();
         shell.sync_title_if_changed(window);
         shell.apply_effects_opt(initial_effects, Some(window), cx);
+        shell.refresh_paired_candidates();
+        shell.ui_state.thumbnail_pool_attached = shell.thumbnail_pool.is_some();
         shell
     }
 
@@ -403,6 +413,7 @@ impl ViewerShell {
         let target_frame = self.session.snapshot().animation.current_frame;
         let _anim_stepped = self.step_manual_animation_command(&cmd_for_anim, target_frame);
         self.apply_effects_opt(effects, Some(window), cx);
+        self.refresh_paired_candidates();
 
         let next_snap = self.session.snapshot();
         let next_zoom = next_snap.viewport.zoom();
@@ -457,6 +468,7 @@ impl ViewerShell {
             }
         };
         self.apply_effects_opt(effects, window.as_deref_mut(), cx);
+        self.refresh_paired_candidates();
         cx.notify();
         if let Some(win) = window {
             self.sync_title_if_changed(win);

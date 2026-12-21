@@ -245,6 +245,7 @@ fn trash_unsupported_dialog_confirms_one_step_permanent_delete_without_nesting()
         ordered_files: vec![path.clone(), PathBuf::from("photos/next.png")],
         current_index: 0,
         source_dir: PathBuf::from("photos"),
+        linked_companions: Vec::new(),
     };
     assert!(open_trash_unsupported_dialog(
         &mut ui,
@@ -299,6 +300,7 @@ fn confirmed_target_keeps_captured_list_context_until_user_accepts() {
         ordered_files: vec![a, b, c],
         current_index: 0,
         source_dir: PathBuf::from("photos"),
+        linked_companions: Vec::new(),
     };
     let DeletePlan::Open(dialog) = plan_delete_target(&ui, captured.clone(), true) else {
         panic!("expected confirmation dialog");

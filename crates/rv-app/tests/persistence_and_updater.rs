@@ -348,6 +348,42 @@ fn delete_config_fields_roundtrip_as_snake_case_json() -> Result<(), Box<dyn Err
 }
 
 #[test]
+fn legacy_config_without_group_paired_files_defaults_off_and_roundtrips()
+-> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("legacy_group_paired")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    fs::write(
+        &config_path,
+        r#"{"update_mode":"check_only","update_auto_check":true,"future_setting":true}"#,
+    )?;
+
+    let store = ConfigStore::new(paths);
+    let loaded = store.load_config();
+    assert!(
+        !loaded.group_paired_files,
+        "legacy configs must keep paired-file grouping disabled"
+    );
+
+    store.save_config(&loaded)?;
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved["group_paired_files"], false);
+    assert_eq!(saved["future_setting"], true);
+
+    let enabled = AppConfig {
+        group_paired_files: true,
+        ..AppConfig::default()
+    };
+    store.save_config(&enabled)?;
+    let saved_enabled: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved_enabled["group_paired_files"], true);
+    assert_eq!(store.load_config(), enabled);
+    Ok(())
+}
+
+#[test]
 fn updater_rejects_non_https_url() {
     let (transport, called) = StubTransport::ok(b"{}".to_vec());
     let checker = new_checker(transport);

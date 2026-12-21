@@ -23,6 +23,9 @@ pub struct DeleteTarget {
     pub current_index: usize,
     /// Directory to rescan when the deleted image was the last one.
     pub source_dir: PathBuf,
+    /// Same-group companion paths detected when grouping is enabled; E-3 only lists them
+    /// in the confirmation dialog and never deletes them implicitly.
+    pub linked_companions: Vec<PathBuf>,
 }
 
 impl DeleteTarget {
@@ -39,8 +42,24 @@ impl DeleteTarget {
             ordered_files,
             current_index: 0,
             source_dir,
+            linked_companions: Vec::new(),
         }
     }
+}
+
+/// File names of every same-group member involved in deleting `target` (primary first).
+pub fn grouped_delete_file_names(target: &DeleteTarget) -> Vec<String> {
+    let mut names = Vec::new();
+    for path in std::iter::once(&target.path).chain(target.linked_companions.iter()) {
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        let name = name.to_string_lossy().into_owned();
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 /// Dialog currently presented by `UiModalKind::DeleteConfirm`.
@@ -88,10 +107,11 @@ impl DeleteDialog {
             Self::Confirm {
                 target: DeleteTarget {
                     mode: DeleteMode::RecycleBin,
+                    linked_companions,
                     ..
                 },
                 ..
-            }
+            } if linked_companions.is_empty()
         )
     }
 
@@ -102,10 +122,11 @@ impl DeleteDialog {
                 target:
                     DeleteTarget {
                         mode: DeleteMode::RecycleBin,
+                        linked_companions,
                         ..
                     },
                 dont_ask_again,
-            } => *dont_ask_again,
+            } if linked_companions.is_empty() => *dont_ask_again,
             _ => false,
         }
     }
@@ -158,6 +179,20 @@ pub fn plan_delete_command(
     config: &AppConfig,
     permanent_override: bool,
 ) -> DeletePlan {
+    plan_delete_command_with_links(ui, current_path, config, permanent_override, Vec::new())
+}
+
+/// Plan a delete request with same-group companion paths discovered by the runtime.
+///
+/// When `config.group_paired_files` is enabled and companions exist, confirmation is forced
+/// even if `confirm_delete_to_trash` is disabled so companion files are never silently removed.
+pub fn plan_delete_command_with_links(
+    ui: &ShellUiState,
+    current_path: Option<&Path>,
+    config: &AppConfig,
+    permanent_override: bool,
+    linked_companions: Vec<PathBuf>,
+) -> DeletePlan {
     if ui.active_modal != UiModalKind::None {
         return DeletePlan::Ignore;
     }
@@ -165,7 +200,10 @@ pub fn plan_delete_command(
         return DeletePlan::Ignore;
     };
     let mode = effective_delete_mode(config.delete_mode, permanent_override);
-    let target = DeleteTarget::detached(path.to_path_buf(), mode);
+    let mut target = DeleteTarget::detached(path.to_path_buf(), mode);
+    if config.group_paired_files {
+        target.linked_companions = linked_companions;
+    }
     plan_delete_target(ui, target, config.confirm_delete_to_trash)
 }
 
@@ -180,7 +218,8 @@ pub fn plan_delete_target(
     if ui.active_modal != UiModalKind::None || target.path.as_os_str().is_empty() {
         return DeletePlan::Ignore;
     }
-    if requires_delete_confirmation(target.mode, confirm_delete_to_trash) {
+    let has_linked_companions = !target.linked_companions.is_empty();
+    if has_linked_companions || requires_delete_confirmation(target.mode, confirm_delete_to_trash) {
         DeletePlan::Open(DeleteDialog::Confirm {
             target,
             dont_ask_again: false,

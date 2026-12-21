@@ -188,6 +188,44 @@ pub trait NeighborPrefetcher: Send + Sync {
     fn cancel_older_than(&self, generation: u64);
 }
 
+/// Decoded thumbnail frame cached for the file-navigator filmstrip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThumbnailFrame {
+    /// Thumbnail width in pixels.
+    pub width: u32,
+    /// Thumbnail height in pixels.
+    pub height: u32,
+    /// Tightly packed, non-premultiplied RGBA8 pixels in row-major order.
+    pub rgba8: Arc<[u8]>,
+}
+
+impl ThumbnailFrame {
+    /// Whether the frame has non-zero dimensions and a matching tightly packed RGBA8 length.
+    pub fn is_valid(&self) -> bool {
+        if self.width == 0 || self.height == 0 {
+            return false;
+        }
+        let Some(expected) = u64::from(self.width)
+            .checked_mul(u64::from(self.height))
+            .and_then(|pixels| pixels.checked_mul(4))
+            .and_then(|bytes| usize::try_from(bytes).ok())
+        else {
+            return false;
+        };
+        self.rgba8.len() == expected
+    }
+}
+
+/// Bounded background thumbnail cache port injected by `rv-app` (E-4 wires `ThumbnailPool`).
+pub trait ThumbnailProvider: Send + Sync {
+    /// Enqueue thumbnails for the current visible window under `generation`.
+    fn request_window(&self, generation: u64, paths: Vec<PathBuf>);
+    /// Return a cached thumbnail frame if already decoded for `path`.
+    fn get_if_ready(&self, path: &Path) -> Option<ThumbnailFrame>;
+    /// Discard queued work older than `generation`.
+    fn cancel_older_than(&self, generation: u64);
+}
+
 /// Telemetry hooks for startup/first-frame/zoom/pan timing (`RV_TIMING=1`).
 pub trait ShellTelemetry {
     fn mark(&self, label: &str);
@@ -226,6 +264,7 @@ pub struct ShellConfig {
     pub bookmarks: Vec<BookmarkEntry>,
     pub surface_poller: Option<SurfaceProviderPoller>,
     pub prefetch_pool: Option<Arc<dyn NeighborPrefetcher>>,
+    pub thumbnail_pool: Option<Arc<dyn ThumbnailProvider>>,
     pub metadata_extractor: Option<Arc<dyn MetadataExtractor>>,
     pub animation_opener: Option<Arc<dyn AnimationOpener>>,
     pub update_checker: Option<UpdateCheckerFn>,
@@ -266,6 +305,7 @@ impl ShellConfig {
             bookmarks: Vec::new(),
             surface_poller: None,
             prefetch_pool: None,
+            thumbnail_pool: None,
             metadata_extractor: None,
             animation_opener: None,
             update_checker: None,

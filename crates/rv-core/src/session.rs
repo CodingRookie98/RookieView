@@ -402,6 +402,10 @@ impl ViewerSession {
                 self.config.confirm_delete_to_trash = confirm;
                 vec![Effect::PersistConfig]
             }
+            Command::SetGroupPairedFiles(enabled) => {
+                self.config.group_paired_files = enabled;
+                vec![Effect::PersistConfig]
+            }
             Command::AddPhotoFolder(folder) => {
                 if folder.as_os_str().is_empty()
                     || self.config.photo_folders.len() >= crate::settings::MAX_PHOTO_FOLDERS
@@ -599,6 +603,7 @@ impl ViewerSession {
             debug_log: self.config.debug_log,
             delete_mode: self.config.delete_mode,
             confirm_delete_to_trash: self.config.confirm_delete_to_trash,
+            group_paired_files: self.config.group_paired_files,
         }
     }
 }

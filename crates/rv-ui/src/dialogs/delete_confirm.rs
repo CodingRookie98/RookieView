@@ -7,7 +7,7 @@ use gpui::{
 };
 use rv_core::{DeleteMode, ViewSnapshot};
 
-use crate::delete_flow::DeleteDialog;
+use crate::delete_flow::{DeleteDialog, grouped_delete_file_names};
 use crate::i18n::Translator;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
@@ -170,6 +170,64 @@ pub fn render_delete_confirm_modal(
             false,
         ),
     };
+    let grouped_files = if dialog.target().linked_companions.is_empty() {
+        Vec::new()
+    } else {
+        grouped_delete_file_names(dialog.target())
+    };
+    let checkbox_label = if dialog.allows_dont_ask() {
+        checkbox_label
+    } else {
+        None
+    };
+    let grouped_title =
+        if grouped_files.is_empty() || matches!(dialog, DeleteDialog::TrashUnsupported { .. }) {
+            title
+        } else {
+            tr.t("delete-dialog-grouped-title")
+        };
+    let grouped_block = if grouped_files.is_empty() {
+        None
+    } else {
+        let mut names_col = div().flex().flex_col().gap(px(2.0));
+        for name in &grouped_files {
+            names_col = names_col.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.text_primary))
+                    .child(SharedString::from(name.clone())),
+            );
+        }
+        Some(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_2()
+                .py_2()
+                .rounded_sm()
+                .bg(rgb(palette.row_alt_bg))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(palette.accent_text))
+                        .child(tr.t("delete-dialog-grouped-files-label")),
+                )
+                .child(names_col),
+        )
+    };
+    let grouped_note = if grouped_files.is_empty() {
+        None
+    } else {
+        Some(
+            div()
+                .text_xs()
+                .text_color(rgb(palette.text_secondary))
+                .child(tr.t("delete-dialog-grouped-preserve-note")),
+        )
+    };
 
     let buttons = div()
         .flex()
@@ -247,7 +305,7 @@ pub fn render_delete_confirm_modal(
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
+                            .child(grouped_title),
                     )
                     .child(
                         div()
@@ -261,12 +319,14 @@ pub fn render_delete_confirm_modal(
                             .text_color(rgb(palette.text_primary))
                             .child(file_line),
                     )
+                    .children(grouped_block)
                     .child(
                         div()
                             .text_xs()
                             .text_color(rgb(palette.text_secondary))
                             .child(message),
                     )
+                    .children(grouped_note)
                     .children(checkbox_row)
                     .child(buttons),
             )

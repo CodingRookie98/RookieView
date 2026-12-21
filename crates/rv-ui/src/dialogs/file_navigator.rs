@@ -17,6 +17,9 @@ use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{FileNavViewMode, ShellUiState, UiAction};
 
+use super::file_navigator_strip::{render_file_navigator_strip, strip_layout};
+use super::group_labels::paired_badge_for_path;
+
 /// Maximum number of file rows rendered at once in List view.
 pub const FILE_NAV_WINDOW_LIST_SIZE: usize = 40;
 
@@ -211,6 +214,7 @@ fn render_sort_button(
 
 fn render_list_items(
     snap: &ViewSnapshot<'_>,
+    ui: &ShellUiState,
     window_range: Range<usize>,
     selected: usize,
     tr: &Translator,
@@ -246,6 +250,46 @@ fn render_list_items(
             format!("{}. {}", idx + 1, format_file_nav_item_label(path)).into();
         let row_id: SharedString = format!("rv-nav-row-{idx}").into();
 
+        let badge = if snap.group_paired_files {
+            paired_badge_for_path(&ui.paired_candidates, path, tr)
+        } else {
+            None
+        };
+        let mut main_col = div()
+            .flex()
+            .flex_col()
+            .gap(px(1.0))
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(label_text),
+            );
+        if let Some(badge) = badge {
+            let badge_color = if is_selected {
+                rgb(palette.btn_active_text)
+            } else {
+                rgb(palette.accent_text)
+            };
+            main_col = main_col.child(
+                div()
+                    .text_xs()
+                    .text_color(badge_color)
+                    .child(SharedString::from(badge.label)),
+            );
+            if let Some(note) = badge.sidecar_note {
+                main_col = main_col.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(palette.text_muted))
+                        .child(SharedString::from(note)),
+                );
+            }
+        }
+
         let mut row = div()
             .id(row_id)
             .w_full()
@@ -270,7 +314,7 @@ fn render_list_items(
                     }
                 }),
             )
-            .child(label_text);
+            .child(main_col);
 
         if is_current {
             row = row.child(
@@ -288,8 +332,10 @@ fn render_list_items(
 
 fn render_grid_items(
     snap: &ViewSnapshot<'_>,
+    ui: &ShellUiState,
     window_range: Range<usize>,
     selected: usize,
+    tr: &Translator,
     palette: &ThemePalette,
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
@@ -327,8 +373,13 @@ fn render_grid_items(
         let index_badge: SharedString = format!("#{} · {ext}", idx + 1).into();
         let name_label: SharedString = format_file_nav_item_label(path).into();
         let tile_id: SharedString = format!("rv-nav-tile-{idx}").into();
+        let badge = if snap.group_paired_files {
+            paired_badge_for_path(&ui.paired_candidates, path, tr)
+        } else {
+            None
+        };
 
-        let tile = div()
+        let mut tile = div()
             .id(tile_id)
             .w(px(140.0))
             .px_2()
@@ -356,6 +407,29 @@ fn render_grid_items(
             )
             .child(div().text_color(index_color).child(index_badge))
             .child(name_label);
+        if let Some(badge) = badge {
+            let badge_color = if is_selected {
+                rgb(palette.btn_active_text)
+            } else {
+                rgb(palette.accent_text)
+            };
+            tile = tile.child(
+                div()
+                    .text_xs()
+                    .whitespace_normal()
+                    .text_color(badge_color)
+                    .child(SharedString::from(badge.label)),
+            );
+            if let Some(note) = badge.sidecar_note {
+                tile = tile.child(
+                    div()
+                        .text_xs()
+                        .whitespace_normal()
+                        .text_color(rgb(palette.text_muted))
+                        .child(SharedString::from(note)),
+                );
+            }
+        }
 
         grid = grid.child(tile);
     }
@@ -383,6 +457,7 @@ pub fn render_file_navigator_modal(
         FileNavViewMode::Grid => FILE_NAV_WINDOW_GRID_SIZE,
     };
     let window_range = compute_file_nav_window(total, selected, max_visible);
+    let layout = strip_layout(view_w);
 
     let count_text: SharedString = if total == 0 {
         tr.t("dialog-filenav-count-empty").into()
@@ -498,10 +573,10 @@ pub fn render_file_navigator_modal(
     } else {
         match ui.file_nav_view {
             FileNavViewMode::List => {
-                render_list_items(snap, window_range.clone(), selected, tr, palette, cx)
+                render_list_items(snap, ui, window_range.clone(), selected, tr, palette, cx)
             }
             FileNavViewMode::Grid => {
-                render_grid_items(snap, window_range.clone(), selected, palette, cx)
+                render_grid_items(snap, ui, window_range.clone(), selected, tr, palette, cx)
             }
         }
     };
@@ -607,9 +682,14 @@ pub fn render_file_navigator_modal(
                 .text_color(rgb(palette.text_primary))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(header)
+                .children(render_file_navigator_strip(
+                    snap, ui, view_w, tr, palette, cx,
+                ))
                 .child(
                     div()
-                        .max_h(px(380.0))
+                        .flex_1()
+                        .min_h(px(layout.min_body_height_px))
+                        .max_h(px(layout.max_body_height_px))
                         .overflow_hidden()
                         .flex()
                         .flex_col()

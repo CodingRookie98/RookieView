@@ -606,6 +606,8 @@ struct AppConfigDto {
     delete_mode: DeleteModeDto,
     #[serde(default = "default_true")]
     confirm_delete_to_trash: bool,
+    #[serde(default)]
+    group_paired_files: bool,
     /// Unknown fields from newer/older config versions preserved across load/save.
     #[serde(flatten)]
     extra: BTreeMap<String, serde_json::Value>,
@@ -637,6 +639,7 @@ impl Default for AppConfigDto {
             update_backoff_until_unix_secs: 0,
             delete_mode: DeleteModeDto::RecycleBin,
             confirm_delete_to_trash: true,
+            group_paired_files: false,
             extra: BTreeMap::new(),
         }
     }
@@ -666,6 +669,7 @@ impl AppConfigDto {
             update_backoff_until_unix_secs: cfg.update_backoff_until_unix_secs,
             delete_mode: cfg.delete_mode.into(),
             confirm_delete_to_trash: cfg.confirm_delete_to_trash,
+            group_paired_files: cfg.group_paired_files,
             extra: BTreeMap::new(),
         }
     }
@@ -696,6 +700,7 @@ impl AppConfigDto {
             update_backoff_until_unix_secs: self.update_backoff_until_unix_secs,
             delete_mode: self.delete_mode.into(),
             confirm_delete_to_trash: self.confirm_delete_to_trash,
+            group_paired_files: self.group_paired_files,
         }
     }
 }

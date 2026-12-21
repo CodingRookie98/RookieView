@@ -176,6 +176,8 @@ pub enum Command {
     SetDeleteMode(DeleteMode),
     /// Set and persist whether Recycle Bin deletions require confirmation.
     SetConfirmDeleteToTrash(bool),
+    /// Set and persist whether same-stem RAW+JPEG / PSD+CLIP files group together.
+    SetGroupPairedFiles(bool),
     /// Set and persist the update manifest URL.
     SetUpdateManifestUrl(String),
     /// Restart the application without applying an update (e.g. after startup-only settings).

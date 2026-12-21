@@ -27,8 +27,9 @@ pub use shell_effects_types::{
     ApplyUpdateFn, DeleteFileFn, ExitAutoApplyGate, NeighborPrefetcher, NoopTelemetry,
     OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn, PixelTransformFn, PrefetchedDecode,
     RestartAppFn, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
-    StartUpdateDownloadFn, SurfaceProviderInit, SurfaceProviderPoller, ToggleMaximizeFn,
-    UpdateCheckerFn, UpdateDownloadEvent, UpdateDownloadHandle, attempt_exit_auto_apply,
+    StartUpdateDownloadFn, SurfaceProviderInit, SurfaceProviderPoller, ThumbnailFrame,
+    ThumbnailProvider, ToggleMaximizeFn, UpdateCheckerFn, UpdateDownloadEvent,
+    UpdateDownloadHandle, attempt_exit_auto_apply,
 };
 
 #[cfg(test)]
@@ -90,7 +91,7 @@ pub(crate) fn decode_slot_for_id(session: &ViewerSession, id: LoadId) -> DecodeT
     }
 }
 
-pub(crate) fn redact_path_for_log(path: &Path, debug_log: bool) -> String {
+pub fn redact_path_for_log(path: &Path, debug_log: bool) -> String {
     if debug_log {
         return path.to_string_lossy().into_owned();
     }

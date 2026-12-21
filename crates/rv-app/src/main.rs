@@ -272,6 +272,7 @@ fn open_viewer_window(
         bookmarks,
         surface_poller: Some(surface_poller),
         prefetch_pool: Some(Arc::clone(&runtime.prefetch_pool)),
+        thumbnail_pool: None,
         metadata_extractor: Some(Arc::clone(&runtime.metadata_extractor)),
         animation_opener: Some(Arc::clone(&runtime.animation_opener)),
         update_checker: Some(Arc::clone(&runtime.update_checker)),
