@@ -1,9 +1,9 @@
 # v0.1.4 验收记录（维护补丁：4 项小债修复 + 超 1000 行生产文件拆分）
 
 - **验收日期**: 2026-12-20
-- **基线 / 分支**: 基于 `main` @ `3acf17f`；`fix/v0.1.4-maintenance`（4 个原子提交：`adaa054` / `42d7271` / `e4d191d` / `25c1f4f`，**待合入 `main`、打 tag `v0.1.4` 与发布**）
+- **基线 / 分支**: 基于 `main` @ `3acf17f`；`fix/v0.1.4-maintenance` 4 个提交已合入 `main` 并打 annotated tag `v0.1.4` @ `4c73208`（cherry-pick 对应：`50769a3` / `0c82d3b` / `d027b84` / `4c73208`，已推送 `origin/main` 与 `tag: v0.1.4`；`..\RookieView-wt-v014` 已移除）
 - **被测产物**: `target/release/rookieview.exe`（28,283,392 bytes，SHA-256 `A6DD1AAB99096B564A1D67C03144E9460B1EBFFB4078E43CA568881418BAA77`；构建时间 `2026-12-20T19:30:20+08:00`）
-- **结论**: **通过（可合入发布）** — 本地全量门禁、WSL2 `K1`、`v010-smoke.ps1`、`s3-acceptance.ps1`、Tier 1 聚焦桌面复测（含 `BL-045` 900/640/480/360px）与独立 R1 红队 + Scoped Delta R1 复核全部通过，无阻断项。
+- **结论**: **通过（已合入并打 tag `v0.1.4` @ `4c73208`）** — 本地全量门禁、WSL2 `K1`、`v010-smoke.ps1`、`s3-acceptance.ps1`、Tier 1 聚焦桌面复测（含 `BL-045` 900/640/480/360px）与独立 R1 红队 + Scoped Delta R1 复核全部通过，无阻断项。GitHub Release workflow 产物及 `channels.json.sig` 验真结果**暂未归档（未验证）**。
 
 ---
 
@@ -68,4 +68,5 @@
 - 本次为维护补丁版，按 `verification-policy.md` 执行 Tier 1 聚焦复测，未重跑全量 Tier 3（23 项 GUI/安装器）；未重拍 `docs/assets/` 展示截图；未在本机执行 `package-win.ps1` 打包与真实升级演练（将由 GitHub Release workflow 产物及发布后校验覆盖）。
 - `更新提示条 + What's New 双横幅叠加` 实机态为 **未验证**（由纯函数单测覆盖）。
 - 同戳/同长度或 TOCTOU 的极端文件替换场景不在 `BL-011` 本次范围（若后续出现需求再评估内容指纹）。
-- **待执行**：将 `fix/v0.1.4-maintenance` 合入 `main` → 打 annotated tag `v0.1.4` → 推送触发 Release workflow → 验证官方资产 SHA-256 与签名 `channels.json.sig` → 回填 §6 发布记录并清理 `..\RookieView-wt-v014`。
+- **已执行**：4 个提交已合入 `main` @ `4c73208`、已打 tag `v0.1.4` 并推送 `origin`，`..\RookieView-wt-v014` 已移除。
+- **未归档 / 待回填（未验证）**：GitHub Release workflow 完成状态、官方下载资产 SHA-256 校验以及签名 `channels.json.sig` 验真结果尚未回填本文件。

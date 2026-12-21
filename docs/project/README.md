@@ -1,11 +1,10 @@
 # RookieView 项目计划区
 
-当前状态：**`v0.1.3` 已发布**（tag `v0.1.3` @ `a7e4ed7`，记录 `3acf17f`）；按用户拍板的顺序 **A → C → B** 推进：先执行轻量维护补丁 **`v0.1.4`**，再启动 **`v0.2.0`**（多格式 + 元数据 + 缩略图胶片条 + 同名分组）。
+当前状态：**`v0.1.4` 已发布**（tag `v0.1.4` @ `4c73208`）；当前活跃阶段：**`v0.2.0`**（`E-0` Spike 已定稿，`E-1` 契约与依赖锁定待启动）。
 
 ## 当前计划与待办
 
-- [v0.1.4 维护补丁实施计划（VERIFIED，待合入发布）](plans/2026-12-20-v0.1.4-maintenance-plan.md) · [v0.1.4 验收记录](acceptance-v0.1.4.md)
-- [v0.2.0 实施计划（QUEUED，排在 v0.1.4 之后）](plans/2026-12-20-v0.2.0-plan.md)
+- [v0.2.0 实施计划（READY FOR E-1：纯 Rust 多格式 + 元数据 + 缩略图胶片条 + 同名分组）](plans/2026-12-20-v0.2.0-plan.md)
 - [分级验收规范（Tier 0–3）](verification-policy.md)
 - [长期需求与待办台账（Backlog，唯一登记表）](backlog.md)
 
@@ -22,6 +21,7 @@
 ## 历史归档（原位只读快照，防破坏历史 ADR 链接；非当前状态）
 
 - [计划总索引](plans/index.md)
+- [v0.1.4 维护补丁计划](plans/2026-12-20-v0.1.4-maintenance-plan.md) · [v0.1.4 验收记录](acceptance-v0.1.4.md)
 - [v0.1.3 删除图片计划](plans/2026-12-20-v0.1.3-delete-image-plan.md) · [v0.1.3 验收记录](acceptance-v0.1.3.md)
 - [v0.1.2 设置与更新计划](plans/2026-12-19-v0.1.2-plan.md) · [v0.1.2 验收记录](acceptance-v0.1.2.md)
 - [v0.1.1 实施计划](plans/2026-12-19-v0.1.1-plan.md) · [v0.1.1 验收记录](acceptance-v0.1.1.md)
