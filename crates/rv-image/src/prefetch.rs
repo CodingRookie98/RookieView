@@ -31,24 +31,24 @@ struct CacheEntry {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FileStamp {
+pub(crate) struct FileStamp {
     len: u64,
     modified: Option<SystemTime>,
 }
 
 impl FileStamp {
-    fn from_path(path: &Path) -> Option<Self> {
+    pub(crate) fn from_path(path: &Path) -> Option<Self> {
         fs::metadata(path).ok().map(|meta| Self {
             len: meta.len(),
             modified: meta.modified().ok(),
         })
     }
 
-    fn is_trusted(self) -> bool {
+    pub(crate) fn is_trusted(self) -> bool {
         self.modified.is_some()
     }
 
-    fn matches(self, current: Option<Self>) -> bool {
+    pub(crate) fn matches(self, current: Option<Self>) -> bool {
         self.is_trusted() && current == Some(self)
     }
 }
