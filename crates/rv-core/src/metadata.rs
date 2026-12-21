@@ -23,6 +23,28 @@ pub struct ImageMetadata {
     pub iso: Option<u32>,
     pub focal_length: Option<String>,
     pub gps_lat_lon: Option<(f64, f64)>,
+    /// Artist or photographer (EXIF `Artist`).
+    pub artist: Option<String>,
+    /// Copyright notice (EXIF `Copyright`).
+    pub copyright: Option<String>,
+    /// Lens model (EXIF `LensModel`).
+    pub lens_model: Option<String>,
+    /// Exposure program description (EXIF `ExposureProgram`).
+    pub exposure_program: Option<String>,
+    /// Metering mode description (EXIF `MeteringMode`).
+    pub metering_mode: Option<String>,
+    /// Flash status description (EXIF `Flash`).
+    pub flash: Option<String>,
+    /// White-balance description (EXIF `WhiteBalance`).
+    pub white_balance: Option<String>,
+    /// Color space description (EXIF `ColorSpace` or embedded ICC profile).
+    pub color_space: Option<String>,
+    /// Bits per sample or channel when reported by the decoder.
+    pub bit_depth: Option<u32>,
+    /// Pixel layout description (for example `RGB`, `RGBA`, or `Gray`).
+    pub pixel_format: Option<String>,
+    /// Raw EXIF orientation tag (`1`–`8`) before upright normalization.
+    pub orientation: Option<u32>,
 }
 
 /// Single composited RGBA8 frame yielded by an [`crate::AnimatedImageStream`].

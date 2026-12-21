@@ -10,7 +10,7 @@ license = "GPL-3.0-only"
 [workspace.dependencies]
 gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
-image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "webp", "gif", "tiff", "ico", "tga", "qoi", "pnm"] }
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "webp", "gif", "tiff", "ico", "tga", "qoi", "pnm", "hdr", "exr", "dds"] }
 wgpu = "=31.0.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 kamadak-exif = "0.6"
@@ -30,6 +30,12 @@ base64 = "0.23.1"
 zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 url = "2.5.9"
+jxl-oxide = { version = "=0.12.6", default-features = false, features = ["image", "rayon", "moxcms"] }
+psd = "=0.3.5"
+resvg = { version = "=0.51.0", default-features = false, features = ["text", "fontdb", "system-fonts"] }
+hayro-jpeg2000 = { version = "=0.6.0", default-features = false, features = ["std"] }
+pcx = "=0.2.5"
+avif-decode = "=3.0.0"
 
 [profile.release]
 lto = "thin"

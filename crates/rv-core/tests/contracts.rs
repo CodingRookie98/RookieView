@@ -15,7 +15,7 @@ use rv_core::{
 };
 
 #[test]
-fn format_kind_from_path_supports_all_sixteen_extensions_case_insensitively() {
+fn format_kind_from_path_supports_all_twenty_variants_case_insensitively() {
     let cases = [
         ("photo.png", Some(FormatKind::Png)),
         ("PHOTO.PNG", Some(FormatKind::Png)),
@@ -42,14 +42,112 @@ fn format_kind_from_path_supports_all_sixteen_extensions_case_insensitively() {
         ("color.ppm", Some(FormatKind::Pnm)),
         ("any.pnm", Some(FormatKind::Pnm)),
         ("ANY.PNM", Some(FormatKind::Pnm)),
+        ("scene.hdr", Some(FormatKind::Hdr)),
+        ("SCENE.HDR", Some(FormatKind::Hdr)),
+        ("render.exr", Some(FormatKind::Exr)),
+        ("Render.ExR", Some(FormatKind::Exr)),
+        ("texture.dds", Some(FormatKind::Dds)),
+        ("TEXTURE.DDS", Some(FormatKind::Dds)),
+        ("gradient.jxl", Some(FormatKind::Jxl)),
+        ("GRADIENT.JXL", Some(FormatKind::Jxl)),
+        ("layered.psd", Some(FormatKind::Psd)),
+        ("LAYERED.PSD", Some(FormatKind::Psd)),
+        ("vector.svg", Some(FormatKind::Svg)),
+        ("VECTOR.SVG", Some(FormatKind::Svg)),
+        ("scan.jp2", Some(FormatKind::Jp2)),
+        ("scan.j2k", Some(FormatKind::Jp2)),
+        ("scan.j2c", Some(FormatKind::Jp2)),
+        ("SCAN.JP2", Some(FormatKind::Jp2)),
+        ("SCAN.J2K", Some(FormatKind::Jp2)),
+        ("SCAN.J2C", Some(FormatKind::Jp2)),
+        ("legacy.pcx", Some(FormatKind::Pcx)),
+        ("LEGACY.PCX", Some(FormatKind::Pcx)),
+        ("modern.avif", Some(FormatKind::Avif)),
+        ("modern.avifs", Some(FormatKind::Avif)),
+        ("MODERN.AVIF", Some(FormatKind::Avif)),
+        ("MODERN.AVIFS", Some(FormatKind::Avif)),
+        ("phone.heic", Some(FormatKind::Heif)),
+        ("phone.heif", Some(FormatKind::Heif)),
+        ("phone.hif", Some(FormatKind::Heif)),
+        ("PHONE.HEIC", Some(FormatKind::Heif)),
+        ("PHONE.HEIF", Some(FormatKind::Heif)),
+        ("PHONE.HIF", Some(FormatKind::Heif)),
+        ("layered.psb", None),
         ("notes.txt", None),
-        ("vector.svg", None),
         ("no_extension", None),
     ];
 
     for (raw_path, expected) in cases {
         let actual = FormatKind::from_path(Path::new(raw_path));
         assert_eq!(actual, expected, "unexpected FormatKind for {raw_path}");
+    }
+}
+
+#[test]
+fn format_kind_locks_twenty_variants_and_rejects_psb_raw_or_unknown_extensions() {
+    let all_variants = [
+        FormatKind::Png,
+        FormatKind::Jpeg,
+        FormatKind::Bmp,
+        FormatKind::Webp,
+        FormatKind::Gif,
+        FormatKind::Tiff,
+        FormatKind::Ico,
+        FormatKind::Tga,
+        FormatKind::Qoi,
+        FormatKind::Pnm,
+        FormatKind::Hdr,
+        FormatKind::Exr,
+        FormatKind::Dds,
+        FormatKind::Jxl,
+        FormatKind::Psd,
+        FormatKind::Svg,
+        FormatKind::Jp2,
+        FormatKind::Pcx,
+        FormatKind::Avif,
+        FormatKind::Heif,
+    ];
+    assert_eq!(all_variants.len(), 20);
+    let mut debug_names: Vec<String> = all_variants
+        .iter()
+        .map(|kind| format!("{kind:?}"))
+        .collect();
+    debug_names.sort();
+    debug_names.dedup();
+    assert_eq!(debug_names.len(), 20);
+
+    let raw_extensions = [
+        "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "pef", "srw", "3fr",
+        "erf", "kdc", "dcr", "mrw", "x3f", "dng",
+    ];
+    for ext in raw_extensions {
+        for candidate in [
+            format!("raw.{ext}"),
+            format!("RAW.{}", ext.to_ascii_uppercase()),
+        ] {
+            assert_eq!(
+                FormatKind::from_path(Path::new(&candidate)),
+                None,
+                "RAW extension must never be registered in FormatKind: {candidate}"
+            );
+        }
+    }
+
+    for rejected in [
+        "layered.psb",
+        "LAYERED.PSB",
+        "sidecar.clip",
+        "unknown.bpg",
+        "archive.jxr",
+        "photo.jpg.zip",
+        "notes.txt",
+        "no_extension",
+    ] {
+        assert_eq!(
+            FormatKind::from_path(Path::new(rejected)),
+            None,
+            "unexpected FormatKind for rejected path {rejected}"
+        );
     }
 }
 
@@ -157,8 +255,58 @@ fn metadata_and_update_dtos_preserve_contract_fields() {
         iso: Some(100),
         focal_length: Some("50mm".to_owned()),
         gps_lat_lon: Some((35.6762, 139.6503)),
+        artist: Some("Jane Doe".to_owned()),
+        copyright: Some("(c) 2026 Jane Doe".to_owned()),
+        lens_model: Some("RF 24-70mm F2.8 L IS USM".to_owned()),
+        exposure_program: Some("Aperture priority".to_owned()),
+        metering_mode: Some("Multi-segment".to_owned()),
+        flash: Some("No flash".to_owned()),
+        white_balance: Some("Auto".to_owned()),
+        color_space: Some("sRGB".to_owned()),
+        bit_depth: Some(14),
+        pixel_format: Some("RGB".to_owned()),
+        orientation: Some(6),
     };
     assert_eq!(meta.width, Some(6000));
+    assert_eq!(meta.artist.as_deref(), Some("Jane Doe"));
+    assert_eq!(meta.copyright.as_deref(), Some("(c) 2026 Jane Doe"));
+    assert_eq!(meta.lens_model.as_deref(), Some("RF 24-70mm F2.8 L IS USM"));
+    assert_eq!(meta.exposure_program.as_deref(), Some("Aperture priority"));
+    assert_eq!(meta.metering_mode.as_deref(), Some("Multi-segment"));
+    assert_eq!(meta.flash.as_deref(), Some("No flash"));
+    assert_eq!(meta.white_balance.as_deref(), Some("Auto"));
+    assert_eq!(meta.color_space.as_deref(), Some("sRGB"));
+    assert_eq!(meta.bit_depth, Some(14));
+    assert_eq!(meta.pixel_format.as_deref(), Some("RGB"));
+    assert_eq!(meta.orientation, Some(6));
+
+    let defaults = ImageMetadata::default();
+    assert_eq!(defaults.file_name, "");
+    assert_eq!(defaults.file_size_bytes, 0);
+    assert_eq!(defaults.modified_unix_secs, None);
+    assert_eq!(defaults.width, None);
+    assert_eq!(defaults.height, None);
+    assert_eq!(defaults.format, None);
+    assert_eq!(defaults.camera_make, None);
+    assert_eq!(defaults.camera_model, None);
+    assert_eq!(defaults.software, None);
+    assert_eq!(defaults.taken_at, None);
+    assert_eq!(defaults.exposure_time, None);
+    assert_eq!(defaults.f_number, None);
+    assert_eq!(defaults.iso, None);
+    assert_eq!(defaults.focal_length, None);
+    assert_eq!(defaults.gps_lat_lon, None);
+    assert_eq!(defaults.artist, None);
+    assert_eq!(defaults.copyright, None);
+    assert_eq!(defaults.lens_model, None);
+    assert_eq!(defaults.exposure_program, None);
+    assert_eq!(defaults.metering_mode, None);
+    assert_eq!(defaults.flash, None);
+    assert_eq!(defaults.white_balance, None);
+    assert_eq!(defaults.color_space, None);
+    assert_eq!(defaults.bit_depth, None);
+    assert_eq!(defaults.pixel_format, None);
+    assert_eq!(defaults.orientation, None);
     assert_eq!(ImageMetadata::default(), ImageMetadata::default());
 
     let frame = AnimationFrame {

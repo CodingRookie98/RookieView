@@ -4,6 +4,9 @@
 //! # Contract
 //!
 //! * Supported formats: PNG, JPEG, BMP, WebP, GIF, TIFF, ICO, TGA, QOI, PNM.
+//! * E-1 declared formats (HDR, EXR, DDS, JPEG XL, PSD, SVG, JPEG 2000, PCX, AVIF,
+//!   HEIF) are recognized as [`FormatKind`] but return [`ImageError::Unsupported`]
+//!   until dedicated decoders are wired in E-2A.
 //! * Formats are identified by magic bytes (with TGA footer/header validation) and must agree
 //!   with the declared format. `decode_path` derives the declared format from the file
 //!   extension; `decode_bytes` takes it as an argument (or sniffs it when `None`).
@@ -80,6 +83,7 @@ pub fn decode_path(path: &Path) -> Result<DecodedImage, ImageError> {
     let declared = FormatKind::from_path(path).ok_or_else(|| {
         ImageError::Unsupported(format!("unsupported file extension: {}", path.display()))
     })?;
+    ensure_decode_supported(declared)?;
     let bytes = read_capped_file(path, metadata.len())?;
     decode_bytes(&bytes, Some(declared))
 }
@@ -113,6 +117,9 @@ pub(crate) fn read_capped_file(path: &Path, metadata_len: u64) -> Result<Vec<u8>
 /// the magic bytes. GIF/WebP animations yield their first frame; EXIF orientation is
 /// applied to the returned pixels.
 pub fn decode_bytes(bytes: &[u8], format: Option<FormatKind>) -> Result<DecodedImage, ImageError> {
+    if let Some(declared) = format {
+        ensure_decode_supported(declared)?;
+    }
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(ImageError::TooLarge(format!(
             "input is {} bytes, limit is {MAX_FILE_BYTES} bytes",
@@ -238,12 +245,16 @@ fn validate_tga_header(bytes: &[u8]) -> Result<(), ImageError> {
 }
 
 fn decode_validated(bytes: &[u8], format: FormatKind) -> Result<DecodedImage, ImageError> {
+    let Some(image_format) = to_image_format::<Option<ImageFormat>>(format) else {
+        return Err(ImageError::Unsupported(format!(
+            "no decoder is available yet for {format:?}"
+        )));
+    };
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_DIMENSION);
     limits.max_image_height = Some(MAX_DIMENSION);
     limits.max_alloc = Some(MAX_DECODE_ALLOC);
 
-    let image_format = to_image_format(format);
     let mut reader = ImageReader::with_format(Cursor::new(bytes), image_format);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(map_image_error)?;
@@ -287,18 +298,72 @@ fn decode_validated(bytes: &[u8], format: FormatKind) -> Result<DecodedImage, Im
     })
 }
 
-pub(crate) fn to_image_format(format: FormatKind) -> ImageFormat {
-    match format {
-        FormatKind::Png => ImageFormat::Png,
-        FormatKind::Jpeg => ImageFormat::Jpeg,
-        FormatKind::Bmp => ImageFormat::Bmp,
-        FormatKind::Webp => ImageFormat::WebP,
-        FormatKind::Gif => ImageFormat::Gif,
-        FormatKind::Tiff => ImageFormat::Tiff,
-        FormatKind::Ico => ImageFormat::Ico,
-        FormatKind::Tga => ImageFormat::Tga,
-        FormatKind::Qoi => ImageFormat::Qoi,
-        FormatKind::Pnm => ImageFormat::Pnm,
+/// Conversion target for [`to_image_format`].
+///
+/// Compatibility bridge until E-2A wires the CodecRegistry: the decode pipeline asks
+/// for `Option<ImageFormat>` so the ten E-1 declared formats (HDR, EXR, DDS, JPEG XL,
+/// PSD, SVG, JPEG 2000, PCX, AVIF, HEIF) map to `None`. `metadata.rs`'s header probe
+/// still expects a concrete `ImageFormat` and is outside this change's whitelist, so it
+/// keeps type-inferring `ImageFormat` and receives an inert probe format for those
+/// formats (the guarded probe fails and yields `(None, None)`). Remove this trait once
+/// `metadata.rs` consumes the `Option` mapping directly.
+pub(crate) trait ImageFormatMapping {
+    fn from_format(format: FormatKind) -> Self;
+}
+
+impl ImageFormatMapping for Option<ImageFormat> {
+    fn from_format(format: FormatKind) -> Self {
+        match format {
+            FormatKind::Png => Some(ImageFormat::Png),
+            FormatKind::Jpeg => Some(ImageFormat::Jpeg),
+            FormatKind::Bmp => Some(ImageFormat::Bmp),
+            FormatKind::Webp => Some(ImageFormat::WebP),
+            FormatKind::Gif => Some(ImageFormat::Gif),
+            FormatKind::Tiff => Some(ImageFormat::Tiff),
+            FormatKind::Ico => Some(ImageFormat::Ico),
+            FormatKind::Tga => Some(ImageFormat::Tga),
+            FormatKind::Qoi => Some(ImageFormat::Qoi),
+            FormatKind::Pnm => Some(ImageFormat::Pnm),
+            FormatKind::Hdr
+            | FormatKind::Exr
+            | FormatKind::Dds
+            | FormatKind::Jxl
+            | FormatKind::Psd
+            | FormatKind::Svg
+            | FormatKind::Jp2
+            | FormatKind::Pcx
+            | FormatKind::Avif
+            | FormatKind::Heif => None,
+        }
+    }
+}
+
+impl ImageFormatMapping for ImageFormat {
+    fn from_format(format: FormatKind) -> Self {
+        // Reached only by metadata.rs's header probe for not-yet-wired formats; the
+        // probe is wrapped in catch_unwind and treats a failed header read as (None, None).
+        match Option::<ImageFormat>::from_format(format) {
+            Some(image_format) => image_format,
+            None => ImageFormat::Png,
+        }
+    }
+}
+
+/// Map a declared format to its decoder target.
+///
+/// Decode call sites select `T = Option<ImageFormat>`: the ten v0.1 formats return
+/// `Some(...)` and the ten E-1 formats return `None`. The `ImageFormat` target exists
+/// only for the `metadata.rs` header probe compatibility bridge.
+pub(crate) fn to_image_format<T: ImageFormatMapping>(format: FormatKind) -> T {
+    T::from_format(format)
+}
+
+fn ensure_decode_supported(format: FormatKind) -> Result<(), ImageError> {
+    match to_image_format::<Option<ImageFormat>>(format) {
+        Some(_) => Ok(()),
+        None => Err(ImageError::Unsupported(format!(
+            "no decoder is available yet for {format:?}"
+        ))),
     }
 }
 
@@ -367,5 +432,91 @@ mod tests {
         assert_eq!((out.width, out.height), (2, 1));
         assert_eq!(out.format, FormatKind::Png);
         assert_eq!(&out.rgba8[..4], &[255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn to_image_format_maps_wired_formats_and_returns_none_for_e1_formats() {
+        let wired = [
+            (FormatKind::Png, ImageFormat::Png),
+            (FormatKind::Jpeg, ImageFormat::Jpeg),
+            (FormatKind::Bmp, ImageFormat::Bmp),
+            (FormatKind::Webp, ImageFormat::WebP),
+            (FormatKind::Gif, ImageFormat::Gif),
+            (FormatKind::Tiff, ImageFormat::Tiff),
+            (FormatKind::Ico, ImageFormat::Ico),
+            (FormatKind::Tga, ImageFormat::Tga),
+            (FormatKind::Qoi, ImageFormat::Qoi),
+            (FormatKind::Pnm, ImageFormat::Pnm),
+        ];
+        for (kind, expected) in wired {
+            let mapped: Option<ImageFormat> = to_image_format(kind);
+            assert_eq!(mapped, Some(expected), "wired format {kind:?}");
+        }
+
+        let declared = [
+            FormatKind::Hdr,
+            FormatKind::Exr,
+            FormatKind::Dds,
+            FormatKind::Jxl,
+            FormatKind::Psd,
+            FormatKind::Svg,
+            FormatKind::Jp2,
+            FormatKind::Pcx,
+            FormatKind::Avif,
+            FormatKind::Heif,
+        ];
+        for kind in declared {
+            let mapped: Option<ImageFormat> = to_image_format(kind);
+            assert_eq!(mapped, None, "declared format {kind:?}");
+        }
+    }
+
+    #[test]
+    fn decode_bytes_rejects_declared_e1_formats_as_unsupported() {
+        let png_magic = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        let declared = [
+            FormatKind::Hdr,
+            FormatKind::Exr,
+            FormatKind::Dds,
+            FormatKind::Jxl,
+            FormatKind::Psd,
+            FormatKind::Svg,
+            FormatKind::Jp2,
+            FormatKind::Pcx,
+            FormatKind::Avif,
+            FormatKind::Heif,
+        ];
+        for kind in declared {
+            let non_empty = decode_bytes(&png_magic, Some(kind));
+            assert!(
+                matches!(non_empty, Err(ImageError::Unsupported(_))),
+                "{kind:?} declared with non-empty bytes"
+            );
+            let empty = decode_bytes(&[], Some(kind));
+            assert!(
+                matches!(empty, Err(ImageError::Unsupported(_))),
+                "{kind:?} declared with empty bytes"
+            );
+        }
+    }
+
+    #[test]
+    fn decode_path_rejects_e1_extensions_as_unsupported() {
+        let dir = std::env::temp_dir().join(format!("rv-image-e1-contract-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&dir).is_ok(), "create temp dir");
+        let extensions = [
+            "hdr", "exr", "dds", "jxl", "psd", "svg", "jp2", "j2k", "j2c", "pcx", "avif", "avifs",
+            "heic", "heif", "hif",
+        ];
+        for extension in extensions {
+            let path = dir.join(format!("declared.{extension}"));
+            assert!(std::fs::write(&path, [0u8; 8]).is_ok(), "write {extension}");
+            let decoded = decode_path(&path);
+            assert!(
+                matches!(decoded, Err(ImageError::Unsupported(_))),
+                "declared .{extension}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

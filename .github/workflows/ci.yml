@@ -21,6 +21,38 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Install NASM 2.16.x
+        shell: pwsh
+        run: |
+          choco install nasm --no-progress -y --version=2.16.3
+          if ($LASTEXITCODE -ne 0) { throw "choco install nasm failed with exit code $LASTEXITCODE" }
+          $nasmPath = $null
+          $command = Get-Command nasm.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($null -ne $command) { $nasmPath = $command.Path }
+          if ([string]::IsNullOrWhiteSpace($nasmPath)) {
+            $chocoRoot = $env:ChocolateyInstall
+            if ([string]::IsNullOrWhiteSpace($chocoRoot)) { $chocoRoot = 'C:\ProgramData\chocolatey' }
+            $roots = @(
+              (Join-Path $env:ProgramFiles 'NASM'),
+              (Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'NASM'),
+              (Join-Path $chocoRoot 'lib\nasm')
+            )
+            foreach ($root in $roots) {
+              if ((Test-Path -LiteralPath $root)) {
+                $found = Get-ChildItem -LiteralPath $root -Filter nasm.exe -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($null -ne $found) { $nasmPath = $found.FullName; break }
+              }
+            }
+          }
+          if ([string]::IsNullOrWhiteSpace($nasmPath)) { throw 'nasm.exe was not found after installing NASM 2.16.3' }
+          $nasmDir = Split-Path -Parent $nasmPath
+          $env:PATH = "$nasmDir;$env:PATH"
+          Add-Content -Path $env:GITHUB_PATH -Value $nasmDir
+          $versionOutput = (& $nasmPath -v 2>&1 | Out-String).Trim()
+          Write-Host $versionOutput
+          if ($LASTEXITCODE -ne 0) { throw "nasm -v failed with exit code $LASTEXITCODE" }
+          if ($versionOutput -notmatch 'NASM version 2\.16\.') { throw "Expected NASM 2.16.x, got: $versionOutput" }
+
       - name: Install Rust toolchain from rust-toolchain.toml
         # Reads rust-toolchain.toml: channel = stable, components = rustfmt + clippy.
         # Built-in caching is disabled; cargo caching is handled by actions/cache@v4 below.
@@ -61,6 +93,14 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install NASM 2.16.x
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nasm
+          nasm -v
+          nasm -v | grep -Eq 'NASM version 2\.16\.'
 
       - name: Validate release notes
         run: |
