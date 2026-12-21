@@ -8,8 +8,9 @@ use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use exif::{Exif, In, Rational, Reader as ExifReader, Tag, Value};
-use image::{ImageReader, Limits};
 use rv_core::{FormatKind, ImageError, ImageMetadata, MetadataExtractor};
+
+use crate::codecs::{CodecRegistry, HeaderInfo};
 
 /// Default [`MetadataExtractor`] backed by `kamadak-exif` and header-only dimension probes.
 #[derive(Debug, Default, Clone, Copy)]
@@ -37,7 +38,9 @@ fn extract_metadata(path: &Path) -> Result<ImageMetadata, ImageError> {
         .map(|dur| dur.as_secs());
 
     let format = detect_format(&mut file, file_size_bytes, path);
-    let (mut width, mut height) = extract_header_dimensions(&mut file, format, file_size_bytes);
+    let header_info = extract_header_info(&mut file, format, file_size_bytes);
+    let mut width = header_info.width;
+    let mut height = header_info.height;
 
     let mut meta = ImageMetadata {
         file_name,
@@ -46,6 +49,8 @@ fn extract_metadata(path: &Path) -> Result<ImageMetadata, ImageError> {
         width,
         height,
         format,
+        bit_depth: header_info.bit_depth,
+        pixel_format: header_info.pixel_format,
         ..ImageMetadata::default()
     };
 
@@ -68,9 +73,9 @@ fn extract_metadata(path: &Path) -> Result<ImageMetadata, ImageError> {
 
 fn detect_format(file: &mut File, file_size: u64, path: &Path) -> Option<FormatKind> {
     if file.seek(SeekFrom::Start(0)).is_ok() {
-        let mut prefix = Vec::with_capacity(64);
-        if file.by_ref().take(64).read_to_end(&mut prefix).is_ok()
-            && let Some(kind) = crate::sniff_format(&prefix)
+        let mut prefix = Vec::with_capacity(128);
+        if file.by_ref().take(128).read_to_end(&mut prefix).is_ok()
+            && let Some(kind) = CodecRegistry::new().sniff_format(&prefix)
         {
             return Some(kind);
         }
@@ -84,37 +89,41 @@ fn detect_format(file: &mut File, file_size: u64, path: &Path) -> Option<FormatK
     FormatKind::from_path(path)
 }
 
-fn extract_header_dimensions(
-    file: &mut File,
-    format: Option<FormatKind>,
-    file_size: u64,
-) -> (Option<u32>, Option<u32>) {
+fn extract_header_info(file: &mut File, format: Option<FormatKind>, file_size: u64) -> HeaderInfo {
     let Some(kind) = format else {
-        return (None, None);
+        return HeaderInfo::default();
     };
     if file_size > crate::MAX_FILE_BYTES {
-        return (None, None);
+        return HeaderInfo::default();
     }
     if file.seek(SeekFrom::Start(0)).is_err() {
-        return (None, None);
+        return HeaderInfo::default();
     }
-
-    let img_format = crate::to_image_format(kind);
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(crate::MAX_DIMENSION);
-    limits.max_image_height = Some(crate::MAX_DIMENSION);
-    limits.max_alloc = Some(crate::MAX_DECODE_ALLOC);
+    let mut bytes = Vec::with_capacity(file_size as usize);
+    if file
+        .by_ref()
+        .take(file_size)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        return HeaderInfo::default();
+    }
 
     let probed = catch_unwind(AssertUnwindSafe(|| {
-        let mut reader = ImageReader::with_format(BufReader::new(&*file), img_format);
-        reader.limits(limits);
-        reader.into_dimensions().ok()
+        CodecRegistry::new().probe_header_info(&bytes, kind)
     }));
 
-    match probed {
-        Ok(Some((w, h))) if w > 0 && h > 0 => (Some(w), Some(h)),
-        _ => (None, None),
+    let mut info = match probed {
+        Ok(Some(info)) => info,
+        _ => return HeaderInfo::default(),
+    };
+    if let Some((width, height)) = info.dimensions()
+        && crate::check_dimensions(width, height).is_err()
+    {
+        info.width = None;
+        info.height = None;
     }
+    info
 }
 
 fn read_exif_tolerant(file: &mut File) -> Option<Exif> {
@@ -147,6 +156,96 @@ fn populate_exif_fields(exif: &Exif, meta: &mut ImageMetadata) {
         .or_else(|| extract_uint_tag(exif, Tag::ISOSpeed));
     meta.focal_length = extract_display_with_unit(exif, Tag::FocalLength);
     meta.gps_lat_lon = extract_gps_lat_lon(exif);
+    meta.artist = extract_ascii_tag(exif, Tag::Artist);
+    meta.copyright = extract_ascii_tag(exif, Tag::Copyright);
+    meta.lens_model = extract_ascii_tag(exif, Tag::LensModel);
+    meta.exposure_program =
+        extract_mapped_uint_tag(exif, Tag::ExposureProgram, describe_exposure_program);
+    meta.metering_mode = extract_mapped_uint_tag(exif, Tag::MeteringMode, describe_metering_mode);
+    meta.flash = extract_mapped_uint_tag(exif, Tag::Flash, describe_flash);
+    meta.white_balance = extract_mapped_uint_tag(exif, Tag::WhiteBalance, describe_white_balance);
+    meta.color_space = extract_mapped_uint_tag(exif, Tag::ColorSpace, describe_color_space);
+    meta.orientation =
+        extract_uint_tag(exif, Tag::Orientation).filter(|value| (1..=8).contains(value));
+}
+
+fn extract_mapped_uint_tag(
+    exif: &Exif,
+    tag: Tag,
+    describe: fn(u32) -> Option<String>,
+) -> Option<String> {
+    describe(extract_uint_tag(exif, tag)?)
+}
+
+fn describe_exposure_program(value: u32) -> Option<String> {
+    let label = match value {
+        0 => "Not defined",
+        1 => "Manual",
+        2 => "Program AE",
+        3 => "Aperture priority",
+        4 => "Shutter priority",
+        5 => "Creative program",
+        6 => "Action program",
+        7 => "Portrait mode",
+        8 => "Landscape mode",
+        _ => return None,
+    };
+    Some(label.to_owned())
+}
+
+fn describe_metering_mode(value: u32) -> Option<String> {
+    let label = match value {
+        0 => "Unknown",
+        1 => "Average",
+        2 => "Center-weighted average",
+        3 => "Spot",
+        4 => "Multi-spot",
+        5 => "Multi-segment",
+        6 => "Partial",
+        255 => "Other",
+        _ => return None,
+    };
+    Some(label.to_owned())
+}
+
+fn describe_flash(value: u32) -> Option<String> {
+    let label = match value {
+        0x0000 => "No flash".to_owned(),
+        0x0001 => "Fired".to_owned(),
+        0x0005 => "Fired, return light not detected".to_owned(),
+        0x0007 => "Fired, return light detected".to_owned(),
+        0x0009 => "Fired, compulsory".to_owned(),
+        0x000D => "Fired, compulsory, return light not detected".to_owned(),
+        0x000F => "Fired, compulsory, return light detected".to_owned(),
+        0x0010 => "Off, compulsory".to_owned(),
+        0x0018 => "Auto, did not fire".to_owned(),
+        0x0019 => "Auto, fired".to_owned(),
+        0x001D => "Auto, fired, return light not detected".to_owned(),
+        0x001F => "Auto, fired, return light detected".to_owned(),
+        0x0020 => "No flash function".to_owned(),
+        other => format!("Unknown (0x{other:04X})"),
+    };
+    Some(label)
+}
+
+fn describe_white_balance(value: u32) -> Option<String> {
+    let label = match value {
+        0 => "Auto",
+        1 => "Manual",
+        _ => return None,
+    };
+    Some(label.to_owned())
+}
+
+fn describe_color_space(value: u32) -> Option<String> {
+    let label = match value {
+        1 => "sRGB",
+        2 => "Adobe RGB",
+        0xFFFE => "Wide Gamut RGB",
+        0xFFFF => "Uncalibrated",
+        _ => return None,
+    };
+    Some(label.to_owned())
 }
 
 fn extract_ascii_tag(exif: &Exif, tag: Tag) -> Option<String> {

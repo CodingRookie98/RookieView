@@ -11,9 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use common::*;
 use image::{DynamicImage, ImageFormat, RgbaImage};
-use rv_image::{
-    DecodedImage, DefaultDecoder, FormatKind, ImageDecoder, ImageError, decode_bytes, decode_path,
-};
+use rv_image::{DecodedImage, DefaultDecoder, FormatKind, ImageDecoder, decode_bytes, decode_path};
 
 struct TempDir {
     path: PathBuf,
@@ -348,10 +346,14 @@ fn decoder_contract_suite_rejects_bad_inputs_for_all_ten_formats() {
         "truncated ico",
     );
 
-    // Unsupported extension check
-    let unsupported_path = dir.write("vector.svg", b"<svg></svg>");
-    let err = decode_path(&unsupported_path).unwrap_err();
-    assert!(matches!(err, ImageError::Unsupported(_)));
+    // SVG is now wired: an extension-only .svg decodes through the SVG codec.
+    let svg_path = dir.write(
+        "vector.svg",
+        b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>",
+    );
+    let svg = decode_path(&svg_path).expect("SVG decode_path");
+    assert_eq!(svg.format, FormatKind::Svg);
+    assert_eq!((svg.width, svg.height), (100, 100));
 }
 
 fn assert_block_centers(

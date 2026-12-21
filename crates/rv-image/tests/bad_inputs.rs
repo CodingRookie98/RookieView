@@ -185,10 +185,10 @@ fn decode_path_distinguishes_io_unsupported_decode_and_too_large() {
     );
 
     expect_unsupported(decode_bytes(b"not an image", None), "sniff plain text");
-    expect_unsupported(
-        decode_bytes(b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>", None),
-        "sniff unsupported SVG",
-    );
+    let sniffed_svg = decode_bytes(b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>", None)
+        .expect("sniff and decode SVG");
+    assert_format(&sniffed_svg, FormatKind::Svg, "sniffed SVG");
+    assert_eq!((sniffed_svg.width, sniffed_svg.height), (100, 100));
     expect_unsupported(
         decode_bytes(&[0xDE, 0xAD, 0xBE, 0xEF, 0x10, 0x20, 0x30, 0x40], None),
         "sniff unsupported random bytes",
