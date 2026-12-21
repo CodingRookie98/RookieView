@@ -97,8 +97,20 @@ jobs:
       - name: Install NASM 2.16.x
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends nasm
+          NASM_VERSION=2.16.03
+          NASM_SHA256=1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148
+          NASM_PREFIX="$RUNNER_TEMP/nasm-${NASM_VERSION}"
+          curl -fsSL -o "$RUNNER_TEMP/nasm.tar.xz" "https://www.nasm.us/pub/nasm/releasebuilds/${NASM_VERSION}/nasm-${NASM_VERSION}.tar.xz"
+          echo "${NASM_SHA256}  $RUNNER_TEMP/nasm.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/nasm.tar.xz" -C "$RUNNER_TEMP"
+          (
+            cd "$RUNNER_TEMP/nasm-${NASM_VERSION}"
+            ./configure --prefix="$NASM_PREFIX"
+            make -j"$(nproc)"
+            make install
+          )
+          echo "$NASM_PREFIX/bin" >> "$GITHUB_PATH"
+          export PATH="$NASM_PREFIX/bin:$PATH"
           nasm -v
           nasm -v | grep -Eq 'NASM version 2\.16\.'
 
