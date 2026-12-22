@@ -1,7 +1,7 @@
 # v0.2.1 验收记录（纯加固、大文件瘦身与可测性闭环）
 
-> **验收日期**：2026-12-22 · **分支**：`fix/v0.2.1-hardening`（基线 `main@7b24db0`） · **实现提交**：`f672827`（T-0）、`80c3c1a`（T-1）、`4b3caf0`（T-2）、`67a4781`（T-3）、`2961b82`（T-4）；T-5 版本/文档/验收收口见本提交。
-> **结论摘要**：Tier 0、Windows 局部实机（BL-057 / BL-053 + v0.2.0 §8 / BL-051 / BL-059 H1–H3）、打包与 v0.2.0→v0.2.1 升级、WSL2 K1/cargo-deny 均通过；独立 R1 审查发现 2 个 P1（R1-1 缩略图失败态 UI 锁死、R1-2 AVIF mono+alpha 估算不足）与 1 个 P2（R1-3 JXL 输出缓冲低估）已在 T-5 修复并经 Scoped Delta 复核 PASS。**WSL2 fuzz 修复 selector 种子后暴露的 `BL-060`（`rav1d 1.1.0` 上游 abort/96B 泄漏）**已按用户批准以 vendored 同版本 `rav1d` 补丁闭环（独立 Delta 复核 PASS）：WSL2 30s fuzz **Exit 0**（10,788 runs、cov 19910、0 crash/leak），原 crash/leak 产物单独执行均 Exit 0。**验收通过，待用户确认合入 `main`、打 tag `v0.2.1` 并推送**；本记录不代替用户发布确认。
+> **验收日期**：2026-12-22 · **分支**：`fix/v0.2.1-hardening`（基线 `main@7b24db0`） · **实现提交**：`f672827`（T-0）、`80c3c1a`（T-1）、`4b3caf0`（T-2）、`67a4781`（T-3）、`2961b82`（T-4）、`1fa9f1c`（T-5 元数据/文档/验收）、`f8c626a`（BL-060 vendored rav1d 修复）；**tag `v0.2.1` = `f8c626a`**。
+> **结论摘要**：Tier 0、Windows 局部实机（BL-057 / BL-053 + v0.2.0 §8 / BL-051 / BL-059 H1–H3）、打包与 v0.2.0→v0.2.1 升级、WSL2 K1/cargo-deny 均通过；独立 R1 审查发现 2 个 P1（R1-1 缩略图失败态 UI 锁死、R1-2 AVIF mono+alpha 估算不足）与 1 个 P2（R1-3 JXL 输出缓冲低估）已在 T-5 修复并经 Scoped Delta 复核 PASS。**WSL2 fuzz 修复 selector 种子后暴露的 `BL-060`（`rav1d 1.1.0` 上游 abort/96B 泄漏）**已按用户批准以 vendored 同版本 `rav1d` 补丁闭环（独立 Delta 复核 PASS）：WSL2 30s fuzz **Exit 0**（10,788 runs、cov 19910、0 crash/leak），原 crash/leak 产物单独执行均 Exit 0。**已按用户确认合入 `main`（`f8c626a`）、打 annotated tag `v0.2.1` 并推送**；GitHub Actions Release run `51103644070` success，GitHub Release `v0.2.1` 已发布（https://github.com/CodingRookie98/RookieView/releases/tag/v0.2.1），CI run `51103642874` success；详见 §8。
 
 ---
 
@@ -116,6 +116,17 @@
 
 - **BL-060（已闭环，Closed）**：`rav1d 1.1.0` 上游畸形 AVIF abort（非 unwind 跨 FFI）与合法 AVIF 96B LSan 泄漏，已按用户批准以 vendored 同版本 `rav1d` 两处补丁修复（见 §1、§2.2、§6）；WSL2 fuzz 30s 冒烟与两个原始产物均通过，不再阻塞发布。
 - **保留 Open**：`BL-058` / `BL-005`（T-03 启动抖动仍可复现，T-5 首轮 FAIL/重试 PASS；T-4 已定位主要在 GPUI 内部入口）；`BL-047`（LibRaw 插件按计划推迟 `v0.2.2`）；`BL-009`（持续/CI fuzz 门禁）；其余既有 Open 项未在本次范围。
-- **放行结论**：独立 R1、R1 修复 Delta 与 BL-060 补丁 Delta 均 0 P0/P1；`BL-060` 已 Closed；T-5 验证矩阵通过。**验收通过，可发布**；实际合入 `main`、打 tag `v0.2.1` 与 `git push` 仍等待用户明确确认（本次未执行）。
+- **放行结论**：独立 R1、R1 修复 Delta 与 BL-060 补丁 Delta 均 0 P0/P1；`BL-060` 已 Closed；T-5 验证矩阵通过。**验收通过并已发布**：已按用户确认完成合入 `main`（`f8c626a`）、打 annotated tag `v0.2.1` 与 `git push`；GitHub Release 已发布，见 §8。
 - **发布后/遗留**：`BL-058`/`BL-005` 启动抖动与 `BL-047`（LibRaw `v0.2.2`）保留 Open；`BL-060` 上游若发布含修复版本，可再切换回 crates.io 源并移除 vendor。
-- **已执行的提交**：`f672827`、`80c3c1a`、`4b3caf0`、`67a4781`、`2961b82` 及本 T-5 收口提交；工作区以 `git status` 为准。
+- **已执行的提交**：`f672827`、`80c3c1a`、`4b3caf0`、`67a4781`、`2961b82`、`1fa9f1c`、`f8c626a`；发布后的 §8 回填提交仅更新文档，不改变 tag `v0.2.1` 内容。
+
+## 8. GitHub Release 发布记录（2026-12-23 回填）
+
+- **发布 commit / tag**：`main` = `f8c626a`（`tag v0.2.1` 指向同一 commit；`origin/main` 与 `origin` tag 已同步）。
+- **GitHub Actions**：Release run `51103644070`（push tag `v0.2.1`）**success**（Linux x64 / Windows x64 / Publish GitHub release and rolling update manifest 全部 success）；CI run `51103642874`（push main）**success**。
+- **GitHub Release**：https://github.com/CodingRookie98/RookieView/releases/tag/v0.2.1 （published `2026-12-22T16:17:31Z`，非 draft / non-prerelease，release notes 3861 字符）：
+  - `RookieView-v0.2.1-win-x64-setup.exe`：12,509,754 bytes，SHA-256 `69fc85ec81d4fb8b36f884e792d733caf86a8451d6fc0841bcf56ab619cb79fe`
+  - `RookieView-v0.2.1-win-x64.zip`：15,780,250 bytes，SHA-256 `bbb5c0c46832d65b76212a40f5dfde40225bd73bee503fd4993f6e152124fc5d`
+  - `RookieView-v0.2.1-linux-x64.tar.gz`：16,314,286 bytes，SHA-256 `0dc747959f9d1a95c7720dd3a6a2483ca319b9e65ed1b12412eb7b42d1939755`
+  - `SHA256SUMS.txt`：299 bytes（已下载核对上述资产哈希）。
+- **滚动更新清单**：`update-manifest` release 的 `channels.json`（8,432 bytes，`channels.stable.version = 0.2.1`，`generated_at = 2026-12-22T16:17:32Z`）与 `channels.json.sig`（89 bytes）已更新并由发布工作流生成；https://github.com/CodingRookie98/RookieView/releases/tag/update-manifest 。
