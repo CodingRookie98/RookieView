@@ -7,6 +7,7 @@ pub mod presenter;
 pub mod tile_cache;
 pub mod tile_source;
 pub mod wgpu_engine;
+mod wgpu_pass;
 
 use bytemuck::{Pod, Zeroable};
 use rv_core::ImageError;

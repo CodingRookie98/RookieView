@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::error::Error;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use rv_app::persistence::ConfigStore;
+use rv_app::platform::resolve_app_paths;
+use rv_core::{
+    AppConfig, BookmarkEntry, DeleteMode, EscAction, InputProfile, LanguagePreference,
+    NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel, UpdateMode,
+};
+
+use super::support::TempTestDir;
+
+#[test]
+fn portable_flag_overrides_system_dirs() -> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("portable")?;
+    let exe_path = dir.path().join("rookieview.exe");
+    fs::write(&exe_path, b"")?;
+
+    let non_portable = resolve_app_paths(&exe_path);
+    assert!(!non_portable.is_portable);
+    assert_ne!(non_portable.config_dir, dir.path().join("data"));
+    #[cfg(target_os = "windows")]
+    {
+        assert!(non_portable.config_dir.ends_with("RookieView"));
+        assert!(non_portable.data_dir.ends_with("RookieView"));
+        assert!(
+            non_portable
+                .cache_dir
+                .ends_with(Path::new("RookieView").join("cache"))
+        );
+    }
+
+    fs::write(dir.path().join("portable.flag"), b"")?;
+    let portable = resolve_app_paths(&exe_path);
+    let expected_data = dir.path().join("data");
+    assert!(portable.is_portable);
+    assert_eq!(portable.config_dir, expected_data);
+    assert_eq!(portable.cache_dir, expected_data);
+    assert_eq!(portable.data_dir, expected_data);
+    Ok(())
+}
+
+#[test]
+fn corrupt_config_json_falls_back_to_default_and_preserves_backup() -> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("corrupt_config")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+
+    let corrupt_payload = "{ not valid json !!!";
+    let config_path = paths.config_dir.join("config.json");
+    fs::write(&config_path, corrupt_payload)?;
+
+    let store = ConfigStore::new(paths.clone());
+    let info = store.load_config_info();
+    assert_eq!(info.config, AppConfig::default());
+    assert!(
+        info.config_existed,
+        "corrupt config file still counts as existing"
+    );
+
+    let backup_path = paths.config_dir.join("config.json.bak");
+    assert!(backup_path.exists(), "corrupt config should be backed up");
+    let backup_contents = fs::read_to_string(&backup_path)?;
+    assert_eq!(backup_contents, corrupt_payload);
+    Ok(())
+}
+
+#[test]
+fn config_load_info_distinguishes_fresh_install_from_existing_config() -> Result<(), Box<dyn Error>>
+{
+    let dir = TempTestDir::new("load_info")?;
+    let paths = dir.app_paths();
+    let store = ConfigStore::new(paths);
+
+    let fresh = store.load_config_info();
+    assert!(!fresh.config_existed);
+    assert_eq!(fresh.config, AppConfig::default());
+
+    store.save_config(&fresh.config)?;
+    let existing = store.load_config_info();
+    assert!(existing.config_existed);
+    assert_eq!(existing.config, fresh.config);
+    Ok(())
+}
+
+#[test]
+fn config_and_bookmarks_roundtrip_and_corrupt_bookmarks_backup() -> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("roundtrip")?;
+    let paths = dir.app_paths();
+    let store = ConfigStore::new(paths.clone());
+
+    let cfg = AppConfig {
+        input_profile: InputProfile::ClassicZoom,
+        esc_action: EscAction::ExitFullscreenThenApp,
+        nav_boundary: NavBoundaryPolicy::Wrap,
+        resample_filter: ResampleFilterKind::Bicubic,
+        gpu_tile_budget_mib: 512,
+        prefetch_budget_mib: 128,
+        update_mode: UpdateMode::Manual,
+        update_manifest_url: "https://mirror.example.com/latest.json".to_owned(),
+        photo_folders: vec![PathBuf::from("photos/fav")],
+        ..AppConfig::default()
+    };
+    store.save_config(&cfg)?;
+    assert_eq!(store.load_config(), cfg);
+
+    let bookmarks = vec![BookmarkEntry {
+        path: PathBuf::from("images/cover.png"),
+        label: Some("Cover".to_owned()),
+        added_unix_secs: 1_765_900_000,
+    }];
+    store.save_bookmarks(&bookmarks)?;
+    assert_eq!(store.load_bookmarks(), bookmarks);
+
+    let bookmarks_path = paths.data_dir.join("bookmarks.json");
+    fs::write(&bookmarks_path, "corrupt-bookmarks")?;
+    assert!(store.load_bookmarks().is_empty());
+    assert!(paths.data_dir.join("bookmarks.json.bak").exists());
+    Ok(())
+}
+
+#[test]
+fn unknown_config_fields_survive_load_and_save() -> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("unknown_fields")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    let raw = r##"{
+        "update_mode": "check_only",
+        "update_auto_check": true,
+        "future_setting": {"enabled": true, "level": 3},
+        "another_future_key": [1, 2, 3]
+    }"##;
+    fs::write(&config_path, raw)?;
+
+    let store = ConfigStore::new(paths);
+    let loaded = store.load_config();
+    store.save_config(&loaded)?;
+
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(
+        saved["future_setting"]["enabled"],
+        serde_json::Value::Bool(true)
+    );
+    assert_eq!(saved["future_setting"]["level"], serde_json::Value::from(3));
+    assert_eq!(saved["another_future_key"][2], serde_json::Value::from(3));
+    assert_eq!(
+        saved["update_mode"],
+        serde_json::Value::String("check_only".to_owned())
+    );
+    assert_eq!(saved["update_auto_check"], serde_json::Value::Bool(true));
+    Ok(())
+}
+
+#[test]
+fn legacy_config_without_delete_fields_migrates_to_safe_delete_defaults()
+-> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("legacy_delete_defaults")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    fs::write(
+        &config_path,
+        r#"{"update_mode":"check_only","update_auto_check":true,"future_setting":7}"#,
+    )?;
+
+    let store = ConfigStore::new(paths);
+    let loaded = store.load_config();
+    assert_eq!(loaded.delete_mode, DeleteMode::RecycleBin);
+    assert!(
+        loaded.confirm_delete_to_trash,
+        "legacy configs must keep the Recycle Bin confirmation enabled"
+    );
+
+    store.save_config(&loaded)?;
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved["delete_mode"], "recycle_bin");
+    assert_eq!(saved["confirm_delete_to_trash"], true);
+    assert_eq!(saved["future_setting"], 7);
+    Ok(())
+}
+
+#[test]
+fn delete_config_fields_roundtrip_as_snake_case_json() -> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("delete_roundtrip")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    let store = ConfigStore::new(paths);
+    let cfg = AppConfig {
+        delete_mode: DeleteMode::Permanent,
+        confirm_delete_to_trash: false,
+        ..AppConfig::default()
+    };
+    store.save_config(&cfg)?;
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved["delete_mode"], "permanent");
+    assert_eq!(saved["confirm_delete_to_trash"], false);
+    assert_eq!(store.load_config(), cfg);
+    Ok(())
+}
+
+#[test]
+fn legacy_config_without_group_paired_files_defaults_off_and_roundtrips()
+-> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("legacy_group_paired")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    fs::write(
+        &config_path,
+        r#"{"update_mode":"check_only","update_auto_check":true,"future_setting":true}"#,
+    )?;
+
+    let store = ConfigStore::new(paths);
+    let loaded = store.load_config();
+    assert!(
+        !loaded.group_paired_files,
+        "legacy configs must keep paired-file grouping disabled"
+    );
+
+    store.save_config(&loaded)?;
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved["group_paired_files"], false);
+    assert_eq!(saved["future_setting"], true);
+
+    let enabled = AppConfig {
+        group_paired_files: true,
+        ..AppConfig::default()
+    };
+    store.save_config(&enabled)?;
+    let saved_enabled: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved_enabled["group_paired_files"], true);
+    assert_eq!(store.load_config(), enabled);
+    Ok(())
+}
+
+#[test]
+fn legacy_config_json_upgrades_smoothly_and_new_fields_roundtrip() -> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("legacy_upgrade")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+
+    let legacy_json = r##"{
+        "input_profile": "classic_zoom",
+        "esc_action": "exit_fullscreen_only",
+        "nav_boundary": "wrap",
+        "resample_filter": "bilinear",
+        "gpu_tile_budget_mib": 384,
+        "prefetch_budget_mib": 96,
+        "update_auto_check": false,
+        "update_manifest_url": "https://example.com/latest.json",
+        "photo_folders": ["photos/a"]
+    }"##;
+    fs::write(&config_path, legacy_json)?;
+
+    let store = ConfigStore::new(paths.clone());
+    let loaded = store.load_config();
+    assert!(
+        !paths.config_dir.join("config.json.bak").exists(),
+        "legacy config must deserialize without triggering corrupt backup"
+    );
+    assert_eq!(loaded.input_profile, InputProfile::ClassicZoom);
+    assert_eq!(loaded.esc_action, EscAction::ExitFullscreenOnly);
+    assert_eq!(loaded.nav_boundary, NavBoundaryPolicy::Wrap);
+    assert_eq!(loaded.resample_filter, ResampleFilterKind::Bilinear);
+    assert_eq!(loaded.gpu_tile_budget_mib, 384);
+    assert_eq!(loaded.prefetch_budget_mib, 96);
+    assert_eq!(loaded.update_mode, UpdateMode::Manual);
+    assert_eq!(
+        loaded.update_manifest_url,
+        "https://example.com/latest.json"
+    );
+    assert_eq!(loaded.photo_folders, vec![PathBuf::from("photos/a")]);
+    assert_eq!(loaded.language, LanguagePreference::Auto);
+    assert_eq!(loaded.theme, ThemePreference::System);
+    assert_eq!(loaded.update_channel, UpdateChannel::Stable);
+    assert_eq!(loaded.skipped_version, None);
+    assert_eq!(loaded.last_update_check_unix_secs, 0);
+    assert!(!loaded.debug_log);
+    assert_eq!(loaded.last_seen_version, None);
+    assert_eq!(loaded.update_fail_count, 0);
+    assert_eq!(loaded.update_backoff_until_unix_secs, 0);
+
+    fs::write(&config_path, r##"{"update_auto_check": true}"##)?;
+    assert_eq!(store.load_config().update_mode, UpdateMode::CheckOnly);
+    fs::write(
+        &config_path,
+        r##"{"update_auto_check": false, "update_mode": "auto_download"}"##,
+    )?;
+    assert_eq!(store.load_config().update_mode, UpdateMode::AutoDownload);
+    fs::write(&config_path, r##"{"update_mode": "auto_apply_on_exit"}"##)?;
+    assert_eq!(store.load_config().update_mode, UpdateMode::AutoApplyOnExit);
+
+    for mode in [
+        UpdateMode::Manual,
+        UpdateMode::CheckOnly,
+        UpdateMode::AutoDownload,
+        UpdateMode::AutoApplyOnExit,
+    ] {
+        let custom = AppConfig {
+            language: LanguagePreference::Explicit("zh-CN".to_owned()),
+            theme: ThemePreference::Dark,
+            update_channel: UpdateChannel::Preview,
+            skipped_version: Some("0.2.0-preview.1".to_owned()),
+            last_update_check_unix_secs: 1_766_000_000,
+            debug_log: true,
+            update_mode: mode,
+            last_seen_version: Some("0.1.1".to_owned()),
+            update_fail_count: 2,
+            update_backoff_until_unix_secs: 1_766_021_600,
+            ..AppConfig::default()
+        };
+        store.save_config(&custom)?;
+        assert_eq!(store.load_config(), custom);
+        let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+        assert!(saved.get("update_mode").is_some());
+        assert!(saved.get("update_auto_check").is_some());
+    }
+
+    let custom = AppConfig {
+        language: LanguagePreference::Auto,
+        theme: ThemePreference::Light,
+        ..AppConfig::default()
+    };
+    store.save_config(&custom)?;
+    assert_eq!(store.load_config(), custom);
+
+    fs::write(
+        &config_path,
+        r##"{"language":{"explicit":"en"},"theme":"auto","update_channel":"preview"}"##,
+    )?;
+    let tagged = store.load_config();
+    assert_eq!(
+        tagged.language,
+        LanguagePreference::Explicit("en".to_owned())
+    );
+    assert_eq!(tagged.theme, ThemePreference::System);
+    assert_eq!(tagged.update_channel, UpdateChannel::Preview);
+
+    Ok(())
+}
