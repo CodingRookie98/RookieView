@@ -122,7 +122,7 @@
 
 ## 8. GitHub Release 发布记录（2026-12-23 回填）
 
-- **发布 commit / tag**：`main` = `f8c626a`（`tag v0.2.1` 指向同一 commit；`origin/main` 与 `origin` tag 已同步）。
+- **发布 commit / tag**：发布代码提交 `f8c626a` 已合入 `main` 并打 annotated tag `v0.2.1`；`origin/main` 与 `origin` tag 已推送同步（之后仅追加文档回填提交，不改变 tag `v0.2.1` 指向）。
 - **GitHub Actions**：Release run `51103644070`（push tag `v0.2.1`）**success**（Linux x64 / Windows x64 / Publish GitHub release and rolling update manifest 全部 success）；CI run `51103642874`（push main）**success**。
 - **GitHub Release**：https://github.com/CodingRookie98/RookieView/releases/tag/v0.2.1 （published `2026-12-22T16:17:31Z`，非 draft / non-prerelease，release notes 3861 字符）：
   - `RookieView-v0.2.1-win-x64-setup.exe`：12,509,754 bytes，SHA-256 `69fc85ec81d4fb8b36f884e792d733caf86a8451d6fc0841bcf56ab619cb79fe`
