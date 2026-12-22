@@ -155,3 +155,17 @@ fn avif_rejects_empty_or_missing_sequence_header() {
         "padding-only payload must be a Decode error: {missing:?}"
     );
 }
+
+#[test]
+fn avif_frame_error_after_decode_frame_exit_is_returned_without_aborting() {
+    // Backports rav1d#1497: a malformed tile used to hit `on_error` after
+    // `rav1d_decode_frame_exit` took `frame_hdr`, turning the panic into a
+    // non-unwinding abort across the C ABI. The patched decoder must return a
+    // normal Decode error while the process stays alive.
+    let bytes = fixture_bytes("bad/avif_rav1d_frame_error.avif");
+    let result = decode_bytes(&bytes, Some(FormatKind::Avif));
+    assert!(
+        matches!(result, Err(ImageError::Decode(_))),
+        "corrupt AVIF frame must return a Decode error without aborting: {result:?}"
+    );
+}

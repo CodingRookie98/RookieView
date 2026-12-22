@@ -27,6 +27,7 @@ Maintenance patch: hardening across thumbnail failure states, decode limits, met
 
 - Fixed thumbnail failures remaining blank instead of showing an unavailable placeholder; fixed duplicate copy success toasts and missing companion-preservation notices on Copy/Move; fixed deletion confirmation fallback when the paired index is not ready.
 - Fixed Meta Information modal overflow on 240x180 windows, debug-format names leaking into UI metadata, EXIF error-state timestamps using `unix:` instead of UTC text, and OSD/toast overlap with open top panels.
+- Fixed two `rav1d 1.1.0` AVIF decoder defects via a documented vendored patch (no dependency version change): backported the upstream `frame_hdr` error-path guard so malformed AVIF returns a normal decode error instead of aborting across the C ABI, and stopped `dav1d_picture_unref`/failed `dav1d_get_picture` from leaking an empty `itut_t35` Arc per call.
 
 
 ## [0.2.0] - 2026-12-21

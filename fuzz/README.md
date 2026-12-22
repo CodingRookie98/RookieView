@@ -21,3 +21,7 @@ cargo +nightly fuzz run probe_header -- -max_total_time=60
 
 The `corpus/decode_bytes` and `corpus/probe_header` directories contain small seed files
 copied from `crates/rv-image/tests/fixtures/good/` and `bad/` for smoke coverage.
+
+Both the main workspace and this standalone fuzz workspace patch `rav1d` to
+`../vendor/rav1d` (see `vendor/rav1d/PATCHES.md`) so AVIF fuzzing exercises the same
+backported error-path and picture-unref leak fixes as the release binary.

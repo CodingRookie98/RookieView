@@ -15,6 +15,9 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 rv-image = { path = "../crates/rv-image" }
 
+[patch.crates-io]
+rav1d = { path = "../vendor/rav1d" }
+
 [[bin]]
 name = "decode_bytes"
 path = "fuzz_targets/decode_bytes.rs"

@@ -16,7 +16,8 @@
     ],
     "fixed": [
       "Fixed blank broken-thumbnail tiles, duplicate copy-success toasts, missing companion-preserved Copy/Move feedback, and stale paired-index delete-confirmation fallback.",
-      "Fixed 240x180 Meta Information modal overflow, debug format names in UI metadata, raw unix: EXIF error timestamps, and OSD/toast overlap with open top panels."
+      "Fixed 240x180 Meta Information modal overflow, debug format names in UI metadata, raw unix: EXIF error timestamps, and OSD/toast overlap with open top panels.",
+      "Fixed two rav1d 1.1.0 AVIF decoder defects through a documented vendored patch (no dependency version change): corrupt frames now return a normal decode error instead of aborting across the C ABI, and picture unref/failed get_picture no longer leak an empty itut_t35 Arc per call."
     ]
   },
   "zh-CN": {
@@ -34,7 +35,8 @@
     ],
     "fixed": [
       "修复坏图缩略图空白占位、Copy 成功重复提示、Copy/Move 缺伴生保留提示，以及配对索引未就绪时的删除确认兜底。",
-      "修复 240x180 极小窗元数据弹窗溢界、UI 显示调试格式名、错误态 EXIF 显示 unix: 秒数以及 OSD/Toast 与展开面板重叠。"
+      "修复 240x180 极小窗元数据弹窗溢界、UI 显示调试格式名、错误态 EXIF 显示 unix: 秒数以及 OSD/Toast 与展开面板重叠。",
+      "通过有记录的本地 vendored 补丁修复 rav1d 1.1.0 的两项 AVIF 解码缺陷（未改变依赖版本）：畸形帧现返回普通解码错误而非跨 C ABI 中止进程；picture unref 与失败的 get_picture 不再每次调用泄漏一个空 itut_t35 Arc。"
     ]
   }
 }

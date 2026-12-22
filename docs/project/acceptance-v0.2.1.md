@@ -1,13 +1,13 @@
 # v0.2.1 验收记录（纯加固、大文件瘦身与可测性闭环）
 
 > **验收日期**：2026-12-22 · **分支**：`fix/v0.2.1-hardening`（基线 `main@7b24db0`） · **实现提交**：`f672827`（T-0）、`80c3c1a`（T-1）、`4b3caf0`（T-2）、`67a4781`（T-3）、`2961b82`（T-4）；T-5 版本/文档/验收收口见本提交。
-> **结论摘要**：Tier 0、Windows 局部实机（BL-057 / BL-053 + v0.2.0 §8 / BL-051 / BL-059 H1–H3）、打包与 v0.2.0→v0.2.1 升级、WSL2 K1/cargo-deny 均通过；独立 R1 审查发现 2 个 P1（R1-1 缩略图失败态 UI 锁死、R1-2 AVIF mono+alpha 估算不足）与 1 个 P2（R1-3 JXL 输出缓冲低估）已在 T-5 修复并经 Scoped Delta 复核 PASS。**WSL2 `fuzz decode_bytes` 30s 冒烟仍失败**（修复 selector 种子后暴露 `rav1d 1.1.0` 上游 abort 与 96B 泄漏，已登记 `BL-060` P1）。因此本记录**不构成可放行结论**，未执行合入 `main`、打 tag 或推送。
+> **结论摘要**：Tier 0、Windows 局部实机（BL-057 / BL-053 + v0.2.0 §8 / BL-051 / BL-059 H1–H3）、打包与 v0.2.0→v0.2.1 升级、WSL2 K1/cargo-deny 均通过；独立 R1 审查发现 2 个 P1（R1-1 缩略图失败态 UI 锁死、R1-2 AVIF mono+alpha 估算不足）与 1 个 P2（R1-3 JXL 输出缓冲低估）已在 T-5 修复并经 Scoped Delta 复核 PASS。**WSL2 fuzz 修复 selector 种子后暴露的 `BL-060`（`rav1d 1.1.0` 上游 abort/96B 泄漏）**已按用户批准以 vendored 同版本 `rav1d` 补丁闭环（独立 Delta 复核 PASS）：WSL2 30s fuzz **Exit 0**（10,788 runs、cov 19910、0 crash/leak），原 crash/leak 产物单独执行均 Exit 0。**验收通过，待用户确认合入 `main`、打 tag `v0.2.1` 并推送**；本记录不代替用户发布确认。
 
 ---
 
 ## 1. 范围与版本同步
 
-- 版本：工作区 `Cargo.toml` 与 `Cargo.lock` 中 5 个 workspace crate 均为 `0.2.1`；外部依赖零新增/零升级。
+- 版本：工作区 `Cargo.toml` 与 `Cargo.lock` 中 5 个 workspace crate 均为 `0.2.1`；外部依赖版本零新增/零升级。经用户批准突破本轮“零升级”约束但保持同版本修补：`vendor/rav1d` 为 crates.io `rav1d 1.1.0`（BSD-2-Clause）加两处有记录补丁，根 `Cargo.toml` 与 `fuzz/Cargo.toml` 通过 `[patch.crates-io]` 指向该目录；`Cargo.lock` 仅移除 `rav1d` 的 source/checksum，版本与依赖树未变。补丁见 `vendor/rav1d/PATCHES.md`：回移上游 commit `6c6f463`（#1497 `frame_hdr` 错误路径 abort）并本地修复 #1522（`dav1d_picture_unref` / 失败 `dav1d_get_picture` 的 96B `itut_t35` Arc 泄漏）。
 - 安装器：`installer/windows/rookieview.iss` `AppVersion = "0.2.1"`。
 - 公开文档：`CHANGELOG.md` 新增 `[0.2.1]` 并修正 `[0.2.0]` JXL 措辞；`README.md` / `README.zh-CN.md` 徽章升至 `v0.2.1`、LibRaw 排期改为 `v0.2.2`；`release-notes/v0.2.1.json` 中英完整并已嵌入 `update.rs`；`scripts/release/test_generate_latest_json.py` 仓库一致性断言更新至 `0.2.1`。
 - 跨平台修正：`crates/rv-app/tests/persistence_and_updater/persistence.rs` 的 `Path` import 仅在 `#[cfg(target_os = "windows")]` 下引入，修复 WSL2 clippy 的 `unused import`（Windows 行为不变）。
@@ -18,7 +18,7 @@
 
 | 命令 | Exit Code | 结果摘要 |
 | :--- | :---: | :--- |
-| `pwsh -NoProfile -File scripts/ci/local-check.ps1`（nasm 2.16.03 前置） | 0 | fmt/clippy `-D warnings`/workspace tests（含 R1 回归；1 个既有 GPU smoke ignored）/release build 全部通过；R1 修复后再次复跑 Exit 0（最终 release `rookieview.exe` 37,274,624 bytes，SHA-256 `4f4e9a288531baf02dc16cd56496c15a8914807723176858a5b9bb5112cfc2ea`） |
+| `pwsh -NoProfile -File scripts/ci/local-check.ps1`（nasm 2.16.03 前置） | 0 | fmt/clippy `-D warnings`/workspace tests（含 R1 与 rav1d 回归；1 个既有 GPU smoke ignored）/release build 全部通过；R1 修复及 vendored rav1d 补丁后分别复跑 Exit 0（最终 release `rookieview.exe` 37,270,528 bytes，SHA-256 `cf5f839e3da778b53f434f6828f3c18e4354f982e0bbf2b262b8fb547d98475f`；vendored rav1d 上游源码保留其既有 rustc warnings，workspace clippy Exit 0） |
 | `cargo build -p rv-app --features test-update-override --locked`（经 vcvars64） | 0 | debug override 二进制可构建；`updater_test_override` 单测 9 passed |
 | `cargo check --release -p rv-app --features test-update-override --locked` | 101（预期） | `compile_error!("feature ... must never be enabled in release builds")` 命中，release 反向门禁有效 |
 | `pwsh -File scripts/release/check-release-hardening.ps1 -BinDir target/release` | 0 | `rookieview.exe` 含生产公钥 `fWo0IMuKQCYcGpcfGgIRSOiCPOqe9Xbmhsk2/zUV0SM=`；三个二进制均无 debug override 标记；负向自测（注入标记/删公钥）均 Exit 1 |
@@ -38,12 +38,14 @@
 - `cargo build --release -p rv-app --locked`：Exit 0（R1 修复后最终 ELF `target/release/rookieview` 42,886,928 bytes，SHA-256 `63ed8279920cb8a2221471754c60413a79f3295497f074d7a0c47cf7433aa47e`）。
 - `cargo deny --locked check`：Exit 0（四项 ok）。
 - 注：R1 修复后按 `sync-r1-and-run-k1.sh` 复跑 fmt/clippy/test/release build/deny，全部 Exit 0。
-- `cargo +nightly fuzz run decode_bytes ... -- -max_total_time=30 ...`：**FAIL（阻塞）**：
-  - 第一次（默认 LSan）在加载 12 个种子后即 Exit 1：`LeakSanitizer: 96 byte(s) leaked in 2 allocation(s)`；符号化为 `Rav1dDecoder::drop → dav1d_picture_unref`（`rav1d-1.1.0/src/lib.rs:830` 的 `mem::take` 默认 `Arc`）；泄漏产物 `leak-f031209bd7eb721a440ded3b6390a063aef990a5`。
-  - 第二次（`-detect_leaks=0`）记录 `#13 INITED cov: 14305 ft: 14304`（显著高于历史 `98`），随后运行至 378 units 时崩溃：`rav1d-1.1.0/src/decode.rs:4997` `on_error` 的 `Option::unwrap() on None`，panic 跨 `extern "C"` 边界触发 `thread caused non-unwinding panic. aborting` / SIGABRT，Exit 1；崩溃产物 `crash-16eaa11ec5490b51c3e2785c6195aa64bb3e1168`。
-  - 正常 unwind 测试构建中用独立 probe 复现同一 `SIGABRT`，说明 `catch_unwind` 无法拦截该 FFI 边界 abort；锁定依赖下无法由本分支修复。
-  - 证据日志与产物：`qa-cua/runs/2026-12-22-v0.2.1-t5-wsl/fuzz_decode_bytes.log`、`fuzz_decode_bytes_noleak.log`、`probe_crash.log`、`probe_affinity.log`、`crash-*`、`leak-*`。
-  - 已登记 `docs/project/backlog.md` **BL-060（P1，Open）**；T-5 fuzz 门禁未通过。
+- `cargo +nightly fuzz run decode_bytes ... -- -max_total_time=30 ...`（vendored rav1d 补丁前历史证据）：
+  - 首次（默认 LSan）Exit 1：`LeakSanitizer: 96 byte(s) leaked in 2 allocation(s)`（`dav1d_picture_unref` 默认 `itut_t35` Arc，`leak-f031209bd7eb721a440ded3b6390a063aef990a5`）。
+  - 二次（`-detect_leaks=0`）Exit 1：`#13 INITED cov: 14305 ft: 14304`，378 units 后 `rav1d-1.1.0/src/decode.rs:4997` `on_error` `Option::unwrap() on None` → 跨 `extern "C"` non-unwinding SIGABRT（`crash-16eaa11ec5490b51c3e2785c6195aa64bb3e1168`）；正常 unwind probe 同样 abort。历史日志 `fuzz_decode_bytes.log`、`fuzz_decode_bytes_noleak.log`、`probe_crash.log` 保留。
+- **BL-060 修复后（最终）**：`cargo +nightly fuzz run decode_bytes ... -- -max_total_time=30 -timeout=25 -rss_limit_mb=2048 -print_final_stats=1` **Exit 0**（重编日志确认 `Compiling rav1d v1.1.0 (.../vendor/rav1d)`）：
+  - `#15 INITED cov: 14240 ft: 14256`（仍显著高于历史 `98`）；`#10788 DONE cov: 19910 ft: 31820 corp: 846/173Kb exec/s: 348 rss: 280Mb`；`number_of_executed_units: 10788`、`average_exec_per_sec: 207`、`new_units_added: 1094`、`peak_rss_mb: 280`；**0 crash / panic / LeakSanitizer / OOM / timeout**。
+  - 原始 `crash-...` 与 `leak-...` 产物单独 `decode_bytes -runs=1` 各 **Exit 0**（`artifact_crash_fixed.log`、`artifact_leak_fixed.log`）；证据 `qa-cua/runs/2026-12-22-v0.2.1-t5-wsl/fuzz_decode_bytes_fixed.log`。
+  - patched `rav1d` 工作树还包含新增回归夹具 `crates/rv-image/tests/fixtures/bad/avif_rav1d_frame_error.avif`（原 crash 产物去首字节 selector）与 `avif_strict_obu.rs` 断言返回 `ImageError::Decode` 而非 abort；5/5 通过。
+  - `BL-060` 已在 `docs/project/backlog.md` 移入 Closed；根与 fuzz 工作区补丁一致性经独立 Delta 复核 PASS。
 
 ## 3. Windows 局部实机验收（CUA）
 
@@ -93,9 +95,9 @@
 ## 5. 打包与 v0.2.0 → v0.2.1 升级实测
 
 - `pwsh -NoProfile -File scripts/release/package-win.ps1 -Version 0.2.1`：Exit 0；自动调用 `check-release-hardening.ps1` 通过；生成：
-  - `dist/RookieView-v0.2.1-win-x64-setup.exe`（R1 修复后最终重打包：12,515,793 bytes，SHA-256 `bf9bb568e6ea56225763a355e69a98eff2f5f389b85ec10f801c96e9e6cd794f`）
-  - `dist/RookieView-v0.2.1-win-x64.zip`（15,793,609 bytes，SHA-256 `f38cf2ff45f54f51730c87036ca6bf38c70192be1f5a139b710c836ca961b3eb`）
-- `v012-updater-and-installer.ps1 -OldVersion 0.2.0 -NewVersion 0.2.1`：**PASS 6/6**（旧安装/静默升级与配置保留/卸载保留用户数据/便携 helper PE GUI 无 UPX/便携白名单替换与旧文件清理）；R1 修复后对最终制品重跑仍 PASS 6/6；输出 `scripts/qa/out/v021-updater-and-installer.json`。
+  - `dist/RookieView-v0.2.1-win-x64-setup.exe`（vendored rav1d 补丁后最终重打包：12,515,894 bytes，SHA-256 `bf1c86fe2e7ba1d0ca2e3741997c46b2c235ff761a58e591e238b8f5c376893a`）
+  - `dist/RookieView-v0.2.1-win-x64.zip`（15,788,966 bytes，SHA-256 `937c414036a85af5a8b5eb05eb3b02e99b463fa6486e977a29a9f5f6464fb98f`）
+- `v012-updater-and-installer.ps1 -OldVersion 0.2.0 -NewVersion 0.2.1`：**PASS 6/6**（旧安装/静默升级与配置保留/卸载保留用户数据/便携 helper PE GUI 无 UPX/便携白名单替换与旧文件清理）；R1 修复后与 BL-060 补丁后最终制品均重跑 PASS 6/6；输出 `scripts/qa/out/v021-updater-and-installer.json`。
 
 ## 6. 独立 R1 审查（dual-round-review）
 
@@ -107,12 +109,13 @@
   - R1-1：新增 `apply_thumbnail_outcome` 状态迁移（Ready/Failed/Pending），poll 不再跳过 failure 路径；failure 路径返回 Pending 时以当前 generation 重新 `request_window`；补 2 个单测；最终 release 实机验证同窗口热替换 3s 内自动恢复（截图 22/23）。
   - R1-2：调整 `out_bpp` 分支顺序（alpha 平面 1/2、monochrome+alpha 4/8、monochrome 无 alpha 1/2 B/px）；单测补 12-bit mono+alpha=10、无 alpha=4、alpha 平面=4。
   - R1-3：预检前构造 `JxlDecoder` 查询 `color_type().bytes_per_pixel()`，按 `output_bpp.saturating_sub(4)` 加入输出缓冲余量（Rgba16 +4、Rgba32F +12、Rgba8 +0）；新增 `output_extra_bytes_per_pixel` 单测与 32×32 Modular Rgba16/Rgba32F JXL 夹具及 `max_decode_alloc=30000` 拒绝回归（默认限额可解码）；同步 release notes/README/CHANGELOG 输出缓冲说明。
-- **Scoped Delta 复核（同一独立 `r1-red-team`）**：裁决 **PASS（0 个 P0/P1，未发现新缺陷）**，确认 R1-1/R1-2/R1-3 全部闭环；`BL-060` 作为上游依赖阻塞保持独立记录。
+- **Scoped Delta 复核 1（R1 修复，同一独立 `r1-red-team`）**：裁决 **PASS（0 个 P0/P1，未发现新缺陷）**，确认 R1-1/R1-2/R1-3 全部闭环。
+- **Scoped Delta 复核 2（BL-060 vendored rav1d 补丁，同一独立 `r1-red-team`）**：裁决 **PASS（0 个 P0/P1）**。核验结论：`vendor/rav1d` 与 crates.io 1.1.0 仅 `src/decode.rs`、`src/lib.rs` 两处不同；C ABI 生命周期无 double-free/UAF，`dav1d_get_picture` 成功移动、失败丢弃并写全零 `Dav1dPicture::default()`，`dav1d_picture_unref` 先归还旧引用再写全零结构；`on_error` 时序与 `rav1d_decode_frame_exit` 一致；根与 fuzz 工作区补丁生效且依赖树未变；回归夹具确为原 crash 产物去 selector 且断言 `Decode` 错误。
 
 ## 7. 未覆盖边界、遗留与放行结论
 
-- **阻塞（P1）**：`BL-060` `rav1d 1.1.0` 上游畸形 AVIF abort（非 unwind 跨 FFI）与合法 AVIF 96B LSan 泄漏；WSL2 fuzz 30s 冒烟失败。需用户决定：允许升级/修补 `avif-decode`/`rav1d`（突破本轮零升级约束）、采用进程隔离方案，或暂缓 `v0.2.1` 发布。
+- **BL-060（已闭环，Closed）**：`rav1d 1.1.0` 上游畸形 AVIF abort（非 unwind 跨 FFI）与合法 AVIF 96B LSan 泄漏，已按用户批准以 vendored 同版本 `rav1d` 两处补丁修复（见 §1、§2.2、§6）；WSL2 fuzz 30s 冒烟与两个原始产物均通过，不再阻塞发布。
 - **保留 Open**：`BL-058` / `BL-005`（T-03 启动抖动仍可复现，T-5 首轮 FAIL/重试 PASS；T-4 已定位主要在 GPUI 内部入口）；`BL-047`（LibRaw 插件按计划推迟 `v0.2.2`）；`BL-009`（持续/CI fuzz 门禁）；其余既有 Open 项未在本次范围。
-- **放行结论**：R1 与 Scoped Delta 均已 0 P0/P1；但 `BL-060`（上游 rav1d abort/泄漏）阻塞 T-5 fuzz 门禁，**不放行发布**。
-- **未执行**：合入 `main`、打 tag `v0.2.1`、`git push`（等待用户确认；且 BL-060 未清前不建议发布）。
+- **放行结论**：独立 R1、R1 修复 Delta 与 BL-060 补丁 Delta 均 0 P0/P1；`BL-060` 已 Closed；T-5 验证矩阵通过。**验收通过，可发布**；实际合入 `main`、打 tag `v0.2.1` 与 `git push` 仍等待用户明确确认（本次未执行）。
+- **发布后/遗留**：`BL-058`/`BL-005` 启动抖动与 `BL-047`（LibRaw `v0.2.2`）保留 Open；`BL-060` 上游若发布含修复版本，可再切换回 crates.io 源并移除 vendor。
 - **已执行的提交**：`f672827`、`80c3c1a`、`4b3caf0`、`67a4781`、`2961b82` 及本 T-5 收口提交；工作区以 `git status` 为准。
