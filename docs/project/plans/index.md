@@ -2,10 +2,11 @@
 
 ## 当前与排队计划
 
-- [2026-12-20 RookieView v0.2.0 实施计划（READY FOR E-1：纯 Rust 多格式 + 元数据 + 缩略图胶片条 + 分组）](./2026-12-20-v0.2.0-plan.md)
+- [2026-12-22 RookieView v0.2.1 实施计划（READY FOR T-0：纯加固、大文件瘦身与可测性闭环）](./2026-12-22-v0.2.1-hardening-plan.md)
 
 ## 已发布 / 历史归档（只读）
 
+- [2026-12-20 RookieView v0.2.0 实施计划（RELEASED，tag `v0.2.0` @ `9ab9d16`；CI 修复 `5d9fed0`）](./2026-12-20-v0.2.0-plan.md)
 - [2026-12-20 RookieView v0.1.4 维护补丁实施计划（RELEASED，tag `v0.1.4` @ `4c73208`）](./2026-12-20-v0.1.4-maintenance-plan.md)
 
 - [2026-12-16 RookieView v0.0.1 MVP 实施方案与路径规划（RELEASED）](./2026-12-16-rookieview-v0.0.1-mvp-plan.md)
