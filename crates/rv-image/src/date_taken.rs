@@ -9,6 +9,8 @@ use std::path::Path;
 use exif::{Exif, In, Reader as ExifReader, Tag, Value};
 use rv_core::ports::DateTakenProvider;
 
+use crate::metadata::{CappedSeekReader, MAX_EXIF_SCAN_BYTES};
+
 /// [`DateTakenProvider`] reading EXIF `DateTimeOriginal`, falling back to `DateTimeDigitized`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ExifDateTakenProvider;
@@ -19,7 +21,8 @@ impl DateTakenProvider for ExifDateTakenProvider {
         let parsed = catch_unwind(AssertUnwindSafe(move || {
             let mut reader = ExifReader::new();
             reader.continue_on_error(true);
-            match reader.read_from_container(&mut BufReader::new(file)) {
+            let mut buf_reader = BufReader::new(CappedSeekReader::new(file, MAX_EXIF_SCAN_BYTES));
+            match reader.read_from_container(&mut buf_reader) {
                 Ok(exif) => Some(exif),
                 Err(exif::Error::PartialResult(partial)) => Some(partial.into_inner().0),
                 Err(_) => None,

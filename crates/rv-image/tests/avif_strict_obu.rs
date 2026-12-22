@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use rv_image::{FormatKind, decode_bytes};
+use rv_image::{FormatKind, ImageError, decode_bytes};
 
 fn push_bits(bits: &mut Vec<u8>, value: u32, count: usize) {
     for shift in (0..count).rev() {
@@ -109,5 +109,49 @@ fn avif_rejects_non_reduced_and_duplicate_sequence_headers() {
             Some(FormatKind::Avif),
         ),
         "duplicate AV1 sequence header must be rejected fail-closed",
+    );
+}
+
+#[test]
+fn avif_rejects_forbidden_obu_header_bit() {
+    let result = decode_bytes(
+        &avif_with_custom_mdat_payload(&[0x80]),
+        Some(FormatKind::Avif),
+    );
+    assert!(
+        matches!(result, Err(ImageError::Decode(_))),
+        "forbidden OBU header bit must be a Decode error: {result:?}"
+    );
+}
+
+#[test]
+fn avif_rejects_obu_without_size_field() {
+    let result = decode_bytes(
+        &avif_with_custom_mdat_payload(&[0x08]),
+        Some(FormatKind::Avif),
+    );
+    assert!(
+        matches!(result, Err(ImageError::Unsupported(_))),
+        "unframed OBU without a size field must be Unsupported: {result:?}"
+    );
+}
+
+#[test]
+fn avif_rejects_empty_or_missing_sequence_header() {
+    let empty = decode_bytes(
+        &avif_with_custom_mdat_payload(&[0x0A, 0x00]),
+        Some(FormatKind::Avif),
+    );
+    assert!(
+        matches!(empty, Err(ImageError::Decode(_))),
+        "empty sequence-header OBU must be a Decode error: {empty:?}"
+    );
+    let missing = decode_bytes(
+        &avif_with_custom_mdat_payload(&[0x7A, 0x00]),
+        Some(FormatKind::Avif),
+    );
+    assert!(
+        matches!(missing, Err(ImageError::Decode(_))),
+        "padding-only payload must be a Decode error: {missing:?}"
     );
 }

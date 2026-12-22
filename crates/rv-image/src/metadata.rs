@@ -12,6 +12,67 @@ use rv_core::{FormatKind, ImageError, ImageMetadata, MetadataExtractor};
 
 use crate::codecs::{CodecRegistry, HeaderInfo};
 
+const FORMAT_SNIFF_PREFIX_BYTES: usize = 8192;
+pub(crate) const MAX_EXIF_SCAN_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Hard-capped reader/writer window preventing EXIF parsers from reading past 16 MiB.
+pub(crate) struct CappedSeekReader<R> {
+    inner: R,
+    limit: u64,
+    pos: u64,
+}
+
+impl<R> CappedSeekReader<R> {
+    pub(crate) fn new(inner: R, limit: u64) -> Self {
+        Self {
+            inner,
+            limit,
+            pos: 0,
+        }
+    }
+}
+
+impl<R: Read> Read for CappedSeekReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.pos >= self.limit || buf.is_empty() {
+            return Ok(0);
+        }
+        let remaining = self.limit - self.pos;
+        let max_len = usize::try_from(remaining)
+            .unwrap_or(usize::MAX)
+            .min(buf.len());
+        let count = self.inner.read(&mut buf[..max_len])?;
+        self.pos = self.pos.saturating_add(count as u64).min(self.limit);
+        Ok(count)
+    }
+}
+
+impl<R: Seek> Seek for CappedSeekReader<R> {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        let target = match pos {
+            SeekFrom::Start(offset) => offset.min(self.limit),
+            SeekFrom::Current(delta) => {
+                if delta >= 0 {
+                    let step = u64::try_from(delta).unwrap_or(u64::MAX);
+                    self.pos.saturating_add(step).min(self.limit)
+                } else {
+                    self.pos.saturating_sub(delta.unsigned_abs())
+                }
+            }
+            SeekFrom::End(delta) => {
+                if delta >= 0 {
+                    self.limit
+                } else {
+                    self.limit.saturating_sub(delta.unsigned_abs())
+                }
+            }
+        };
+        self.inner.seek(SeekFrom::Start(target))?;
+        self.pos = target;
+        Ok(target)
+    }
+}
+
 /// Default [`MetadataExtractor`] backed by `kamadak-exif` and header-only dimension probes.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ExifMetadataExtractor;
@@ -73,11 +134,21 @@ fn extract_metadata(path: &Path) -> Result<ImageMetadata, ImageError> {
 
 fn detect_format(file: &mut File, file_size: u64, path: &Path) -> Option<FormatKind> {
     if file.seek(SeekFrom::Start(0)).is_ok() {
-        let mut prefix = Vec::with_capacity(128);
-        if file.by_ref().take(128).read_to_end(&mut prefix).is_ok()
-            && let Some(kind) = CodecRegistry::new().sniff_format(&prefix)
+        let mut prefix = Vec::with_capacity(FORMAT_SNIFF_PREFIX_BYTES);
+        if file
+            .by_ref()
+            .take(FORMAT_SNIFF_PREFIX_BYTES as u64)
+            .read_to_end(&mut prefix)
+            .is_ok()
         {
-            return Some(kind);
+            let sniffed = catch_unwind(AssertUnwindSafe(|| {
+                CodecRegistry::new().sniff_format(&prefix)
+            }))
+            .ok()
+            .flatten();
+            if let Some(kind) = sniffed {
+                return Some(kind);
+            }
         }
         if file_size >= 26 && file.seek(SeekFrom::End(-26)).is_ok() {
             let mut footer = [0u8; 26];
@@ -131,7 +202,8 @@ fn read_exif_tolerant(file: &mut File) -> Option<Exif> {
         return None;
     }
     let parsed = catch_unwind(AssertUnwindSafe(|| {
-        let mut buf_reader = BufReader::new(&*file);
+        let capped = CappedSeekReader::new(&*file, MAX_EXIF_SCAN_BYTES);
+        let mut buf_reader = BufReader::new(capped);
         let mut reader = ExifReader::new();
         reader.continue_on_error(true);
         match reader.read_from_container(&mut buf_reader) {
@@ -336,4 +408,31 @@ fn dms_to_decimal(dms: &[Rational], negative: bool) -> Option<f64> {
     }
     let value = deg + min / 60.0 + sec / 3600.0;
     Some(if negative { -value } else { value })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CappedSeekReader, MAX_EXIF_SCAN_BYTES};
+    use std::io::{Cursor, Read, Seek, SeekFrom};
+
+    #[test]
+    fn capped_seek_reader_clamps_reads_and_seeks_to_limit() {
+        let mut reader = CappedSeekReader::new(Cursor::new(vec![b'a'; 64]), 10);
+        let mut all = Vec::new();
+        reader.read_to_end(&mut all).expect("read capped content");
+        assert_eq!(all.len(), 10);
+        assert_eq!(reader.seek(SeekFrom::Start(999)).expect("seek start"), 10);
+        assert_eq!(reader.seek(SeekFrom::End(-3)).expect("seek end"), 7);
+        let mut tail = [0u8; 4];
+        let count = reader.read(&mut tail).expect("read capped tail");
+        assert_eq!(count, 3);
+        assert_eq!(&tail[..count], b"aaa");
+        assert_eq!(reader.read(&mut tail).expect("read at limit"), 0);
+        assert_eq!(
+            reader.seek(SeekFrom::Current(-100)).expect("seek current"),
+            0
+        );
+        assert_eq!(reader.seek(SeekFrom::End(50)).expect("seek past end"), 10);
+        assert_eq!(MAX_EXIF_SCAN_BYTES, 16 * 1024 * 1024);
+    }
 }

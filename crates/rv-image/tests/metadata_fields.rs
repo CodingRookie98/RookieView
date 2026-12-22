@@ -426,3 +426,28 @@ fn metadata_handles_heif_and_malformed_new_formats_without_panicking() {
         );
     }
 }
+
+#[test]
+fn metadata_sniff_prefers_tga_footer_over_pcx_weak_magic() {
+    let dir = TempDir::new("sniff_tga_over_pcx");
+    let mut tga = vec![0x0A, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00];
+    tga.extend_from_slice(b"TRUEVISION-XFILE.\0");
+    let path = dir.write("weak_magic.bin", &tga);
+    let meta = ExifMetadataExtractor
+        .extract(&path)
+        .expect("extract weak-magic TGA");
+    assert_eq!(meta.format, Some(FormatKind::Tga));
+}
+
+#[test]
+fn metadata_sniff_reads_long_svg_prefix_and_probes_root_dimensions() {
+    let dir = TempDir::new("sniff_long_svg");
+    let mut svg = " ".repeat(200).into_bytes();
+    svg.extend_from_slice(br#"<svg width="37" height="19"></svg>"#);
+    let path = dir.write("sniffed_svg.bin", &svg);
+    let meta = ExifMetadataExtractor
+        .extract(&path)
+        .expect("extract long-prefix SVG");
+    assert_eq!(meta.format, Some(FormatKind::Svg));
+    assert_eq!((meta.width, meta.height), (Some(37), Some(19)));
+}

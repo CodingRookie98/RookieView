@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! JPEG XL (`.jxl`) decoder backed by `jxl-oxide` (container and raw codestream).
 //! `lcms2` is intentionally never enabled.
+//!
+//! Precheck working-memory budget: `jxl-oxide` VarDCT needs `fb` (3×f32 = 12 B/px) plus
+//! EPF scratch (3×f32 = 12 B/px) and LF/HF metadata + RenderCache overhead, so VarDCT
+//! reserves 32 B/px (~14.9 MP under the 512 MiB default budget including 4 B/px RGBA8).
+//! Modular frames reserve 24 B/px (~19.17 MP). If `frame_header(0)` is unavailable, the
+//! decoder fails safe by falling back to 32 B/px.
 
 use std::io::Cursor;
 
 use image::ImageDecoder as _;
+use jxl_oxide::frame::Encoding;
 use jxl_oxide::integration::JxlDecoder;
+use jxl_oxide::{AllocTracker, JxlImage};
 use rv_core::{DecodedImage, FormatKind, ImageError};
 
 use super::HeaderInfo;
@@ -20,18 +28,51 @@ pub(crate) fn has_magic(bytes: &[u8]) -> bool {
     bytes.starts_with(JXL_CONTAINER_SIGNATURE) || bytes.starts_with(JXL_CODESTREAM_SIGNATURE)
 }
 
-/// Estimated peak working memory per pixel for `jxl-oxide`'s default VarDCT + EPF pipeline
-/// (`fb`: 3×f32 = 12 B/px, `EPF scratch`: 3×f32 = 12 B/px).
-const JXL_WORKING_BYTES_PER_PIXEL: u64 = 24;
+/// Conservative working-memory estimate for VarDCT frames (+ RenderCache overhead margin).
+const JXL_WORKING_BYTES_PER_PIXEL: u64 = 32;
+/// Conservative working-memory estimate for Modular frames (`fb` + LF/HF metadata).
+const JXL_MODULAR_WORKING_BYTES_PER_PIXEL: u64 = 24;
 
 pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
+    let alloc_limit = usize::try_from(limits.max_decode_alloc).unwrap_or(usize::MAX);
+    let image = JxlImage::builder()
+        .alloc_tracker(AllocTracker::with_limit(alloc_limit))
+        .read(Cursor::new(bytes))
+        .map_err(|error| {
+            let message = error.to_string();
+            if message.contains("failed to allocate") {
+                ImageError::TooLarge(format!(
+                    "JPEG XL header allocation exceeds limit: {message}"
+                ))
+            } else {
+                ImageError::Decode(format!("JPEG XL header error: {message}"))
+            }
+        })?;
+
+    let canvas_width = image.width();
+    let canvas_height = image.height();
+    crate::check_dimensions_with(canvas_width, canvas_height, limits)?;
+    let mut effective_width = canvas_width;
+    let mut effective_height = canvas_height;
+    let mut working_bytes_per_pixel = JXL_WORKING_BYTES_PER_PIXEL;
+    if let Some(header) = image.frame_header(0) {
+        if header.have_crop {
+            crate::check_dimensions_with(header.width, header.height, limits)?;
+            effective_width = effective_width.max(header.width);
+            effective_height = effective_height.max(header.height);
+        }
+        working_bytes_per_pixel = match header.encoding {
+            Encoding::Modular => JXL_MODULAR_WORKING_BYTES_PER_PIXEL,
+            Encoding::VarDct => JXL_WORKING_BYTES_PER_PIXEL,
+        };
+    }
+    crate::check_dimensions_with(effective_width, effective_height, limits)?;
+    let estimated_working = u64::from(effective_width)
+        .saturating_mul(u64::from(effective_height))
+        .saturating_mul(working_bytes_per_pixel);
+    crate::check_memory_with(effective_width, effective_height, estimated_working, limits)?;
+
     let mut decoder = JxlDecoder::new(Cursor::new(bytes)).map_err(crate::map_image_error)?;
-    let (width, height) = decoder.dimensions();
-    crate::check_dimensions_with(width, height, limits)?;
-    let estimated_working = u64::from(width)
-        .saturating_mul(u64::from(height))
-        .saturating_mul(JXL_WORKING_BYTES_PER_PIXEL);
-    crate::check_memory_with(width, height, estimated_working, limits)?;
     decoder
         .set_limits(decode_limits_for(limits))
         .map_err(crate::map_image_error)?;

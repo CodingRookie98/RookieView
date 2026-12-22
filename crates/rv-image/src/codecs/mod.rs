@@ -95,9 +95,6 @@ impl CodecRegistry {
         if let Some(kind) = avif::classify_ftyp(bytes) {
             return SniffResult::Supported(kind);
         }
-        if pcx::has_magic(bytes) {
-            return SniffResult::Supported(FormatKind::Pcx);
-        }
         if svg::has_magic(bytes) {
             return SniffResult::Supported(FormatKind::Svg);
         }
@@ -121,6 +118,8 @@ impl CodecRegistry {
             Err(_) => {
                 if builtin::has_tga_footer(bytes) {
                     SniffResult::Supported(FormatKind::Tga)
+                } else if pcx::has_magic(bytes) {
+                    SniffResult::Supported(FormatKind::Pcx)
                 } else {
                     SniffResult::Unknown
                 }

@@ -157,19 +157,59 @@ fn map_avif_error(error: avif_decode::Error) -> ImageError {
     }
 }
 
+/// Conservative native decoder-plane bytes per pixel for AVIF memory prechecks.
+pub(crate) fn avif_native_bytes_per_pixel(
+    meta: &avif_parse::AV1Metadata,
+    is_alpha_plane: bool,
+    has_alpha: bool,
+) -> u64 {
+    let high_bit = meta.bit_depth > 8;
+    let (sub_x, sub_y) = meta.chroma_subsampling;
+    let yuv_bpp = if meta.monochrome {
+        if high_bit { 2 } else { 1 }
+    } else if sub_x && sub_y {
+        if high_bit { 3 } else { 2 }
+    } else if sub_x || sub_y {
+        if high_bit { 4 } else { 2 }
+    } else if high_bit {
+        6
+    } else {
+        3
+    };
+    let out_bpp = if is_alpha_plane || meta.monochrome {
+        if high_bit { 2 } else { 1 }
+    } else if has_alpha {
+        if high_bit { 8 } else { 4 }
+    } else if high_bit {
+        6
+    } else {
+        3
+    };
+    let aligned_copy_extra = if high_bit && !meta.monochrome {
+        yuv_bpp
+    } else {
+        0
+    };
+    yuv_bpp + out_bpp + aligned_copy_extra
+}
+
 fn validate_meta_dimensions(
     label: &str,
     width: u32,
     height: u32,
+    meta: &avif_parse::AV1Metadata,
+    is_alpha_plane: bool,
+    has_alpha: bool,
     limits: DecodeLimits,
 ) -> Result<(), ImageError> {
     crate::check_dimensions_with(width, height, limits).map_err(|err| match err {
         ImageError::TooLarge(msg) => ImageError::TooLarge(format!("AVIF {label}: {msg}")),
         other => other,
     })?;
+    let native_bpp = avif_native_bytes_per_pixel(meta, is_alpha_plane, has_alpha);
     let native_bytes = u64::from(width)
         .saturating_mul(u64::from(height))
-        .saturating_mul(4);
+        .saturating_mul(native_bpp);
     crate::check_memory_with(width, height, native_bytes, limits).map_err(|err| match err {
         ImageError::TooLarge(msg) => ImageError::TooLarge(format!("AVIF {label}: {msg}")),
         other => other,
@@ -281,10 +321,14 @@ fn validate_bitstream_dimensions(bytes: &[u8], limits: DecodeLimits) -> Result<(
     let primary = avif
         .primary_item_metadata()
         .map_err(|error| ImageError::Decode(format!("invalid AVIF primary stream: {error}")))?;
+    let has_alpha = avif.alpha_item.is_some();
     validate_meta_dimensions(
         "primary AV1 stream",
         primary.max_frame_width.get(),
         primary.max_frame_height.get(),
+        &primary,
+        false,
+        has_alpha,
         limits,
     )?;
     if let Some(alpha_bytes) = avif.alpha_item.as_deref() {
@@ -298,6 +342,9 @@ fn validate_bitstream_dimensions(bytes: &[u8], limits: DecodeLimits) -> Result<(
             "alpha AV1 stream",
             alpha.max_frame_width.get(),
             alpha.max_frame_height.get(),
+            &alpha,
+            true,
+            has_alpha,
             limits,
         )?;
     }
@@ -438,5 +485,158 @@ pub(crate) fn probe_header(bytes: &[u8]) -> HeaderInfo {
     match ispe_dimensions(bytes, DecodeLimits::DEFAULT) {
         Ok((width, height)) => HeaderInfo::with_dims(width, height),
         Err(_) => HeaderInfo::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{avif_native_bytes_per_pixel, read_uleb128, validate_av1_still_item};
+    use avif_parse::AV1Metadata;
+    use rv_core::ImageError;
+
+    fn push_bits(bits: &mut Vec<u8>, value: u32, count: usize) {
+        for shift in (0..count).rev() {
+            bits.push(((value >> shift) & 1) as u8);
+        }
+    }
+
+    fn pack_bits(bits: &[u8]) -> Vec<u8> {
+        let mut out = vec![0u8; bits.len().div_ceil(8)];
+        for (index, &bit) in bits.iter().enumerate() {
+            if bit != 0 {
+                out[index / 8] |= 1 << (7 - (index % 8));
+            }
+        }
+        out
+    }
+
+    fn seq_hdr_obu(bits: &[u8]) -> Vec<u8> {
+        let payload = pack_bits(bits);
+        assert!(
+            payload.len() < 128,
+            "test OBU payload must fit one-byte LEB128"
+        );
+        let mut obu = vec![0x0A, payload.len() as u8];
+        obu.extend_from_slice(&payload);
+        obu
+    }
+
+    fn seq_hdr_8bit_420() -> Vec<u8> {
+        let mut bits = Vec::new();
+        push_bits(&mut bits, 0, 3); // seq_profile = 0
+        push_bits(&mut bits, 1, 1); // still_picture
+        push_bits(&mut bits, 1, 1); // reduced_still_picture_header
+        push_bits(&mut bits, 0, 5); // seq_level_idx
+        push_bits(&mut bits, 3, 4); // frame_width_bits_minus_1 = 3
+        push_bits(&mut bits, 3, 4); // frame_height_bits_minus_1 = 3
+        push_bits(&mut bits, 15, 4); // max_frame_width = 16
+        push_bits(&mut bits, 15, 4); // max_frame_height = 16
+        push_bits(&mut bits, 0, 1); // use_128x128_superblock
+        push_bits(&mut bits, 0, 1); // enable_filter_intra
+        push_bits(&mut bits, 0, 1); // enable_intra_edge_filter
+        push_bits(&mut bits, 0, 1); // enable_superres
+        push_bits(&mut bits, 0, 1); // enable_cdef
+        push_bits(&mut bits, 0, 1); // enable_restoration
+        push_bits(&mut bits, 0, 1); // high_bitdepth = false
+        push_bits(&mut bits, 0, 1); // monochrome = false
+        push_bits(&mut bits, 0, 1); // color_description_present_flag
+        push_bits(&mut bits, 0, 1); // color_range
+        push_bits(&mut bits, 0, 2); // chroma_sample_position
+        push_bits(&mut bits, 0, 1); // separate_uv_delta_q
+        push_bits(&mut bits, 0, 1); // film_grain_params_present
+        seq_hdr_obu(&bits)
+    }
+
+    fn seq_hdr_12bit_444() -> Vec<u8> {
+        let mut bits = Vec::new();
+        push_bits(&mut bits, 2, 3); // seq_profile = 2
+        push_bits(&mut bits, 1, 1); // still_picture
+        push_bits(&mut bits, 1, 1); // reduced_still_picture_header
+        push_bits(&mut bits, 0, 5); // seq_level_idx
+        push_bits(&mut bits, 3, 4); // frame_width_bits_minus_1 = 3
+        push_bits(&mut bits, 3, 4); // frame_height_bits_minus_1 = 3
+        push_bits(&mut bits, 15, 4); // max_frame_width = 16
+        push_bits(&mut bits, 15, 4); // max_frame_height = 16
+        push_bits(&mut bits, 0, 1); // use_128x128_superblock
+        push_bits(&mut bits, 0, 1); // enable_filter_intra
+        push_bits(&mut bits, 0, 1); // enable_intra_edge_filter
+        push_bits(&mut bits, 0, 1); // enable_superres
+        push_bits(&mut bits, 0, 1); // enable_cdef
+        push_bits(&mut bits, 0, 1); // enable_restoration
+        push_bits(&mut bits, 1, 1); // high_bitdepth = true
+        push_bits(&mut bits, 1, 1); // twelve_bit = true
+        push_bits(&mut bits, 0, 1); // monochrome = false
+        push_bits(&mut bits, 0, 1); // color_description_present_flag
+        push_bits(&mut bits, 0, 1); // color_range
+        push_bits(&mut bits, 0, 1); // chroma_subsampling_x = false
+        push_bits(&mut bits, 0, 1); // separate_uv_delta_q
+        push_bits(&mut bits, 0, 1); // film_grain_params_present
+        seq_hdr_obu(&bits)
+    }
+
+    #[test]
+    fn av1_still_item_validator_rejects_malformed_obus() {
+        assert!(matches!(
+            validate_av1_still_item("test", &[0x80]),
+            Err(ImageError::Decode(_))
+        ));
+        assert!(matches!(
+            validate_av1_still_item("test", &[0x0E]),
+            Err(ImageError::Decode(_))
+        ));
+        assert!(matches!(
+            validate_av1_still_item("test", &[0x08]),
+            Err(ImageError::Unsupported(_))
+        ));
+        let mut overlong = vec![0x0A];
+        overlong.extend_from_slice(&[0x80; 9]);
+        assert!(matches!(
+            validate_av1_still_item("test", &overlong),
+            Err(ImageError::Decode(_))
+        ));
+        assert!(matches!(
+            validate_av1_still_item("test", &[0x0A, 0xFF, 0xFF, 0xFF, 0xFF, 0x10]),
+            Err(ImageError::Decode(_))
+        ));
+        assert!(matches!(
+            validate_av1_still_item("test", &[0x0A, 0x05, 0x00]),
+            Err(ImageError::Decode(_))
+        ));
+        assert!(matches!(
+            validate_av1_still_item("test", &[0x0A, 0x00]),
+            Err(ImageError::Decode(_))
+        ));
+        assert!(matches!(
+            validate_av1_still_item("test", &[0x7A, 0x00]),
+            Err(ImageError::Decode(_))
+        ));
+        let valid = [0x0A, 0x01, 0x18, 0x7A, 0x00];
+        assert!(validate_av1_still_item("test", &valid).is_ok());
+        assert_eq!(read_uleb128(&[0x80; 9]), None);
+        assert_eq!(read_uleb128(&[0xFF, 0xFF, 0xFF, 0xFF, 0x10]), None);
+    }
+
+    #[test]
+    fn avif_native_bytes_per_pixel_accounts_for_high_bit_depth_and_alpha() {
+        let meta_8bit_420 = AV1Metadata::parse_av1_bitstream(&seq_hdr_8bit_420())
+            .expect("parse 8-bit 4:2:0 metadata");
+        assert_eq!(meta_8bit_420.bit_depth, 8);
+        assert_eq!(meta_8bit_420.chroma_subsampling, (true, true));
+        assert!(!meta_8bit_420.monochrome);
+        let meta_12bit_444 = AV1Metadata::parse_av1_bitstream(&seq_hdr_12bit_444())
+            .expect("parse 12-bit 4:4:4 metadata");
+        assert_eq!(meta_12bit_444.bit_depth, 12);
+        assert_eq!(meta_12bit_444.chroma_subsampling, (false, false));
+        assert!(!meta_12bit_444.monochrome);
+
+        let bpp_8bit = avif_native_bytes_per_pixel(&meta_8bit_420, false, true);
+        let bpp_12bit_alpha = avif_native_bytes_per_pixel(&meta_12bit_444, false, true);
+        assert!(
+            bpp_8bit < bpp_12bit_alpha,
+            "8-bit 4:2:0 ({bpp_8bit}) must cost less than 12-bit 4:4:4 + alpha ({bpp_12bit_alpha})"
+        );
+        assert_eq!(avif_native_bytes_per_pixel(&meta_8bit_420, false, false), 5);
+        assert_eq!(bpp_12bit_alpha, 20);
+        assert_eq!(avif_native_bytes_per_pixel(&meta_12bit_444, true, true), 14);
     }
 }
