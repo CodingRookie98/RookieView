@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use rv_core::{Command, LoadState, UpdateInfo, UpdateNotes, ViewSnapshot};
 
 use crate::delete_flow::DeleteDialog;
+use crate::dialogs::group_labels::PairedIndex;
 use crate::shell::ThumbnailFrame;
 
 /// Top-bar dropdown / side panel currently open.
@@ -85,10 +86,8 @@ pub struct ShellUiState {
     pub whats_new_banner_visible: bool,
     /// Pending deletion dialog details while `active_modal == UiModalKind::DeleteConfirm`.
     pub delete_dialog: Option<DeleteDialog>,
-    /// Paired-file candidates (document list plus same-directory companions) when grouping is on.
-    pub paired_candidates: Vec<PathBuf>,
-    /// Document-list snapshot key used to avoid rescanning paired companions repeatedly.
-    pub paired_candidates_key: Vec<PathBuf>,
+    /// Language-independent paired-file lookup index for the current directories.
+    pub paired_index: PairedIndex,
     /// Whether the composition root injected a [`crate::shell::ThumbnailProvider`].
     pub thumbnail_pool_attached: bool,
     /// Ready thumbnail frames captured for the current filmstrip request window.

@@ -16,9 +16,7 @@ use std::path::{Path, PathBuf, is_separator};
 
 /// Non-destructive settings contract for paired-file grouping.
 ///
-/// `group_paired_files` defaults to `false`. This type intentionally stays
-/// separate from [`crate::AppConfig`] until the settings/persistence wiring lands
-/// in a later stage.
+/// `group_paired_files` defaults to `false` and is persisted through [`crate::AppConfig`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct GroupingSettings {
     /// Whether RAW+JPEG and PSD+CLIP companion files are grouped together.

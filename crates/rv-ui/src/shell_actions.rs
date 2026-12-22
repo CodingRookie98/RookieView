@@ -22,8 +22,18 @@ use super::ViewerShell;
 use crate::chrome::{
     SCRUBBER_SIDE_MARGIN, scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed,
 };
+use crate::dialogs::group_labels::companions_with_fallback;
 use crate::i18n::Translator;
 use crate::ui_actions::{UiAction, UiModalKind};
+
+fn companion_file_names(companions: &[PathBuf]) -> String {
+    companions
+        .iter()
+        .filter_map(|path| path.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 impl ViewerShell {
     pub(super) fn execute_ui_action(
@@ -63,7 +73,7 @@ impl ViewerShell {
                 if modal == UiModalKind::FileNavigator {
                     self.ui_state.file_nav_selected =
                         self.session.snapshot().current_index.unwrap_or(0);
-                    self.refresh_paired_candidates();
+                    self.refresh_paired_candidates(cx);
                 }
                 if modal == UiModalKind::WhatsNew
                     && self.ui_state.whats_new_notes.is_none()
@@ -78,7 +88,7 @@ impl ViewerShell {
                     self.refresh_thumbnail_strip(cx);
                     self.start_thumbnail_poll_task(cx);
                 } else if modal == UiModalKind::MetaInformation {
-                    self.refresh_paired_candidates();
+                    self.refresh_paired_candidates(cx);
                 }
                 cx.notify();
             }
@@ -291,17 +301,29 @@ impl ViewerShell {
             return;
         }
         let target = dest_dir.join(file_name);
+        let companions = companions_with_fallback(
+            &self.ui_state.paired_index,
+            src,
+            self.session.snapshot().group_paired_files,
+        );
         match std::fs::copy(src, &target) {
             Ok(_) => {
-                let folder_name = dest_dir
-                    .file_name()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| dest_dir.display().to_string());
-                let msg = self.translator.t_args(
-                    "osd-copied-to-folder",
-                    &[("name", FluentValue::from(folder_name))],
-                );
-                self.show_ui_toast(msg, cx);
+                if !companions.is_empty() {
+                    self.session.clear_osd_hint();
+                    let folder_name = dest_dir
+                        .file_name()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| dest_dir.display().to_string());
+                    let names = companion_file_names(&companions);
+                    let msg = self.translator.t_args(
+                        "osd-copied-with-companions-skipped",
+                        &[
+                            ("name", FluentValue::from(folder_name)),
+                            ("names", FluentValue::from(names)),
+                        ],
+                    );
+                    self.show_ui_toast(msg, cx);
+                }
             }
             Err(err) => {
                 let msg = self.translator.t_args(
@@ -320,10 +342,15 @@ impl ViewerShell {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
-        let (prev_index, ordered_files) = {
+        let (prev_index, ordered_files, grouped) = {
             let snap = self.session.snapshot();
-            (snap.current_index.unwrap_or(0), snap.files.to_vec())
+            (
+                snap.current_index.unwrap_or(0),
+                snap.files.to_vec(),
+                snap.group_paired_files,
+            )
         };
+        let companions = companions_with_fallback(&self.ui_state.paired_index, src, grouped);
         match move_file_without_overwrite(src, dest_dir) {
             Ok(_) => {
                 let source_dir = src
@@ -331,14 +358,27 @@ impl ViewerShell {
                     .filter(|parent| !parent.as_os_str().is_empty())
                     .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
                 self.refresh_after_move(&source_dir, &ordered_files, prev_index, src, window, cx);
+                self.invalidate_paired_index(cx);
                 let folder_name = dest_dir
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
                     .unwrap_or_else(|| dest_dir.display().to_string());
-                let msg = self.translator.t_args(
-                    "osd-moved-to-folder",
-                    &[("name", FluentValue::from(folder_name))],
-                );
+                let msg = if companions.is_empty() {
+                    self.translator.t_args(
+                        "osd-moved-to-folder",
+                        &[("name", FluentValue::from(folder_name))],
+                    )
+                } else {
+                    self.session.clear_osd_hint();
+                    let names = companion_file_names(&companions);
+                    self.translator.t_args(
+                        "osd-moved-with-companions-skipped",
+                        &[
+                            ("name", FluentValue::from(folder_name)),
+                            ("names", FluentValue::from(names)),
+                        ],
+                    )
+                };
                 self.show_ui_toast(msg, cx);
             }
             Err(MoveFileError::TargetExists(_)) => {

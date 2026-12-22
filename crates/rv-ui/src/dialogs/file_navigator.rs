@@ -18,7 +18,6 @@ use crate::theme::ThemePalette;
 use crate::ui_actions::{FileNavViewMode, ShellUiState, UiAction};
 
 use super::file_navigator_strip::{render_file_navigator_strip, strip_layout};
-use super::group_labels::paired_badge_for_path;
 
 /// Maximum number of file rows rendered at once in List view.
 pub const FILE_NAV_WINDOW_LIST_SIZE: usize = 40;
@@ -251,7 +250,7 @@ fn render_list_items(
         let row_id: SharedString = format!("rv-nav-row-{idx}").into();
 
         let badge = if snap.group_paired_files {
-            paired_badge_for_path(&ui.paired_candidates, path, tr)
+            ui.paired_index.badge_for_path(path, tr)
         } else {
             None
         };
@@ -374,7 +373,7 @@ fn render_grid_items(
         let name_label: SharedString = format_file_nav_item_label(path).into();
         let tile_id: SharedString = format!("rv-nav-tile-{idx}").into();
         let badge = if snap.group_paired_files {
-            paired_badge_for_path(&ui.paired_candidates, path, tr)
+            ui.paired_index.badge_for_path(path, tr)
         } else {
             None
         };

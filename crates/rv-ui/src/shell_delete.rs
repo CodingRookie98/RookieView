@@ -13,7 +13,7 @@ use crate::delete_flow::{
     classify_delete_result, confirm_delete_dialog, open_delete_dialog,
     open_trash_unsupported_dialog, plan_delete_target, toggle_dont_ask_again,
 };
-use crate::dialogs::group_labels::{linked_companions_for_path, scan_paired_candidates};
+use crate::dialogs::group_labels::companions_with_fallback;
 
 impl ViewerShell {
     /// Apply `Effect::DeleteCurrent { path, mode }` by opening the confirmation dialog or
@@ -51,12 +51,8 @@ impl ViewerShell {
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-        let linked_companions = if self.session.config().group_paired_files {
-            let candidates = scan_paired_candidates(&ordered_files);
-            linked_companions_for_path(&candidates, path)
-        } else {
-            Vec::new()
-        };
+        let linked_companions =
+            companions_with_fallback(&self.ui_state.paired_index, path, snap.group_paired_files);
         DeleteTarget {
             path: path.to_path_buf(),
             mode,
@@ -172,6 +168,7 @@ impl ViewerShell {
                     window,
                     cx,
                 );
+                self.invalidate_paired_index(cx);
                 let msg = self.translator.t(match mode {
                     DeleteMode::RecycleBin => "delete-moved-to-trash-toast",
                     DeleteMode::Permanent => "delete-permanently-toast",

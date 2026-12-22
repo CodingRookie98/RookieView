@@ -143,7 +143,7 @@ pub fn build_meta_information(snap: &ViewSnapshot<'_>, tr: &Translator) -> Vec<M
         .unwrap_or_else(|| fallback.clone());
     let format_value = meta
         .and_then(|m| m.format)
-        .map(|format| format!("{format:?}"))
+        .map(|format| format.display_name().to_owned())
         .unwrap_or_else(|| fallback.clone());
     let bit_depth = meta
         .and_then(|m| m.bit_depth)
@@ -336,6 +336,21 @@ fn dialog_button(
         .into_any_element()
 }
 
+/// Compute the metadata modal size while keeping tiny viewports inside the window.
+pub fn meta_modal_size(view_w: f32, view_h: f32) -> (f32, f32) {
+    let width = if view_w.is_finite() {
+        (view_w - 24.0).clamp(1.0, 620.0)
+    } else {
+        620.0
+    };
+    let height = if view_h.is_finite() {
+        (view_h - 24.0).clamp(1.0, 640.0)
+    } else {
+        640.0
+    };
+    (width, height)
+}
+
 /// Render the read-only `MetaInformation` modal dialog.
 pub fn render_meta_info_modal(
     snap: &ViewSnapshot<'_>,
@@ -345,8 +360,7 @@ pub fn render_meta_info_modal(
     palette: &ThemePalette,
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
-    let modal_w = (view_w - 24.0).clamp(300.0, 620.0);
-    let modal_h = (view_h - 24.0).clamp(220.0, 640.0);
+    let (modal_w, modal_h) = meta_modal_size(view_w, view_h);
     let sections = build_meta_information(snap, tr);
     let map_coords = snap.metadata.and_then(map_coordinates);
 

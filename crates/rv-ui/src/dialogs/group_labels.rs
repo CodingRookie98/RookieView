@@ -2,8 +2,9 @@
 //! Pure paired-file badge labels, companion lookups, and directory scanning shared by the
 //! EXIF overlay, file navigator, strip, and grouped delete confirmation.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use fluent_bundle::FluentValue;
 use rv_core::grouping::{classify_paired_format, group_paired_files};
@@ -104,10 +105,11 @@ pub fn paired_badge_for_path(
     })
 }
 
-/// File names affected by a linked copy/move/rename/delete operation on `target`.
+/// File names affected by a linked delete operation on `target` (and planned copy/move cleanup).
 ///
 /// Uses [`rv_core::linked_operation_impact`] so every same-group member (including `.clip`
-/// sidecars) is listed for E-4 execution callbacks and confirmation dialogs.
+/// sidecars) is listed. Currently only grouped delete forces confirmation; copy/move show a
+/// companion-kept-in-place notice, and rename is not implemented yet.
 pub fn linked_operation_file_names(candidates: &[PathBuf], target: &Path) -> Vec<String> {
     linked_operation_impact(candidates, target, GroupingPreference::JpegFirst).file_names()
 }
@@ -123,6 +125,122 @@ pub fn linked_companions_for_path(candidates: &[PathBuf], target: &Path) -> Vec<
         .into_iter()
         .filter(|path| path.as_path() != target)
         .collect()
+}
+
+/// Language-independent paired-file lookup index for one scanned directory set.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PairedIndex {
+    groups_by_path: HashMap<PathBuf, Arc<PairedGroup>>,
+    dirs_key: BTreeSet<PathBuf>,
+}
+
+impl PairedIndex {
+    /// Build the index from one `group_paired_files` pass over `candidates`.
+    pub fn build(candidates: &[PathBuf], dirs_key: BTreeSet<PathBuf>) -> Self {
+        let mut groups_by_path = HashMap::new();
+        for group in group_paired_files(candidates) {
+            let group = Arc::new(group);
+            for path in &group.files {
+                groups_by_path.insert(path.clone(), Arc::clone(&group));
+            }
+        }
+        Self {
+            groups_by_path,
+            dirs_key,
+        }
+    }
+
+    /// Whether this index has completed a scan for `dir`.
+    pub fn is_ready_for_dir(&self, dir: &Path) -> bool {
+        self.dirs_key.contains(dir)
+    }
+
+    /// Format the badge for `target` with the current translator (O(1) lookup).
+    pub fn badge_for_path(&self, target: &Path, tr: &Translator) -> Option<PairedBadge> {
+        let group = self.groups_by_path.get(target)?;
+        Some(PairedBadge {
+            label: paired_badge_label(group, tr),
+            sidecar_note: clip_sidecar_note(group, tr),
+        })
+    }
+
+    /// Return every other member of `target`'s group, excluding `target` itself.
+    pub fn companions_for_path(&self, target: &Path) -> Vec<PathBuf> {
+        let Some(group) = self.groups_by_path.get(target) else {
+            return Vec::new();
+        };
+        let mut companions = Vec::with_capacity(group.files.len().saturating_sub(1));
+        if let Some(primary) = group.primary_path(GroupingPreference::JpegFirst)
+            && primary != target
+        {
+            companions.push(primary.to_path_buf());
+        }
+        companions.extend(
+            group
+                .companion_paths(GroupingPreference::JpegFirst)
+                .into_iter()
+                .filter(|path| path.as_path() != target),
+        );
+        companions
+    }
+
+    /// Drop all cached groups and the scanned-directory readiness key.
+    pub fn clear(&mut self) {
+        self.groups_by_path.clear();
+        self.dirs_key.clear();
+    }
+
+    /// Directory set covered by this index.
+    pub fn dirs_key(&self) -> &BTreeSet<PathBuf> {
+        &self.dirs_key
+    }
+}
+
+/// Return companions for `target`, falling back to one synchronous directory scan when
+/// the async index is not ready for `target`'s parent directory.
+pub fn companions_with_fallback(
+    index: &PairedIndex,
+    target: &Path,
+    group_paired_files: bool,
+) -> Vec<PathBuf> {
+    if !group_paired_files {
+        return Vec::new();
+    }
+    let parent = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    if index.is_ready_for_dir(&parent) {
+        return index.companions_for_path(target);
+    }
+    let dirs = BTreeSet::from([parent]);
+    let candidates = scan_paired_dirs(&dirs);
+    linked_companions_for_path(&candidates, target)
+}
+
+/// Scan the given deduplicated directories for files with pairing-role extensions.
+pub fn scan_paired_dirs(dirs: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if !file_type.is_file() {
+                continue;
+            }
+            let path = entry.path();
+            if classify_paired_format(&path).is_some() {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// Collect pairing candidates for `files`: the list itself plus same-directory companion files.
@@ -144,23 +262,7 @@ pub fn scan_paired_candidates(files: &[PathBuf]) -> Vec<PathBuf> {
             dirs.insert(parent.to_path_buf());
         }
     }
-    for dir in dirs {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if !file_type.is_file() {
-                continue;
-            }
-            let path = entry.path();
-            if classify_paired_format(&path).is_some() {
-                out.push(path);
-            }
-        }
-    }
+    out.extend(scan_paired_dirs(&dirs));
     out.sort();
     out.dedup();
     out

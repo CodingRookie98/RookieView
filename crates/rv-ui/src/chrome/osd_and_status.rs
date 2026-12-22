@@ -136,10 +136,21 @@ pub fn top_banner_exif_clearance(
     notice_height + whats_new_height
 }
 
+/// Right inset keeping the top-right OSD/toast stack clear of an open top panel.
+pub fn osd_toast_right_inset(panel_open: bool, view_w: f32) -> f32 {
+    if panel_open && view_w.is_finite() && view_w >= 520.0 {
+        324.0
+    } else {
+        14.0
+    }
+}
+
 pub(super) fn render_osd_and_toast(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
     top_visible: bool,
+    view_w: f32,
+    panel_open: bool,
     tr: &Translator,
     palette: &ThemePalette,
 ) -> Option<AnyElement> {
@@ -150,14 +161,27 @@ pub(super) fn render_osd_and_toast(
     }
 
     let top_offset = top_chrome_height(snap, top_visible) + 12.0;
-    let mut stack = div()
-        .absolute()
-        .top(px(top_offset))
-        .right(px(14.0))
-        .flex()
-        .flex_col()
-        .items_end()
-        .gap_1();
+    let narrow_panel = panel_open && view_w.is_finite() && view_w < 520.0;
+    let mut stack = if narrow_panel {
+        div()
+            .absolute()
+            .bottom(px(14.0))
+            .left(px(12.0))
+            .right(px(12.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1()
+    } else {
+        div()
+            .absolute()
+            .top(px(top_offset))
+            .right(px(osd_toast_right_inset(panel_open, view_w)))
+            .flex()
+            .flex_col()
+            .items_end()
+            .gap_1()
+    };
 
     if let Some(text) = osd_text {
         stack = stack.child(

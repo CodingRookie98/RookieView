@@ -15,6 +15,7 @@ mod shell_effects;
 #[path = "shell_thumbnails.rs"]
 mod shell_thumbnails;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -82,6 +83,8 @@ pub struct ViewerShell {
     prefetched: Option<PrefetchedDecode>,
     prefetch_pool: Option<Arc<dyn NeighborPrefetcher>>,
     prefetch_generation: u64,
+    paired_scan_generation: u64,
+    paired_scan_dirs_key: BTreeSet<PathBuf>,
     pub(super) thumbnail_pool: Option<Arc<dyn ThumbnailProvider>>,
     pub(super) thumbnail_generation: u64,
     pub(super) thumbnail_poll_generation: u64,
@@ -192,6 +195,8 @@ impl ViewerShell {
             prefetched: config.prefetched,
             prefetch_pool: config.prefetch_pool,
             prefetch_generation: 0,
+            paired_scan_generation: 0,
+            paired_scan_dirs_key: BTreeSet::new(),
             thumbnail_pool: config.thumbnail_pool,
             thumbnail_generation: 0,
             thumbnail_poll_generation: 0,
@@ -253,7 +258,7 @@ impl ViewerShell {
         .detach();
         shell.sync_title_if_changed(window);
         shell.apply_effects_opt(initial_effects, Some(window), cx);
-        shell.refresh_paired_candidates();
+        shell.refresh_paired_candidates(cx);
         shell.ui_state.thumbnail_pool_attached = shell.thumbnail_pool.is_some();
         shell
     }
@@ -414,7 +419,7 @@ impl ViewerShell {
         let target_frame = self.session.snapshot().animation.current_frame;
         let _anim_stepped = self.step_manual_animation_command(&cmd_for_anim, target_frame);
         self.apply_effects_opt(effects, Some(window), cx);
-        self.refresh_paired_candidates();
+        self.refresh_paired_candidates(cx);
         if is_sort_change && self.ui_state.active_modal == UiModalKind::FileNavigator {
             self.refresh_thumbnail_strip(cx);
         }
@@ -472,7 +477,7 @@ impl ViewerShell {
             }
         };
         self.apply_effects_opt(effects, window.as_deref_mut(), cx);
-        self.refresh_paired_candidates();
+        self.refresh_paired_candidates(cx);
         cx.notify();
         if let Some(win) = window {
             self.sync_title_if_changed(win);

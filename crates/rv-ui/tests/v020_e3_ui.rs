@@ -2,6 +2,7 @@
 //! v0.2.0 E-3 UI contracts: Meta Information modal model, thumbnail strip logic,
 //! paired-file group badges, grouped delete confirmation, and bilingual FTL keys.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,6 +14,7 @@ use rv_core::{
     AppConfig, DecodedImage, DeleteMode, DocumentList, Effect, FormatKind, ImageDecoder,
     ImageError, ImageMetadata, ViewerSession,
 };
+use rv_ui::chrome::osd_toast_right_inset;
 use rv_ui::delete_flow::{
     DeleteDialog, DeletePlan, DeleteTarget, confirm_delete_dialog, grouped_delete_file_names,
     open_delete_dialog, plan_delete_command_with_links,
@@ -23,12 +25,13 @@ use rv_ui::dialogs::file_navigator_strip::{
     strip_tile_style_with_failure,
 };
 use rv_ui::dialogs::group_labels::{
-    linked_companions_for_path, linked_operation_file_names, paired_badge_for_path,
-    scan_paired_candidates,
+    PairedIndex, companions_with_fallback, linked_companions_for_path, linked_operation_file_names,
+    paired_badge_for_path, scan_paired_candidates, scan_paired_dirs,
 };
 use rv_ui::dialogs::meta_info::{
     META_SECTION_EXIF, META_SECTION_FILE, META_SECTION_IMAGE, META_SECTION_NOTES,
-    build_meta_information, format_meta_information_clipboard_text, meta_path_for_log,
+    build_meta_information, format_meta_information_clipboard_text, meta_modal_size,
+    meta_path_for_log,
 };
 use rv_ui::i18n::Translator;
 use rv_ui::shell::{NoopTelemetry, ShellConfig, ThumbnailFrame, ThumbnailProvider};
@@ -181,7 +184,7 @@ fn meta_information_builds_four_sections_with_every_full_field() {
         image("meta-label-dimensions"),
         Some("1600 x 1200".to_owned())
     );
-    assert_eq!(image("meta-label-format"), Some("Jpeg".to_owned()));
+    assert_eq!(image("meta-label-format"), Some("JPEG".to_owned()));
     assert_eq!(image("meta-label-bit-depth"), Some("14-bit".to_owned()));
     assert_eq!(image("meta-label-pixel-format"), Some("RGB".to_owned()));
     assert_eq!(image("meta-label-color-space"), Some("sRGB".to_owned()));
@@ -284,7 +287,7 @@ fn meta_information_tolerates_missing_metadata_and_invalid_gps() {
     );
     assert_eq!(
         row_value(&sections, META_SECTION_IMAGE, &tr.t("meta-label-format")),
-        Some("Png".to_owned())
+        Some("PNG".to_owned())
     );
     assert_eq!(
         row_value(&sections, META_SECTION_NOTES, &tr.t("meta-label-gps")),
@@ -697,6 +700,8 @@ fn e3_ftl_keys_resolve_in_en_and_zh_with_matching_interpolation() {
         "delete-dialog-grouped-title",
         "delete-dialog-grouped-files-label",
         "delete-dialog-grouped-preserve-note",
+        "osd-copied-with-companions-skipped",
+        "osd-moved-with-companions-skipped",
     ];
     for code in ["en", "zh-CN"] {
         let tr = Translator::new(code);
@@ -732,6 +737,22 @@ fn e3_ftl_keys_resolve_in_en_and_zh_with_matching_interpolation() {
             &[("ext", FluentValue::from(".clip"))],
         );
         assert!(sidecar.contains(".clip"), "{sidecar}");
+        for key in [
+            "osd-copied-with-companions-skipped",
+            "osd-moved-with-companions-skipped",
+        ] {
+            let text = tr.t_args(
+                key,
+                &[
+                    ("name", FluentValue::from("Photos")),
+                    ("names", FluentValue::from("photo.cr2")),
+                ],
+            );
+            assert!(
+                text.contains("Photos") && text.contains("photo.cr2"),
+                "{key}: {text}"
+            );
+        }
     }
     for key in [
         "meta-dialog-title",
@@ -756,4 +777,92 @@ fn e3_ftl_keys_resolve_in_en_and_zh_with_matching_interpolation() {
     let preserve_zh = Translator::new("zh-CN").t("delete-dialog-grouped-preserve-note");
     assert!(!preserve_zh.contains("E-4"), "{preserve_zh}");
     assert!(preserve_zh.contains("保留"), "{preserve_zh}");
+}
+
+#[test]
+fn paired_index_is_order_independent_and_reformats_on_language_switch() {
+    let dir = TempDir::new("paired_index");
+    let jpg = dir.path().join("photo.jpg");
+    let cr2 = dir.path().join("photo.cr2");
+    let psd = dir.path().join("art.psd");
+    let clip = dir.path().join("art.clip");
+    let notes = dir.path().join("notes.txt");
+    for path in [&jpg, &cr2, &psd, &clip, &notes] {
+        fs::write(path, b"x").unwrap_or_else(|error| panic!("write {}: {error}", path.display()));
+    }
+
+    let dirs = BTreeSet::from([dir.path().to_path_buf()]);
+    let candidates = scan_paired_dirs(&dirs);
+    assert!(!candidates.contains(&notes));
+    let mut reversed = candidates.clone();
+    reversed.reverse();
+    let index = PairedIndex::build(&candidates, dirs.clone());
+    let reversed_index = PairedIndex::build(&reversed, dirs.clone());
+    assert!(index.is_ready_for_dir(dir.path()));
+    assert_eq!(index.dirs_key(), &dirs);
+
+    let en = Translator::new("en");
+    let zh = Translator::new("zh-CN");
+    let en_badge = index.badge_for_path(&psd, &en).expect("en psd badge");
+    let zh_badge = index.badge_for_path(&psd, &zh).expect("zh psd badge");
+    assert_eq!(en_badge.label, "PSD + CLIP");
+    assert_eq!(zh_badge.label, "PSD + CLIP");
+    assert_ne!(en_badge.sidecar_note, zh_badge.sidecar_note);
+    assert!(
+        en_badge
+            .sidecar_note
+            .as_deref()
+            .is_some_and(|note| note.contains("not supported"))
+    );
+    assert!(
+        zh_badge
+            .sidecar_note
+            .as_deref()
+            .is_some_and(|note| note.contains("暂不支持"))
+    );
+    assert_eq!(
+        index.badge_for_path(&psd, &en),
+        reversed_index.badge_for_path(&psd, &en)
+    );
+    assert_eq!(index.companions_for_path(&jpg), vec![cr2]);
+    assert_eq!(index.companions_for_path(&psd), vec![clip]);
+    assert!(index.companions_for_path(&notes).is_empty());
+    assert_eq!(index.badge_for_path(&psd, &en), Some(en_badge));
+}
+
+#[test]
+fn delete_capture_falls_back_to_single_dir_when_index_unready() {
+    let dir = TempDir::new("delete_fallback");
+    let jpg = dir.path().join("target.jpg");
+    let cr2 = dir.path().join("target.cr2");
+    fs::write(&jpg, b"x").unwrap_or_else(|error| panic!("write jpg: {error}"));
+    fs::write(&cr2, b"x").unwrap_or_else(|error| panic!("write cr2: {error}"));
+
+    assert_eq!(
+        companions_with_fallback(&PairedIndex::default(), &jpg, true),
+        vec![cr2.clone()]
+    );
+    assert!(companions_with_fallback(&PairedIndex::default(), &jpg, false).is_empty());
+
+    let dirs = BTreeSet::from([dir.path().to_path_buf()]);
+    let ready = PairedIndex::build(&scan_paired_dirs(&dirs), dirs);
+    assert!(ready.is_ready_for_dir(dir.path()));
+    assert_eq!(companions_with_fallback(&ready, &jpg, true), vec![cr2]);
+}
+
+#[test]
+fn meta_modal_size_clamps_for_240x180_and_caps_on_large_viewport() {
+    assert_eq!(meta_modal_size(240.0, 180.0), (216.0, 156.0));
+    assert_eq!(meta_modal_size(1920.0, 1080.0), (620.0, 640.0));
+    assert_eq!(meta_modal_size(f32::NAN, f32::INFINITY), (620.0, 640.0));
+    assert_eq!(meta_modal_size(0.0, 0.0), (1.0, 1.0));
+}
+
+#[test]
+fn osd_toast_right_inset_clears_open_top_panel_on_wide_windows() {
+    assert_eq!(osd_toast_right_inset(true, 520.0), 324.0);
+    assert_eq!(osd_toast_right_inset(true, 1200.0), 324.0);
+    assert_eq!(osd_toast_right_inset(true, 519.9), 14.0);
+    assert_eq!(osd_toast_right_inset(false, 1200.0), 14.0);
+    assert_eq!(osd_toast_right_inset(true, f32::NAN), 14.0);
 }

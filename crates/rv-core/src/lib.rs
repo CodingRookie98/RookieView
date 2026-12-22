@@ -125,6 +125,32 @@ impl FormatKind {
             _ => None,
         }
     }
+
+    /// Canonical user-visible format name used by metadata and overlay surfaces.
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Png => "PNG",
+            Self::Jpeg => "JPEG",
+            Self::Bmp => "BMP",
+            Self::Webp => "WebP",
+            Self::Gif => "GIF",
+            Self::Tiff => "TIFF",
+            Self::Ico => "ICO",
+            Self::Tga => "TGA",
+            Self::Qoi => "QOI",
+            Self::Pnm => "PNM",
+            Self::Hdr => "HDR",
+            Self::Exr => "OpenEXR",
+            Self::Dds => "DDS",
+            Self::Jxl => "JPEG XL",
+            Self::Psd => "PSD",
+            Self::Svg => "SVG",
+            Self::Jp2 => "JPEG 2000",
+            Self::Pcx => "PCX",
+            Self::Avif => "AVIF",
+            Self::Heif => "HEIF/HEIC",
+        }
+    }
 }
 
 /// Monotonically increasing generation identifier for asynchronous decode requests.
@@ -166,7 +192,7 @@ pub struct DecodedImage {
 pub enum ImageError {
     /// The file could not be opened or read.
     Io(std::io::Error),
-    /// The format is outside the five supported image formats.
+    /// The format is outside the supported image formats.
     Unsupported(String),
     /// The data is empty, truncated, corrupt, or does not match the declared format.
     Decode(String),
@@ -193,5 +219,40 @@ impl std::error::Error for ImageError {}
 impl From<std::io::Error> for ImageError {
     fn from(e: std::io::Error) -> Self {
         Self::Io(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FormatKind;
+
+    #[test]
+    fn format_kind_display_names_cover_all_20_variants() {
+        let cases = [
+            (FormatKind::Png, "PNG"),
+            (FormatKind::Jpeg, "JPEG"),
+            (FormatKind::Bmp, "BMP"),
+            (FormatKind::Webp, "WebP"),
+            (FormatKind::Gif, "GIF"),
+            (FormatKind::Tiff, "TIFF"),
+            (FormatKind::Ico, "ICO"),
+            (FormatKind::Tga, "TGA"),
+            (FormatKind::Qoi, "QOI"),
+            (FormatKind::Pnm, "PNM"),
+            (FormatKind::Hdr, "HDR"),
+            (FormatKind::Exr, "OpenEXR"),
+            (FormatKind::Dds, "DDS"),
+            (FormatKind::Jxl, "JPEG XL"),
+            (FormatKind::Psd, "PSD"),
+            (FormatKind::Svg, "SVG"),
+            (FormatKind::Jp2, "JPEG 2000"),
+            (FormatKind::Pcx, "PCX"),
+            (FormatKind::Avif, "AVIF"),
+            (FormatKind::Heif, "HEIF/HEIC"),
+        ];
+        assert_eq!(cases.len(), 20);
+        for (kind, expected) in cases {
+            assert_eq!(kind.display_name(), expected, "display name for {kind:?}");
+        }
     }
 }

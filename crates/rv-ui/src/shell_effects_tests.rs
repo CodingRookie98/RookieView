@@ -223,6 +223,59 @@ fn surface_render_key_invalidates_on_anim_frame_seq_and_preserves_static_equalit
     assert_ne!(base, light_theme);
 }
 
+#[test]
+fn surface_render_key_tracks_theme_palette_canvas_and_ignores_unrelated_os_flip() {
+    use crate::theme::{ThemePalette, rgb_u32_to_rgba_f32};
+    use rv_core::ThemePreference;
+
+    let key_for = |palette: &ThemePalette| {
+        SurfaceRenderKey::new(
+            LoadId::new(1),
+            None,
+            1,
+            ImageTransform::new(),
+            ReadingMode::Single,
+            1.0,
+            0.0,
+            0.0,
+            1200,
+            800,
+            ResampleFilterKind::Lanczos3,
+            false,
+            false,
+            palette.canvas_bg,
+            true,
+        )
+    };
+
+    let dark = ThemePalette::from_preference(ThemePreference::Dark, false);
+    let light = ThemePalette::from_preference(ThemePreference::Light, false);
+    assert_ne!(dark.canvas_bg, light.canvas_bg);
+    assert_ne!(key_for(&dark), key_for(&light));
+    assert_ne!(
+        rgb_u32_to_rgba_f32(dark.canvas_bg),
+        rgb_u32_to_rgba_f32(light.canvas_bg)
+    );
+
+    let system_dark = ThemePalette::from_preference(ThemePreference::System, true);
+    let system_light = ThemePalette::from_preference(ThemePreference::System, false);
+    assert_ne!(system_dark.canvas_bg, system_light.canvas_bg);
+    assert_ne!(key_for(&system_dark), key_for(&system_light));
+    assert_ne!(
+        rgb_u32_to_rgba_f32(system_dark.canvas_bg),
+        rgb_u32_to_rgba_f32(system_light.canvas_bg)
+    );
+
+    let dark_os_light = ThemePalette::from_preference(ThemePreference::Dark, false);
+    let dark_os_dark = ThemePalette::from_preference(ThemePreference::Dark, true);
+    assert_eq!(dark_os_light.canvas_bg, dark_os_dark.canvas_bg);
+    assert_eq!(key_for(&dark_os_light), key_for(&dark_os_dark));
+    assert_eq!(
+        rgb_u32_to_rgba_f32(dark_os_light.canvas_bg),
+        rgb_u32_to_rgba_f32(dark_os_dark.canvas_bg)
+    );
+}
+
 fn test_update_info() -> UpdateInfo {
     UpdateInfo {
         version: "0.1.4".to_owned(),

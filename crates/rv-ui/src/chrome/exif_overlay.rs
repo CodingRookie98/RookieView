@@ -9,7 +9,7 @@ use super::osd_and_status::{
     top_banner_exif_clearance, update_notice_visible, whats_new_banner_visible,
 };
 use super::{ChromeFrameParams, top_chrome_height};
-use crate::dialogs::group_labels::paired_badge_for_path;
+use crate::dialogs::meta_info::format_unix_utc;
 use crate::i18n::Translator;
 use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
@@ -112,7 +112,7 @@ pub(super) fn render_exif_overlay(
 
     if snap.group_paired_files
         && let Some(path) = snap.current_path
-        && let Some(badge) = paired_badge_for_path(&ui.paired_candidates, path, tr)
+        && let Some(badge) = ui.paired_index.badge_for_path(path, tr)
     {
         card = card.child(
             div()
@@ -171,7 +171,7 @@ fn append_primary_details(
         {
             card = card.child(meta_line(
                 &tr.t("exif-modified"),
-                &format!("unix:{ts}"),
+                &format_unix_utc(ts),
                 palette,
             ));
         }
@@ -185,9 +185,10 @@ fn append_primary_details(
             palette,
         ));
         if let (Some(w), Some(h)) = (meta.width, meta.height) {
-            let fmt = meta
-                .format
-                .map_or_else(|| tr.t("exif-image-fallback"), |f| format!("{f:?}"));
+            let fmt = meta.format.map_or_else(
+                || tr.t("exif-image-fallback"),
+                |f| f.display_name().to_owned(),
+            );
             card = card.child(meta_line(
                 &tr.t("exif-info"),
                 &format!("{w}x{h} ({fmt})"),
@@ -226,9 +227,10 @@ fn append_metadata_lines(
             palette,
         ));
         if let (Some(w), Some(h)) = (meta.width, meta.height) {
-            let fmt = meta
-                .format
-                .map_or_else(|| tr.t("exif-image-fallback"), |f| format!("{f:?}"));
+            let fmt = meta.format.map_or_else(
+                || tr.t("exif-image-fallback"),
+                |f| f.display_name().to_owned(),
+            );
             card = card.child(meta_line(
                 &tr.t("exif-info"),
                 &format!("{w}x{h} ({fmt})"),

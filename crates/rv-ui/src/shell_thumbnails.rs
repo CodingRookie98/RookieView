@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Non-render scheduling helpers: paired-file candidate cache and thumbnail filmstrip polling.
 
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{AsyncApp, Context, WeakEntity};
@@ -9,35 +11,70 @@ use super::{ThumbnailOutcome, ViewerShell};
 use crate::dialogs::file_navigator_strip::{
     compute_strip_window, strip_request_paths, strip_request_range,
 };
-use crate::dialogs::group_labels::scan_paired_candidates;
+use crate::dialogs::group_labels::{PairedIndex, scan_paired_dirs};
 use crate::ui_actions::UiModalKind;
 
+fn accept_paired_scan(generation: u64, current_generation: u64, grouped: bool) -> bool {
+    grouped && generation == current_generation
+}
+
 impl ViewerShell {
-    /// Refresh paired-file candidates (document list + same-directory companions) when grouping
-    /// is enabled; clears the cache when grouping is off. Never called from `render`.
-    pub(super) fn refresh_paired_candidates(&mut self) {
-        let (enabled, needs_scan) = {
+    /// Refresh the language-independent paired index when grouping is enabled; clears it when
+    /// grouping is off. Only directory-set changes trigger an asynchronous rescan.
+    pub(super) fn refresh_paired_candidates(&mut self, cx: &mut Context<Self>) {
+        let (enabled, files) = {
             let snap = self.session.snapshot();
-            (
-                snap.group_paired_files,
-                snap.files != self.ui_state.paired_candidates_key.as_slice(),
-            )
+            (snap.group_paired_files, snap.files.to_vec())
         };
         if !enabled {
-            if !self.ui_state.paired_candidates.is_empty() {
-                self.ui_state.paired_candidates.clear();
-            }
-            if !self.ui_state.paired_candidates_key.is_empty() {
-                self.ui_state.paired_candidates_key.clear();
-            }
+            self.paired_scan_generation = self.paired_scan_generation.wrapping_add(1);
+            self.paired_scan_dirs_key.clear();
+            self.ui_state.paired_index.clear();
             return;
         }
-        if !needs_scan {
+        let dirs: BTreeSet<PathBuf> = files
+            .iter()
+            .filter_map(|path| {
+                path.parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .map(Path::to_path_buf)
+            })
+            .collect();
+        if dirs == self.paired_scan_dirs_key {
             return;
         }
-        let files = self.session.snapshot().files.to_vec();
-        self.ui_state.paired_candidates = scan_paired_candidates(&files);
-        self.ui_state.paired_candidates_key = files;
+        self.paired_scan_generation = self.paired_scan_generation.wrapping_add(1);
+        let generation = self.paired_scan_generation;
+        self.paired_scan_dirs_key = dirs.clone();
+        let dirs_for_task = dirs.clone();
+        let dirs_for_scan = dirs;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let candidates = cx
+                .background_executor()
+                .spawn(async move { scan_paired_dirs(&dirs_for_scan) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                if !accept_paired_scan(
+                    generation,
+                    view.paired_scan_generation,
+                    view.session.snapshot().group_paired_files,
+                ) || view.paired_scan_dirs_key != dirs_for_task
+                {
+                    return;
+                }
+                view.ui_state.paired_index = PairedIndex::build(&candidates, dirs_for_task);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Drop paired state and force a fresh async scan for the current directory set.
+    pub(super) fn invalidate_paired_index(&mut self, cx: &mut Context<Self>) {
+        self.paired_scan_generation = self.paired_scan_generation.wrapping_add(1);
+        self.paired_scan_dirs_key.clear();
+        self.ui_state.paired_index.clear();
+        self.refresh_paired_candidates(cx);
     }
 
     /// Request thumbnails only for the current filmstrip window plus its bounded neighbors.
@@ -142,5 +179,17 @@ impl ViewerShell {
         self.thumbnail_poll_generation = self.thumbnail_poll_generation.wrapping_add(1);
         self.ui_state.thumbnail_frames.clear();
         self.ui_state.thumbnail_failures.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accept_paired_scan;
+
+    #[test]
+    fn stale_paired_scan_generation_is_ignored() {
+        assert!(!accept_paired_scan(1, 2, true));
+        assert!(!accept_paired_scan(1, 1, false));
+        assert!(accept_paired_scan(2, 2, true));
     }
 }

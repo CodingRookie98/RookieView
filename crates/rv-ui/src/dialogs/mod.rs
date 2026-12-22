@@ -37,14 +37,15 @@ pub use file_navigator_strip::{
     strip_tile_style_with_failure,
 };
 pub use group_labels::{
-    PairedBadge, linked_companions_for_path, linked_operation_file_names, paired_badge_for_path,
-    paired_badge_label, scan_paired_candidates,
+    PairedBadge, PairedIndex, companions_with_fallback, linked_companions_for_path,
+    linked_operation_file_names, paired_badge_for_path, paired_badge_label, scan_paired_candidates,
+    scan_paired_dirs,
 };
 pub use meta_info::{
     META_SECTION_EXIF, META_SECTION_FILE, META_SECTION_IMAGE, META_SECTION_NOTES, MetaRow,
     MetaSection, build_meta_information, format_file_size_human,
-    format_meta_information_clipboard_text, format_unix_utc, map_coordinates, meta_path_for_log,
-    render_meta_info_modal,
+    format_meta_information_clipboard_text, format_unix_utc, map_coordinates, meta_modal_size,
+    meta_path_for_log, render_meta_info_modal,
 };
 pub use photo_folders::{
     MAX_PHOTO_FOLDER_SLOTS, format_photo_folder_name, photo_folder_slot_number,

@@ -30,9 +30,9 @@ pub use hover_bar::{
 };
 pub use menubar::{MenuVisibility, visible_menu_items};
 pub use osd_and_status::{
-    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, top_banner_exif_clearance,
-    update_notice_exif_clearance, update_notice_reserved_height, update_notice_visible,
-    whats_new_banner_visible,
+    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, osd_toast_right_inset,
+    top_banner_exif_clearance, update_notice_exif_clearance, update_notice_reserved_height,
+    update_notice_visible, whats_new_banner_visible,
 };
 
 /// Whether a top-bar dropdown/panel should be rendered (independent of chrome visibility).
@@ -95,9 +95,15 @@ pub fn render_chrome_layers(
     ) {
         layers.push(banner_layer);
     }
-    if let Some(osd_layer) =
-        osd_and_status::render_osd_and_toast(snap, ui, top_visible, tr, palette)
-    {
+    if let Some(osd_layer) = osd_and_status::render_osd_and_toast(
+        snap,
+        ui,
+        top_visible,
+        params.view_w,
+        ui.active_top_panel.is_some(),
+        tr,
+        palette,
+    ) {
         layers.push(osd_layer);
     }
     if ui.is_bottom_bar_visible(snap, params.is_fullscreen) {
