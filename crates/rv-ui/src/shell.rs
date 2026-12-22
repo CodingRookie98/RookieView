@@ -56,7 +56,7 @@ pub use shell_effects::{
     OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn, PixelTransformFn, PrefetchedDecode,
     RestartAppFn, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
     StartUpdateDownloadFn, SurfaceProviderInit, SurfaceProviderPoller, ThumbnailFrame,
-    ThumbnailProvider, ToggleMaximizeFn, UpdateCheckerFn, UpdateDownloadEvent,
+    ThumbnailOutcome, ThumbnailProvider, ToggleMaximizeFn, UpdateCheckerFn, UpdateDownloadEvent,
     UpdateDownloadHandle, attempt_exit_auto_apply, redact_path_for_log,
 };
 

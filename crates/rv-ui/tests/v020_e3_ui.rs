@@ -19,7 +19,8 @@ use rv_ui::delete_flow::{
 };
 use rv_ui::dialogs::file_navigator_strip::{
     FILE_NAV_STRIP_REQUEST_MARGIN, StripTileStatus, compute_strip_window, strip_layout,
-    strip_request_paths, strip_request_range, strip_tile_style,
+    strip_request_paths, strip_request_range, strip_tile_status_with_failure, strip_tile_style,
+    strip_tile_style_with_failure,
 };
 use rv_ui::dialogs::group_labels::{
     linked_companions_for_path, linked_operation_file_names, paired_badge_for_path,
@@ -626,6 +627,27 @@ fn strip_window_requests_stay_bounded_and_tile_states_degrade_safely() {
     );
     let port: Option<Arc<dyn ThumbnailProvider>> = None;
     assert!(port.is_none(), "ThumbnailProvider must stay object-safe");
+
+    // Explicit failed outcome must render as Unavailable, never as a blank Decoding placeholder.
+    assert_eq!(
+        strip_tile_status_with_failure(true, None, true),
+        StripTileStatus::Unavailable
+    );
+    assert_eq!(
+        strip_tile_status_with_failure(true, Some(&invalid_frame), true),
+        StripTileStatus::Unavailable
+    );
+    assert_eq!(
+        strip_tile_status_with_failure(true, Some(&ready_frame), true),
+        StripTileStatus::Ready
+    );
+    let failed_style = strip_tile_style_with_failure(1, 2, true, None, true);
+    assert_eq!(failed_style.status, StripTileStatus::Unavailable);
+    assert!(!failed_style.selected);
+    let ready_style = strip_tile_style_with_failure(2, 2, true, Some(&ready_frame), true);
+    assert_eq!(ready_style.status, StripTileStatus::Ready);
+    assert!(ready_style.selected);
+    assert!(ShellUiState::default().thumbnail_failures.is_empty());
 }
 
 #[test]

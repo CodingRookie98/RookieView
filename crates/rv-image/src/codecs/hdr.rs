@@ -10,7 +10,8 @@ use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader};
 use rv_core::{DecodedImage, FormatKind, ImageError};
 
 use super::HeaderInfo;
-use super::builtin::image_probe_header;
+use super::builtin::{decode_limits_for, image_probe_header};
+use crate::DecodeLimits;
 
 /// Soft shoulder start: values at or below this are passed through unchanged.
 const TONE_SHOULDER: f32 = 0.75;
@@ -41,18 +42,13 @@ fn map_hdr_error(error: image::ImageError) -> ImageError {
     }
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(crate::MAX_DIMENSION);
-    limits.max_image_height = Some(crate::MAX_DIMENSION);
-    limits.max_alloc = Some(crate::MAX_DECODE_ALLOC);
-
+pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
     let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Hdr);
-    reader.limits(limits);
+    reader.limits(decode_limits_for(limits));
     let decoder = reader.into_decoder().map_err(map_hdr_error)?;
     let (width, height) = decoder.dimensions();
-    crate::check_dimensions(width, height)?;
-    crate::check_memory(width, height, decoder.total_bytes())?;
+    crate::check_dimensions_with(width, height, limits)?;
+    crate::check_memory_with(width, height, decoder.total_bytes(), limits)?;
 
     let image = DynamicImage::from_decoder(decoder).map_err(map_hdr_error)?;
     if image.width() != width || image.height() != height {

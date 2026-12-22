@@ -70,6 +70,42 @@ pub const MAX_PIXELS: u64 = 50_000_000;
 /// Maximum estimated decode memory (native decoder buffer + RGBA output): 512 MiB.
 pub const MAX_DECODE_ALLOC: u64 = 512 * 1024 * 1024;
 
+/// Decode resource limits applied before pixel allocation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DecodeLimits {
+    /// Maximum input size accepted from a file or byte slice.
+    pub max_file_bytes: u64,
+    /// Maximum decoded width or height, in pixels.
+    pub max_dimension: u32,
+    /// Maximum total pixel count.
+    pub max_pixels: u64,
+    /// Maximum estimated decode memory, in bytes.
+    pub max_decode_alloc: u64,
+    /// When `true`, thumbnail AVIF decodes serialize through a process-wide gate so two
+    /// worker threads cannot spawn two `min(32, CPU)` rav1d pools simultaneously.
+    pub serialize_avif: bool,
+}
+
+impl DecodeLimits {
+    /// Default limits for full-size image decoding.
+    pub const DEFAULT: Self = Self {
+        max_file_bytes: MAX_FILE_BYTES,
+        max_dimension: MAX_DIMENSION,
+        max_pixels: MAX_PIXELS,
+        max_decode_alloc: MAX_DECODE_ALLOC,
+        serialize_avif: false,
+    };
+
+    /// Limits for background thumbnail decoding.
+    pub const THUMBNAIL: Self = Self {
+        max_file_bytes: 32 * 1024 * 1024,
+        max_dimension: 8_192,
+        max_pixels: 16_000_000,
+        max_decode_alloc: 256 * 1024 * 1024,
+        serialize_avif: true,
+    };
+}
+
 /// Decode a supported image file from disk.
 ///
 /// Returns [`ImageError::Io`] if the path cannot be read, [`ImageError::Unsupported`] for
@@ -77,19 +113,35 @@ pub const MAX_DECODE_ALLOC: u64 = 512 * 1024 * 1024;
 /// decoded size exceeds the limits, and [`ImageError::Decode`] for empty, corrupt,
 /// truncated, or extension/content-mismatched data.
 pub fn decode_path(path: &Path) -> Result<DecodedImage, ImageError> {
+    decode_path_with_limits(path, DecodeLimits::DEFAULT)
+}
+
+/// Decode a supported image file from disk with explicit resource limits.
+pub fn decode_path_with_limits(
+    path: &Path,
+    limits: DecodeLimits,
+) -> Result<DecodedImage, ImageError> {
     let metadata = std::fs::metadata(path)?;
     let declared = FormatKind::from_path(path).ok_or_else(|| {
         ImageError::Unsupported(format!("unsupported file extension: {}", path.display()))
     })?;
     codecs::CodecRegistry::new().ensure_supported(declared)?;
-    let bytes = read_capped_file(path, metadata.len())?;
-    decode_bytes(&bytes, Some(declared))
+    let bytes = read_capped_file_with(path, metadata.len(), limits.max_file_bytes)?;
+    decode_bytes_with_limits(&bytes, Some(declared), limits)
 }
 
 pub(crate) fn read_capped_file(path: &Path, metadata_len: u64) -> Result<Vec<u8>, ImageError> {
-    if metadata_len > MAX_FILE_BYTES {
+    read_capped_file_with(path, metadata_len, MAX_FILE_BYTES)
+}
+
+pub(crate) fn read_capped_file_with(
+    path: &Path,
+    metadata_len: u64,
+    max_file_bytes: u64,
+) -> Result<Vec<u8>, ImageError> {
+    if metadata_len > max_file_bytes {
         return Err(ImageError::TooLarge(format!(
-            "file is {metadata_len} bytes, limit is {MAX_FILE_BYTES} bytes"
+            "file is {metadata_len} bytes, limit is {max_file_bytes} bytes"
         )));
     }
 
@@ -98,11 +150,11 @@ pub(crate) fn read_capped_file(path: &Path, metadata_len: u64) -> Result<Vec<u8>
     // Read at most limit + 1 bytes so a file growing after the metadata check cannot
     // bypass the cap.
     (&mut file)
-        .take(MAX_FILE_BYTES + 1)
+        .take(max_file_bytes.saturating_add(1))
         .read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_FILE_BYTES {
+    if bytes.len() as u64 > max_file_bytes {
         return Err(ImageError::TooLarge(format!(
-            "input exceeds the {MAX_FILE_BYTES}-byte limit"
+            "input exceeds the {max_file_bytes}-byte limit"
         )));
     }
     Ok(bytes)
@@ -115,14 +167,24 @@ pub(crate) fn read_capped_file(path: &Path, metadata_len: u64) -> Result<Vec<u8>
 /// the magic bytes. GIF/WebP animations yield their first frame; EXIF orientation is
 /// applied to the returned pixels.
 pub fn decode_bytes(bytes: &[u8], format: Option<FormatKind>) -> Result<DecodedImage, ImageError> {
+    decode_bytes_with_limits(bytes, format, DecodeLimits::DEFAULT)
+}
+
+/// Decode a supported image from memory with explicit resource limits.
+pub fn decode_bytes_with_limits(
+    bytes: &[u8],
+    format: Option<FormatKind>,
+    limits: DecodeLimits,
+) -> Result<DecodedImage, ImageError> {
     let registry = codecs::CodecRegistry::new();
     if let Some(declared) = format {
         registry.ensure_supported(declared)?;
     }
-    if bytes.len() as u64 > MAX_FILE_BYTES {
+    if bytes.len() as u64 > limits.max_file_bytes {
         return Err(ImageError::TooLarge(format!(
-            "input is {} bytes, limit is {MAX_FILE_BYTES} bytes",
-            bytes.len()
+            "input is {} bytes, limit is {} bytes",
+            bytes.len(),
+            limits.max_file_bytes
         )));
     }
     if bytes.is_empty() {
@@ -134,7 +196,11 @@ pub fn decode_bytes(bytes: &[u8], format: Option<FormatKind>) -> Result<DecodedI
     // at this facade boundary.
     match catch_unwind(AssertUnwindSafe(|| {
         let resolved = registry.resolve_format(bytes, format)?;
-        registry.decode_resolved(bytes, resolved)
+        if limits == DecodeLimits::DEFAULT {
+            registry.decode_resolved(bytes, resolved)
+        } else {
+            registry.decode_resolved_with_limits(bytes, resolved, limits)
+        }
     })) {
         Ok(result) => result,
         Err(_) => Err(ImageError::Decode(
@@ -148,20 +214,30 @@ pub(crate) fn sniff_format(bytes: &[u8]) -> Option<FormatKind> {
 }
 
 pub(crate) fn check_dimensions(width: u32, height: u32) -> Result<(), ImageError> {
+    check_dimensions_with(width, height, DecodeLimits::DEFAULT)
+}
+
+pub(crate) fn check_dimensions_with(
+    width: u32,
+    height: u32,
+    limits: DecodeLimits,
+) -> Result<(), ImageError> {
     if width == 0 || height == 0 {
         return Err(ImageError::Decode(format!(
             "invalid zero dimension: {width}x{height}"
         )));
     }
-    if width > MAX_DIMENSION || height > MAX_DIMENSION {
+    if width > limits.max_dimension || height > limits.max_dimension {
         return Err(ImageError::TooLarge(format!(
-            "dimensions {width}x{height} exceed the {MAX_DIMENSION}px edge limit"
+            "dimensions {width}x{height} exceed the {}px edge limit",
+            limits.max_dimension
         )));
     }
     let pixels = u64::from(width) * u64::from(height);
-    if pixels > MAX_PIXELS {
+    if pixels > limits.max_pixels {
         return Err(ImageError::TooLarge(format!(
-            "dimensions {width}x{height} = {pixels} pixels exceed the {MAX_PIXELS}-pixel limit"
+            "dimensions {width}x{height} = {pixels} pixels exceed the {}-pixel limit",
+            limits.max_pixels
         )));
     }
     Ok(())
@@ -170,13 +246,23 @@ pub(crate) fn check_dimensions(width: u32, height: u32) -> Result<(), ImageError
 /// Native decoder buffers and the final RGBA buffer can coexist briefly while converting,
 /// so budget for both even though the RGBA buffer is often moved rather than copied.
 pub(crate) fn check_memory(width: u32, height: u32, native_bytes: u64) -> Result<(), ImageError> {
+    check_memory_with(width, height, native_bytes, DecodeLimits::DEFAULT)
+}
+
+pub(crate) fn check_memory_with(
+    width: u32,
+    height: u32,
+    native_bytes: u64,
+    limits: DecodeLimits,
+) -> Result<(), ImageError> {
     let rgba_bytes = u64::from(width)
         .saturating_mul(u64::from(height))
         .saturating_mul(4);
     let estimated = native_bytes.saturating_add(rgba_bytes);
-    if estimated > MAX_DECODE_ALLOC {
+    if estimated > limits.max_decode_alloc {
         return Err(ImageError::TooLarge(format!(
-            "estimated decode memory {estimated} bytes exceeds the {MAX_DECODE_ALLOC}-byte limit"
+            "estimated decode memory {estimated} bytes exceeds the {}-byte limit",
+            limits.max_decode_alloc
         )));
     }
     Ok(())

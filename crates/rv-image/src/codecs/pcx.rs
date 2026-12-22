@@ -7,6 +7,7 @@
 use rv_core::{DecodedImage, FormatKind, ImageError};
 
 use super::HeaderInfo;
+use crate::DecodeLimits;
 
 pub(crate) fn has_magic(bytes: &[u8]) -> bool {
     if bytes.len() < 4 {
@@ -38,7 +39,7 @@ fn header_error(error: impl std::fmt::Display) -> ImageError {
     ImageError::Decode(format!("PCX header error: {error}"))
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
+pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
     // Parse header dimensions before `pcx::Reader::new` validates lane lengths so an
     // oversized header consistently reports TooLarge rather than a secondary header error.
     if bytes.len() < 128 {
@@ -56,19 +57,19 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
         .checked_sub(u32::from(y_min))
         .and_then(|value| value.checked_add(1))
         .ok_or_else(|| ImageError::Decode("invalid PCX Y bounds".into()))?;
-    crate::check_dimensions(header_width, header_height)?;
+    crate::check_dimensions_with(header_width, header_height, limits)?;
 
     let mut reader = pcx::Reader::from_mem(bytes).map_err(header_error)?;
     let (width, height) = reader.dimensions();
     let width_u32 = u32::from(width);
     let height_u32 = u32::from(height);
-    crate::check_dimensions(width_u32, height_u32)?;
+    crate::check_dimensions_with(width_u32, height_u32, limits)?;
     let width = usize::from(width);
     let height = usize::from(height);
     let native_bytes = (width as u64)
         .saturating_mul(height as u64)
         .saturating_mul(3);
-    crate::check_memory(width_u32, height_u32, native_bytes)?;
+    crate::check_memory_with(width_u32, height_u32, native_bytes, limits)?;
 
     if reader.is_paletted()
         || reader.header.bit_depth != 8

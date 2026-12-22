@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gpui::{AsyncApp, Context, WeakEntity};
 
-use super::ViewerShell;
+use super::{ThumbnailOutcome, ViewerShell};
 use crate::dialogs::file_navigator_strip::{
     compute_strip_window, strip_request_paths, strip_request_range,
 };
@@ -53,12 +53,16 @@ impl ViewerShell {
         self.ui_state
             .thumbnail_frames
             .retain(|path, _| request_paths.iter().any(|candidate| candidate == path));
+        self.ui_state
+            .thumbnail_failures
+            .retain(|path| request_paths.iter().any(|candidate| candidate == path));
         self.ui_state.thumbnail_pool_attached = self.thumbnail_pool.is_some();
         if let Some(pool) = self.thumbnail_pool.clone() {
             pool.cancel_older_than(generation);
             pool.request_window(generation, request_paths);
         } else {
             self.ui_state.thumbnail_frames.clear();
+            self.ui_state.thumbnail_failures.clear();
         }
         cx.notify();
     }
@@ -107,14 +111,23 @@ impl ViewerShell {
             let Some(path) = snap.files.get(index) else {
                 continue;
             };
-            if self.ui_state.thumbnail_frames.contains_key(path) {
+            if self.ui_state.thumbnail_frames.contains_key(path)
+                || self.ui_state.thumbnail_failures.contains(path)
+            {
                 continue;
             }
-            if let Some(frame) = pool.get_if_ready(path)
-                && frame.is_valid()
-            {
-                self.ui_state.thumbnail_frames.insert(path.clone(), frame);
-                changed = true;
+            match pool.get_outcome(path) {
+                ThumbnailOutcome::Ready(frame) if frame.is_valid() => {
+                    self.ui_state.thumbnail_failures.remove(path);
+                    self.ui_state.thumbnail_frames.insert(path.clone(), frame);
+                    changed = true;
+                }
+                ThumbnailOutcome::Ready(_) | ThumbnailOutcome::Failed => {
+                    self.ui_state.thumbnail_frames.remove(path);
+                    self.ui_state.thumbnail_failures.insert(path.clone());
+                    changed = true;
+                }
+                ThumbnailOutcome::Pending => {}
             }
         }
         if changed {
@@ -128,5 +141,6 @@ impl ViewerShell {
         self.thumbnail_generation = self.thumbnail_generation.wrapping_add(1);
         self.thumbnail_poll_generation = self.thumbnail_poll_generation.wrapping_add(1);
         self.ui_state.thumbnail_frames.clear();
+        self.ui_state.thumbnail_failures.clear();
     }
 }

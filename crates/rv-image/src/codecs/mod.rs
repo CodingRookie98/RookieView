@@ -20,6 +20,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use image::ColorType;
 use rv_core::{DecodedImage, FormatKind, ImageError};
 
+use crate::DecodeLimits;
+
 /// Header-only metadata probe result (never allocates pixel buffers).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct HeaderInfo {
@@ -178,6 +180,16 @@ impl CodecRegistry {
         bytes: &[u8],
         format: FormatKind,
     ) -> Result<DecodedImage, ImageError> {
+        self.decode_resolved_with_limits(bytes, format, DecodeLimits::DEFAULT)
+    }
+
+    /// Dispatch decoding for an already validated format with explicit resource limits.
+    pub(crate) fn decode_resolved_with_limits(
+        &self,
+        bytes: &[u8],
+        format: FormatKind,
+        limits: DecodeLimits,
+    ) -> Result<DecodedImage, ImageError> {
         match format {
             FormatKind::Png
             | FormatKind::Jpeg
@@ -188,16 +200,16 @@ impl CodecRegistry {
             | FormatKind::Ico
             | FormatKind::Tga
             | FormatKind::Qoi
-            | FormatKind::Pnm => builtin::decode(bytes, format),
-            FormatKind::Hdr => hdr::decode(bytes),
-            FormatKind::Exr => exr::decode(bytes),
-            FormatKind::Dds => dds::decode(bytes),
-            FormatKind::Jxl => jxl::decode(bytes),
-            FormatKind::Psd => psd::decode(bytes),
-            FormatKind::Svg => svg::decode(bytes),
-            FormatKind::Jp2 => jp2::decode(bytes),
-            FormatKind::Pcx => pcx::decode(bytes),
-            FormatKind::Avif => avif::decode(bytes),
+            | FormatKind::Pnm => builtin::decode(bytes, format, limits),
+            FormatKind::Hdr => hdr::decode(bytes, limits),
+            FormatKind::Exr => exr::decode(bytes, limits),
+            FormatKind::Dds => dds::decode(bytes, limits),
+            FormatKind::Jxl => jxl::decode(bytes, limits),
+            FormatKind::Psd => psd::decode(bytes, limits),
+            FormatKind::Svg => svg::decode(bytes, limits),
+            FormatKind::Jp2 => jp2::decode(bytes, limits),
+            FormatKind::Pcx => pcx::decode(bytes, limits),
+            FormatKind::Avif => avif::decode(bytes, limits),
             FormatKind::Heif => Err(heif_unsupported_error()),
         }
     }

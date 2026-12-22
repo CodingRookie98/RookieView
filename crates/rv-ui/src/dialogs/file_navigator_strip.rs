@@ -103,6 +103,22 @@ pub fn strip_tile_status(
     }
 }
 
+/// Resolve the strip tile decode status, treating an explicit failure as Unavailable
+/// unless a valid frame is already available.
+pub fn strip_tile_status_with_failure(
+    provider_attached: bool,
+    frame: Option<&ThumbnailFrame>,
+    failed: bool,
+) -> StripTileStatus {
+    if matches!(frame, Some(frame) if frame.is_valid()) {
+        return StripTileStatus::Ready;
+    }
+    if failed {
+        return StripTileStatus::Unavailable;
+    }
+    strip_tile_status(provider_attached, frame)
+}
+
 /// Combine selection and decode status for one strip tile.
 pub fn strip_tile_style(
     index: usize,
@@ -113,6 +129,20 @@ pub fn strip_tile_style(
     StripTileStyle {
         selected: index == selected,
         status: strip_tile_status(provider_attached, frame),
+    }
+}
+
+/// Combine selection and failure-aware status for one strip tile.
+pub fn strip_tile_style_with_failure(
+    index: usize,
+    selected: usize,
+    provider_attached: bool,
+    frame: Option<&ThumbnailFrame>,
+    failed: bool,
+) -> StripTileStyle {
+    StripTileStyle {
+        selected: index == selected,
+        status: strip_tile_status_with_failure(provider_attached, frame, failed),
     }
 }
 
@@ -286,7 +316,13 @@ pub fn render_file_navigator_strip(
             continue;
         };
         let frame = ui.thumbnail_frames.get(path);
-        let style = strip_tile_style(index, selected, ui.thumbnail_pool_attached, frame);
+        let style = strip_tile_style_with_failure(
+            index,
+            selected,
+            ui.thumbnail_pool_attached,
+            frame,
+            ui.thumbnail_failures.contains(path),
+        );
         strip = strip.child(render_strip_tile(index, frame, style, layout, palette, cx));
     }
     Some(strip.into_any_element())
@@ -355,5 +391,45 @@ mod tests {
         assert_eq!(fit_thumbnail_dimensions(200, 400, 160, 120), (60, 120));
         assert_eq!(fit_thumbnail_dimensions(0, 400, 160, 120), (0, 0));
         assert_eq!(fit_thumbnail_dimensions(20, 10, 0, 10), (0, 0));
+    }
+
+    #[test]
+    fn strip_tile_status_with_failure_maps_failed_to_unavailable_and_prefers_valid_frame() {
+        let valid = ThumbnailFrame {
+            width: 1,
+            height: 1,
+            rgba8: std::sync::Arc::from([10_u8, 20, 30, 255]),
+        };
+        let invalid = ThumbnailFrame {
+            width: 2,
+            height: 2,
+            rgba8: std::sync::Arc::from([0_u8; 4]),
+        };
+        assert_eq!(
+            strip_tile_status_with_failure(true, None, true),
+            StripTileStatus::Unavailable
+        );
+        assert_eq!(
+            strip_tile_status_with_failure(true, Some(&invalid), true),
+            StripTileStatus::Unavailable
+        );
+        assert_eq!(
+            strip_tile_status_with_failure(true, Some(&valid), true),
+            StripTileStatus::Ready
+        );
+        assert_eq!(
+            strip_tile_status_with_failure(true, None, false),
+            StripTileStatus::Decoding
+        );
+        assert_eq!(
+            strip_tile_status_with_failure(false, None, true),
+            StripTileStatus::Unavailable
+        );
+        let failed_style = strip_tile_style_with_failure(4, 3, true, None, true);
+        assert!(!failed_style.selected);
+        assert_eq!(failed_style.status, StripTileStatus::Unavailable);
+        let ready_style = strip_tile_style_with_failure(3, 3, true, Some(&valid), true);
+        assert!(ready_style.selected);
+        assert_eq!(ready_style.status, StripTileStatus::Ready);
     }
 }

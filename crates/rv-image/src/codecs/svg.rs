@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 use rv_core::{DecodedImage, FormatKind, ImageError};
 
 use super::HeaderInfo;
+use crate::DecodeLimits;
 
 /// Reduced XML nesting cap (usvg default is 1024).
 const SVG_MAX_DEPTH: u32 = 32;
@@ -52,7 +53,10 @@ fn render_tree(bytes: &[u8]) -> Result<resvg::usvg::Tree, ImageError> {
         .map_err(|error| ImageError::Decode(format!("invalid SVG: {error}")))
 }
 
-fn tree_dimensions(tree: &resvg::usvg::Tree) -> Result<(u32, u32), ImageError> {
+fn tree_dimensions(
+    tree: &resvg::usvg::Tree,
+    limits: DecodeLimits,
+) -> Result<(u32, u32), ImageError> {
     let size = tree.size();
     let width = size.width();
     let height = size.height();
@@ -70,17 +74,17 @@ fn tree_dimensions(tree: &resvg::usvg::Tree) -> Result<(u32, u32), ImageError> {
     }
     let width = width as u32;
     let height = height as u32;
-    crate::check_dimensions(width, height)?;
+    crate::check_dimensions_with(width, height, limits)?;
     Ok((width, height))
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
+pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
     let tree = render_tree(bytes)?;
-    let (width, height) = tree_dimensions(&tree)?;
+    let (width, height) = tree_dimensions(&tree, limits)?;
     let rgba_bytes = u64::from(width)
         .saturating_mul(u64::from(height))
         .saturating_mul(4);
-    crate::check_memory(width, height, rgba_bytes)?;
+    crate::check_memory_with(width, height, rgba_bytes, limits)?;
 
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).ok_or_else(|| {
         ImageError::TooLarge(format!("cannot allocate SVG pixmap for {width}x{height}"))
@@ -114,7 +118,7 @@ pub(crate) fn probe_header(bytes: &[u8]) -> HeaderInfo {
     let Ok(tree) = render_tree(bytes) else {
         return HeaderInfo::default();
     };
-    match tree_dimensions(&tree) {
+    match tree_dimensions(&tree, DecodeLimits::DEFAULT) {
         Ok((width, height)) => HeaderInfo::with_dims(width, height),
         Err(_) => HeaderInfo::default(),
     }

@@ -2,7 +2,7 @@
 //! Shared UI chrome/dialog state and action vocabulary bridging `chrome`, `modes`, `dialogs`,
 //! and [`crate::ViewerShell`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use rv_core::{Command, LoadState, UpdateInfo, UpdateNotes, ViewSnapshot};
@@ -93,6 +93,8 @@ pub struct ShellUiState {
     pub thumbnail_pool_attached: bool,
     /// Ready thumbnail frames captured for the current filmstrip request window.
     pub thumbnail_frames: BTreeMap<PathBuf, ThumbnailFrame>,
+    /// Paths whose thumbnail decode failed for the current filmstrip request window.
+    pub thumbnail_failures: BTreeSet<PathBuf>,
 }
 
 impl ShellUiState {

@@ -12,6 +12,7 @@
 use rv_core::{DecodedImage, FormatKind, ImageError};
 
 use super::HeaderInfo;
+use crate::DecodeLimits;
 
 const PSD_HEADER_LEN: usize = 26;
 
@@ -46,7 +47,7 @@ fn skip_length_prefixed_section(bytes: &[u8], offset: usize) -> Result<usize, Im
     Ok(end)
 }
 
-fn validate_psd(bytes: &[u8]) -> Result<(u32, u32, usize), ImageError> {
+fn validate_psd(bytes: &[u8], limits: DecodeLimits) -> Result<(u32, u32, usize), ImageError> {
     if bytes.len() < PSD_HEADER_LEN {
         return Err(ImageError::Decode("truncated PSD header".into()));
     }
@@ -82,7 +83,7 @@ fn validate_psd(bytes: &[u8]) -> Result<(u32, u32, usize), ImageError> {
         be_u32(bytes, 14).ok_or_else(|| ImageError::Decode("truncated PSD height".into()))?;
     let width =
         be_u32(bytes, 18).ok_or_else(|| ImageError::Decode("truncated PSD width".into()))?;
-    crate::check_dimensions(width, height)?;
+    crate::check_dimensions_with(width, height, limits)?;
 
     let depth =
         be_u16(bytes, 22).ok_or_else(|| ImageError::Decode("truncated PSD depth".into()))?;
@@ -180,7 +181,7 @@ fn validate_psd(bytes: &[u8]) -> Result<(u32, u32, usize), ImageError> {
     let native_bytes = u64::from(width)
         .saturating_mul(u64::from(height))
         .saturating_mul(u64::from(channels));
-    crate::check_memory(width, height, native_bytes)?;
+    crate::check_memory_with(width, height, native_bytes, limits)?;
     Ok((width, height, image_data_start))
 }
 
@@ -211,8 +212,8 @@ fn sanitize_psd_for_composite(
     Ok(sanitized)
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
-    let (width, height, image_data_start) = validate_psd(bytes)?;
+pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
+    let (width, height, image_data_start) = validate_psd(bytes, limits)?;
     let sanitized = sanitize_psd_for_composite(bytes, image_data_start)?;
     let psd = psd::Psd::from_bytes(&sanitized)
         .map_err(|error| ImageError::Decode(format!("PSD parse error: {error}")))?;

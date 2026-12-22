@@ -216,12 +216,30 @@ impl ThumbnailFrame {
     }
 }
 
+/// Result of querying the thumbnail provider for one filmstrip tile.
+#[derive(Debug, Clone)]
+pub enum ThumbnailOutcome {
+    /// The thumbnail is not ready yet.
+    Pending,
+    /// A thumbnail frame is available for the path.
+    Ready(ThumbnailFrame),
+    /// Thumbnail decoding failed and the file stamp is unchanged.
+    Failed,
+}
+
 /// Bounded background thumbnail cache port injected by `rv-app` (E-4 wires `ThumbnailPool`).
 pub trait ThumbnailProvider: Send + Sync {
     /// Enqueue thumbnails for the current visible window under `generation`.
     fn request_window(&self, generation: u64, paths: Vec<PathBuf>);
     /// Return a cached thumbnail frame if already decoded for `path`.
     fn get_if_ready(&self, path: &Path) -> Option<ThumbnailFrame>;
+    /// Return the thumbnail outcome, including explicit decode failures when available.
+    fn get_outcome(&self, path: &Path) -> ThumbnailOutcome {
+        match self.get_if_ready(path) {
+            Some(frame) => ThumbnailOutcome::Ready(frame),
+            None => ThumbnailOutcome::Pending,
+        }
+    }
     /// Discard queued work older than `generation`.
     fn cancel_older_than(&self, generation: u64);
 }

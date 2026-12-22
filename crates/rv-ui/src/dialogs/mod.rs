@@ -33,7 +33,8 @@ pub use file_navigator_strip::{
     FILE_NAV_STRIP_REQUEST_MARGIN, FILE_NAV_STRIP_WINDOW_SIZE, STRIP_NARROW_WIDTH_PX, StripLayout,
     StripTileStatus, StripTileStyle, compute_strip_window, fit_thumbnail_dimensions,
     render_file_navigator_strip, strip_layout, strip_request_paths, strip_request_range,
-    strip_tile_status, strip_tile_style,
+    strip_tile_status, strip_tile_status_with_failure, strip_tile_style,
+    strip_tile_style_with_failure,
 };
 pub use group_labels::{
     PairedBadge, linked_companions_for_path, linked_operation_file_names, paired_badge_for_path,

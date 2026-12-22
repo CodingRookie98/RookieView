@@ -15,6 +15,7 @@ use std::thread::{self, JoinHandle};
 
 use rv_core::DecodedImage;
 
+use crate::DecodeLimits;
 use crate::prefetch::FileStamp;
 
 /// Default memory budget for [`ThumbnailPool`]: 64 MiB of cached RGBA8 thumbnail pixels.
@@ -166,6 +167,30 @@ struct CacheEntry {
     stamp: FileStamp,
 }
 
+const MAX_FAILED_ENTRIES: usize = 1024;
+
+/// Result of querying a thumbnail path in the bounded pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThumbnailLookup {
+    /// No ready thumbnail and no current cached failure.
+    Pending,
+    /// A valid thumbnail is ready for the current file stamp.
+    Ready(Arc<ThumbnailImage>),
+    /// Decoding previously failed and the file stamp is unchanged.
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FailedEntry {
+    stamp: Option<FileStamp>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum LookupSnapshot {
+    Ready(FileStamp),
+    Failed(Option<FileStamp>),
+}
+
 #[derive(Debug)]
 struct PoolState {
     shutdown: bool,
@@ -175,10 +200,13 @@ struct PoolState {
     lru: VecDeque<CacheEntry>,
     cached_bytes: usize,
     budget_bytes: usize,
+    failed: HashMap<PathBuf, FailedEntry>,
+    failed_order: VecDeque<PathBuf>,
+    decode_limits: DecodeLimits,
 }
 
 impl PoolState {
-    fn new(budget_bytes: usize) -> Self {
+    fn new(budget_bytes: usize, decode_limits: DecodeLimits) -> Self {
         Self {
             shutdown: false,
             min_valid_gen: 0,
@@ -187,6 +215,9 @@ impl PoolState {
             lru: VecDeque::new(),
             cached_bytes: 0,
             budget_bytes,
+            failed: HashMap::new(),
+            failed_order: VecDeque::new(),
+            decode_limits,
         }
     }
 
@@ -198,47 +229,27 @@ impl PoolState {
         }
     }
 
-    fn touch_lru(&mut self, path: &Path) -> bool {
-        let Some(pos) = self.lru.iter().position(|entry| entry.path == path) else {
-            return false;
-        };
-        let current = FileStamp::from_path(path);
-        let matches = self
-            .lru
-            .get(pos)
-            .is_some_and(|entry| entry.stamp.matches(current));
-        if !matches {
-            self.evict_path(path);
-            return false;
+    fn remove_failed(&mut self, path: &Path) {
+        if self.failed.remove(path).is_some() {
+            self.failed_order.retain(|candidate| candidate != path);
         }
-        if let Some(entry) = self.lru.remove(pos) {
-            self.lru.push_back(entry);
-        }
-        true
     }
 
-    fn get_ready(&mut self, path: &Path) -> Option<Arc<ThumbnailImage>> {
-        let pos = self.lru.iter().position(|entry| entry.path == path)?;
-        let current = FileStamp::from_path(path);
-        let matches = self
-            .lru
-            .get(pos)
-            .is_some_and(|entry| entry.stamp.matches(current));
-        if !matches {
-            self.evict_path(path);
-            return None;
+    fn insert_failed(&mut self, path: PathBuf, entry: FailedEntry) {
+        self.remove_failed(&path);
+        while self.failed.len() >= MAX_FAILED_ENTRIES {
+            let Some(oldest) = self.failed_order.pop_front() else {
+                self.failed.clear();
+                break;
+            };
+            self.failed.remove(&oldest);
         }
-        let entry = self.lru.remove(pos)?;
-        let thumbnail = Arc::clone(&entry.thumbnail);
-        self.lru.push_back(entry);
-        Some(thumbnail)
+        self.failed_order.push_back(path.clone());
+        self.failed.insert(path, entry);
     }
 
     fn insert_lru(&mut self, path: PathBuf, thumbnail: Arc<ThumbnailImage>, stamp: FileStamp) {
         self.evict_path(&path);
-        if !stamp.matches(FileStamp::from_path(&path)) {
-            return;
-        }
         let bytes = thumbnail.byte_len();
         if bytes == 0 || bytes > self.budget_bytes || self.budget_bytes == 0 {
             return;
@@ -289,17 +300,36 @@ impl Default for ThumbnailPool {
 impl ThumbnailPool {
     /// Construct a pool with the default `160x120` slot and a `budget_bytes` LRU byte cap.
     pub fn new(budget_bytes: usize) -> Self {
-        Self::with_slot(
+        Self::with_options(
             budget_bytes,
             DEFAULT_THUMBNAIL_SLOT_WIDTH,
             DEFAULT_THUMBNAIL_SLOT_HEIGHT,
+            DecodeLimits::THUMBNAIL,
+            None,
         )
     }
 
     /// Construct a pool with an explicit target slot and LRU byte cap.
     pub fn with_slot(budget_bytes: usize, slot_width: u32, slot_height: u32) -> Self {
+        Self::with_options(
+            budget_bytes,
+            slot_width,
+            slot_height,
+            DecodeLimits::THUMBNAIL,
+            None,
+        )
+    }
+
+    /// Construct a pool with explicit decode limits and an optional per-worker initializer.
+    pub fn with_options(
+        budget_bytes: usize,
+        slot_width: u32,
+        slot_height: u32,
+        decode_limits: DecodeLimits,
+        worker_init: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Self {
         let inner = Arc::new(PoolInner {
-            state: Mutex::new(PoolState::new(budget_bytes)),
+            state: Mutex::new(PoolState::new(budget_bytes, decode_limits)),
             cv: Condvar::new(),
             slot_width,
             slot_height,
@@ -307,9 +337,15 @@ impl ThumbnailPool {
         let mut workers = Vec::with_capacity(WORKER_COUNT);
         for idx in 0..WORKER_COUNT {
             let worker_inner = Arc::clone(&inner);
+            let worker_init = worker_init.clone();
             if let Ok(handle) = thread::Builder::new()
                 .name(format!("rv-thumb-{idx}"))
-                .spawn(move || worker_loop(worker_inner))
+                .spawn(move || {
+                    if let Some(init) = worker_init {
+                        init();
+                    }
+                    worker_loop(worker_inner);
+                })
             {
                 workers.push(handle);
             }
@@ -326,6 +362,28 @@ impl ThumbnailPool {
     /// generation; queued jobs from older generations are discarded and stale in-flight results
     /// are dropped on completion.
     pub fn request_window(&self, generation: u64, paths: Vec<PathBuf>) {
+        let snapshots = {
+            let state = lock_state(&self.inner.state);
+            if state.shutdown || generation < state.min_valid_gen {
+                return;
+            }
+            let mut snapshots = HashMap::new();
+            for path in &paths {
+                if snapshots.contains_key(path) {
+                    continue;
+                }
+                if let Some(entry) = state.lru.iter().find(|entry| entry.path == *path) {
+                    snapshots.insert(path.clone(), LookupSnapshot::Ready(entry.stamp));
+                } else if let Some(entry) = state.failed.get(path) {
+                    snapshots.insert(path.clone(), LookupSnapshot::Failed(entry.stamp));
+                }
+            }
+            snapshots
+        };
+        let current_stamps: HashMap<PathBuf, Option<FileStamp>> = snapshots
+            .keys()
+            .map(|path| (path.clone(), FileStamp::from_path(path)))
+            .collect();
         let mut state = lock_state(&self.inner.state);
         if state.shutdown || generation < state.min_valid_gen {
             return;
@@ -336,7 +394,55 @@ impl ThumbnailPool {
         }
         let mut queued_any = false;
         for path in paths {
-            if state.touch_lru(&path) {
+            let should_enqueue = match snapshots.get(&path).copied() {
+                Some(LookupSnapshot::Ready(cached_stamp)) => {
+                    if let Some(pos) = state.lru.iter().position(|entry| entry.path == path) {
+                        if state.lru.get(pos).map(|entry| entry.stamp) != Some(cached_stamp) {
+                            false
+                        } else {
+                            let current = current_stamps.get(&path).copied().flatten();
+                            if cached_stamp.matches(current) {
+                                if let Some(entry) = state.lru.remove(pos) {
+                                    state.lru.push_back(entry);
+                                }
+                                false
+                            } else {
+                                state.evict_path(&path);
+                                true
+                            }
+                        }
+                    } else {
+                        !state.failed.contains_key(&path)
+                            && !state.lru.iter().any(|entry| entry.path == path)
+                    }
+                }
+                Some(LookupSnapshot::Failed(cached_stamp)) => {
+                    if let Some(entry_stamp) = state.failed.get(&path).map(|entry| entry.stamp) {
+                        if entry_stamp != cached_stamp {
+                            false
+                        } else {
+                            let current = current_stamps.get(&path).copied().flatten();
+                            let still_failed = match cached_stamp {
+                                Some(stamp) => stamp.matches(current),
+                                None => current.is_none(),
+                            };
+                            if still_failed {
+                                false
+                            } else {
+                                state.remove_failed(&path);
+                                true
+                            }
+                        }
+                    } else {
+                        !state.lru.iter().any(|entry| entry.path == path)
+                    }
+                }
+                None => {
+                    !state.failed.contains_key(&path)
+                        && !state.lru.iter().any(|entry| entry.path == path)
+                }
+            };
+            if !should_enqueue {
                 continue;
             }
             if state
@@ -361,8 +467,85 @@ impl ThumbnailPool {
     ///
     /// A changed or missing file evicts its stale entry and returns `None`.
     pub fn get_if_ready(&self, path: &Path) -> Option<Arc<ThumbnailImage>> {
+        let cached_stamp = {
+            let state = lock_state(&self.inner.state);
+            state
+                .lru
+                .iter()
+                .find(|entry| entry.path == path)
+                .map(|entry| entry.stamp)?
+        };
+        let current = FileStamp::from_path(path);
         let mut state = lock_state(&self.inner.state);
-        state.get_ready(path)
+        let pos = state.lru.iter().position(|entry| entry.path == path)?;
+        if state.lru.get(pos).map(|entry| entry.stamp) != Some(cached_stamp) {
+            return None;
+        }
+        if !cached_stamp.matches(current) {
+            state.evict_path(path);
+            return None;
+        }
+        let entry = state.lru.remove(pos)?;
+        let thumbnail = Arc::clone(&entry.thumbnail);
+        state.lru.push_back(entry);
+        Some(thumbnail)
+    }
+
+    /// Return the ready, failed, or pending state for `path` after a lock-free file stamp check.
+    pub fn get_outcome(&self, path: &Path) -> ThumbnailLookup {
+        let snapshot = {
+            let state = lock_state(&self.inner.state);
+            if let Some(entry) = state.lru.iter().find(|entry| entry.path == path) {
+                Some(LookupSnapshot::Ready(entry.stamp))
+            } else {
+                state
+                    .failed
+                    .get(path)
+                    .map(|entry| LookupSnapshot::Failed(entry.stamp))
+            }
+        };
+        let Some(snapshot) = snapshot else {
+            return ThumbnailLookup::Pending;
+        };
+        let current = FileStamp::from_path(path);
+        let mut state = lock_state(&self.inner.state);
+        match snapshot {
+            LookupSnapshot::Ready(cached_stamp) => {
+                let Some(pos) = state.lru.iter().position(|entry| entry.path == path) else {
+                    return ThumbnailLookup::Pending;
+                };
+                if state.lru.get(pos).map(|entry| entry.stamp) != Some(cached_stamp) {
+                    return ThumbnailLookup::Pending;
+                }
+                if !cached_stamp.matches(current) {
+                    state.evict_path(path);
+                    return ThumbnailLookup::Pending;
+                }
+                let Some(entry) = state.lru.remove(pos) else {
+                    return ThumbnailLookup::Pending;
+                };
+                let thumbnail = Arc::clone(&entry.thumbnail);
+                state.lru.push_back(entry);
+                ThumbnailLookup::Ready(thumbnail)
+            }
+            LookupSnapshot::Failed(cached_stamp) => {
+                let Some(entry_stamp) = state.failed.get(path).map(|entry| entry.stamp) else {
+                    return ThumbnailLookup::Pending;
+                };
+                if entry_stamp != cached_stamp {
+                    return ThumbnailLookup::Pending;
+                }
+                let still_failed = match cached_stamp {
+                    Some(stamp) => stamp.matches(current),
+                    None => current.is_none(),
+                };
+                if still_failed {
+                    return ThumbnailLookup::Failed;
+                }
+                state.remove_failed(path);
+                ThumbnailLookup::Pending
+            }
+        }
     }
 
     /// Cancel queued jobs older than `generation`; in-flight results from older generations are
@@ -422,13 +605,16 @@ fn take_next_job(inner: &PoolInner) -> Option<ThumbnailJob> {
 
 fn worker_loop(inner: Arc<PoolInner>) {
     while let Some(job) = take_next_job(&inner) {
-        let stamp = FileStamp::from_path(&job.path).filter(|stamp| stamp.is_trusted());
+        let decode_limits = lock_state(&inner.state).decode_limits;
+        let initial_stamp = FileStamp::from_path(&job.path);
+        let stamp = initial_stamp.filter(|stamp| stamp.is_trusted());
         let result = stamp.and_then(|stamp| {
-            let image = crate::decode_path(&job.path).ok()?;
+            let image = crate::decode_path_with_limits(&job.path, decode_limits).ok()?;
             let thumbnail = make_thumbnail(&image, inner.slot_width, inner.slot_height)?;
             Some((thumbnail, stamp))
         });
-        finish_job(&inner, job, result);
+        let post_stamp = FileStamp::from_path(&job.path);
+        finish_job(&inner, job, result, initial_stamp, post_stamp);
     }
 }
 
@@ -436,6 +622,8 @@ fn finish_job(
     inner: &PoolInner,
     job: ThumbnailJob,
     result: Option<(Arc<ThumbnailImage>, FileStamp)>,
+    initial_stamp: Option<FileStamp>,
+    post_stamp: Option<FileStamp>,
 ) {
     let mut state = lock_state(&inner.state);
     if state.in_flight.get(&job.path) == Some(&job.generation) {
@@ -444,7 +632,52 @@ fn finish_job(
     if state.shutdown || job.generation < state.min_valid_gen {
         return;
     }
-    if let Some((thumbnail, stamp)) = result {
-        state.insert_lru(job.path, thumbnail, stamp);
+    match result {
+        Some((thumbnail, stamp)) => {
+            if stamp.matches(post_stamp) {
+                state.remove_failed(&job.path);
+                state.insert_lru(job.path, thumbnail, stamp);
+            }
+        }
+        None => {
+            state.evict_path(&job.path);
+            state.remove_failed(&job.path);
+            if initial_stamp == post_stamp {
+                match post_stamp {
+                    None => state.insert_failed(job.path, FailedEntry { stamp: None }),
+                    Some(stamp) if stamp.is_trusted() => {
+                        state.insert_failed(job.path, FailedEntry { stamp: Some(stamp) })
+                    }
+                    Some(_) => {}
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finish_job_discards_failure_from_cancelled_generation() {
+        let inner = PoolInner {
+            state: Mutex::new(PoolState::new(1024, DecodeLimits::THUMBNAIL)),
+            cv: Condvar::new(),
+            slot_width: DEFAULT_THUMBNAIL_SLOT_WIDTH,
+            slot_height: DEFAULT_THUMBNAIL_SLOT_HEIGHT,
+        };
+        {
+            let mut state = lock_state(&inner.state);
+            state.min_valid_gen = 2;
+            state.in_flight.insert(PathBuf::from("cancelled.png"), 1);
+        }
+        let job = ThumbnailJob {
+            generation: 1,
+            path: PathBuf::from("cancelled.png"),
+        };
+        finish_job(&inner, job, None, None, None);
+        let state = lock_state(&inner.state);
+        assert!(state.failed.is_empty());
     }
 }

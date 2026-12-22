@@ -6,6 +6,7 @@ use hayro_jpeg2000::{ColorSpace, DecodeSettings, DecoderContext, Image};
 use rv_core::{DecodedImage, FormatKind, ImageError};
 
 use super::HeaderInfo;
+use crate::DecodeLimits;
 
 const JP2_SIGNATURE: &[u8; 12] = b"\x00\x00\x00\x0CjP  \x0D\x0A\x87\x0A";
 const J2K_CODESTREAM_SIGNATURE: &[u8; 4] = b"\xFF\x4F\xFF\x51";
@@ -35,12 +36,12 @@ fn decode_error(context: &str, error: impl std::fmt::Display) -> ImageError {
     ImageError::Decode(format!("JPEG 2000 {context}: {error}"))
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
+pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
     let settings = DecodeSettings::default();
     let image =
         Image::new(bytes, &settings).map_err(|error| decode_error("header error", error))?;
     let (width, height) = (image.width(), image.height());
-    crate::check_dimensions(width, height)?;
+    crate::check_dimensions_with(width, height, limits)?;
 
     let color = color_kind(image.color_space());
     if color == Jp2ColorKind::Other {
@@ -55,7 +56,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
         .checked_mul(u64::from(height))
         .ok_or_else(|| ImageError::TooLarge("JPEG 2000 pixel count overflow".into()))?;
     let native_bytes = pixel_count.saturating_mul(expected_components as u64);
-    crate::check_memory(width, height, native_bytes)?;
+    crate::check_memory_with(width, height, native_bytes, limits)?;
 
     let mut context = DecoderContext::default();
     let decoded = image

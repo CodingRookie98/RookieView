@@ -9,6 +9,7 @@ use rv_core::{DecodedImage, FormatKind, ImageError};
 
 use super::HeaderInfo;
 use super::builtin::decode_with_image_format;
+use crate::DecodeLimits;
 
 const DDS_HEADER_MIN_LEN: usize = 128;
 const DDS_DX10_HEADER_LEN: usize = 148;
@@ -115,7 +116,7 @@ fn classify(fields: &DdsFields) -> Result<&'static str, ImageError> {
     }
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
+pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
     let fields = parse_fields(bytes)?;
     let _variant = classify(&fields)?;
     if fields.flags & DDSD_REQUIRED_FLAGS != DDSD_REQUIRED_FLAGS {
@@ -124,10 +125,10 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<DecodedImage, ImageError> {
             fields.flags
         )));
     }
-    crate::check_dimensions(fields.width, fields.height)?;
+    crate::check_dimensions_with(fields.width, fields.height, limits)?;
     let linear_size = u64::from(fields.width).saturating_mul(u64::from(fields.height));
-    crate::check_memory(fields.width, fields.height, linear_size)?;
-    decode_with_image_format(bytes, FormatKind::Dds, ImageFormat::Dds)
+    crate::check_memory_with(fields.width, fields.height, linear_size, limits)?;
+    decode_with_image_format(bytes, FormatKind::Dds, ImageFormat::Dds, limits)
 }
 
 pub(crate) fn probe_header(bytes: &[u8]) -> HeaderInfo {

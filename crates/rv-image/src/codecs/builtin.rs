@@ -6,6 +6,8 @@ use std::io::Cursor;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
 use rv_core::{DecodedImage, FormatKind, ImageError};
 
+use crate::DecodeLimits;
+
 use super::HeaderInfo;
 use super::header_info_from_decoder;
 
@@ -31,21 +33,25 @@ fn image_format(format: FormatKind) -> Option<ImageFormat> {
     }
 }
 
-pub(crate) fn decode_limits() -> Limits {
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(crate::MAX_DIMENSION);
-    limits.max_image_height = Some(crate::MAX_DIMENSION);
-    limits.max_alloc = Some(crate::MAX_DECODE_ALLOC);
-    limits
+pub(crate) fn decode_limits_for(limits: DecodeLimits) -> Limits {
+    let mut image_limits = Limits::default();
+    image_limits.max_image_width = Some(limits.max_dimension);
+    image_limits.max_image_height = Some(limits.max_dimension);
+    image_limits.max_alloc = Some(limits.max_decode_alloc);
+    image_limits
 }
 
-pub(crate) fn decode(bytes: &[u8], format: FormatKind) -> Result<DecodedImage, ImageError> {
+pub(crate) fn decode(
+    bytes: &[u8],
+    format: FormatKind,
+    limits: DecodeLimits,
+) -> Result<DecodedImage, ImageError> {
     let Some(image_format) = image_format(format) else {
         return Err(ImageError::Unsupported(format!(
             "no built-in decoder for {format:?}"
         )));
     };
-    decode_with_image_format(bytes, format, image_format)
+    decode_with_image_format(bytes, format, image_format, limits)
 }
 
 /// Decode an image-crate format with dimension/memory prechecks before pixel allocation.
@@ -53,11 +59,12 @@ pub(crate) fn decode_with_image_format(
     bytes: &[u8],
     format: FormatKind,
     image_format: ImageFormat,
+    limits: DecodeLimits,
 ) -> Result<DecodedImage, ImageError> {
     let mut reader = ImageReader::with_format(Cursor::new(bytes), image_format);
-    reader.limits(decode_limits());
+    reader.limits(decode_limits_for(limits));
     let decoder = reader.into_decoder().map_err(crate::map_image_error)?;
-    decode_with_decoder(decoder, format)
+    decode_with_decoder(decoder, format, limits)
 }
 
 /// Shared post-header pipeline for any `image::ImageDecoder`:
@@ -65,10 +72,11 @@ pub(crate) fn decode_with_image_format(
 pub(crate) fn decode_with_decoder<D: image::ImageDecoder>(
     mut decoder: D,
     format: FormatKind,
+    limits: DecodeLimits,
 ) -> Result<DecodedImage, ImageError> {
     let (width, height) = decoder.dimensions();
-    crate::check_dimensions(width, height)?;
-    crate::check_memory(width, height, decoder.total_bytes())?;
+    crate::check_dimensions_with(width, height, limits)?;
+    crate::check_memory_with(width, height, decoder.total_bytes(), limits)?;
 
     let orientation = decoder.orientation().map_err(crate::map_image_error)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(crate::map_image_error)?;
@@ -156,7 +164,7 @@ pub(crate) fn probe_header(bytes: &[u8], format: FormatKind) -> HeaderInfo {
 /// Header-only probe through `image::ImageReader`; never reads pixel data.
 pub(crate) fn image_probe_header(bytes: &[u8], image_format: ImageFormat) -> HeaderInfo {
     let mut reader = ImageReader::with_format(Cursor::new(bytes), image_format);
-    reader.limits(decode_limits());
+    reader.limits(decode_limits_for(DecodeLimits::DEFAULT));
     let Ok(decoder) = reader.into_decoder() else {
         return HeaderInfo::default();
     };
