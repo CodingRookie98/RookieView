@@ -233,6 +233,9 @@ impl<T: ManifestTransport> UpdateChecker<T> {
     }
 
     /// Creates an [`UpdateChecker`] pinned to an explicit raw 32-byte Base64 public key.
+    ///
+    /// Production code normally uses [`UpdateChecker::new`] with the compiled-in key; this
+    /// constructor exists for explicit test/debug injection and stays fail-closed on bad keys.
     pub fn with_public_key_b64(transport: T, public_key_b64: &str) -> Self {
         let (public_key, public_key_error) = match decode_public_key_b64(public_key_b64) {
             Ok(key) => (key, None),

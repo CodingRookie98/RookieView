@@ -897,5 +897,20 @@ class GenerateLatestJsonTests(unittest.TestCase):
                     self.assertFalse(Path(str(output_path) + ".sig").exists())
 
 
+class ReleaseWorkflowHardeningTests(unittest.TestCase):
+    def test_release_build_commands_never_enable_override_features(self) -> None:
+        workflow_path = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "release.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        build_lines = [
+            line.strip() for line in workflow.splitlines() if "cargo build --release" in line
+        ]
+        self.assertGreaterEqual(len(build_lines), 2)
+        for line in build_lines:
+            with self.subTest(line=line):
+                self.assertNotIn("--features", line)
+                self.assertNotIn("--all-features", line)
+        self.assertIn("check-release-hardening.ps1", workflow)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -186,6 +186,12 @@ jobs:
       - name: Build release binaries
         run: cargo build --release -p rv-app --locked
 
+      - name: Check release hardening byte scan
+        shell: pwsh
+        run: |
+          & ./scripts/release/check-release-hardening.ps1 -BinDir target/release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Create Linux tarball
         run: |
           set -euo pipefail

@@ -11,6 +11,7 @@ impl Render for ViewerShell {
         // loading/error, and image-ready) so post-update cleanup/seen marking never depend
         // on an image being loaded.
         if let Some(cb) = self.on_first_frame.take() {
+            self.telemetry.mark("first_render_gate");
             cb();
         }
 

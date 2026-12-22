@@ -84,6 +84,15 @@ if (-not (Test-Path -LiteralPath $UpdaterExePath -PathType Leaf)) {
     throw "Portable update helper not found at '$UpdaterExePath'. Build the rv-app package to produce all binaries."
 }
 
+$HardeningScript = Join-Path $PSScriptRoot "check-release-hardening.ps1"
+if (-not (Test-Path -LiteralPath $HardeningScript -PathType Leaf)) {
+    throw "Release hardening gate script missing: '$HardeningScript'"
+}
+& $HardeningScript -BinDir (Split-Path -Parent $ResolvedExePath)
+if ($LASTEXITCODE -ne 0) {
+    throw "Release hardening byte scan failed with exit code $LASTEXITCODE"
+}
+
 if ([string]::IsNullOrWhiteSpace($OutputDir)) {
     $OutputDir = Join-Path $RepoRoot "dist"
 }

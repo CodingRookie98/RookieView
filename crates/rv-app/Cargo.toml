@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 default-run = "rookieview"
 
+[features]
+default = []
+test-update-override = []
+
 [[bin]]
 name = "rookieview"
 path = "src/main.rs"

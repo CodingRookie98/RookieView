@@ -2,7 +2,12 @@
 //! RookieView binary composition root.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(all(not(debug_assertions), feature = "test-update-override"))]
+compile_error!("feature `test-update-override` must never be enabled in release builds");
+
 mod timing;
+#[cfg(all(debug_assertions, feature = "test-update-override"))]
+mod updater_test_override;
 #[cfg(target_os = "windows")]
 mod win32_window;
 
@@ -19,10 +24,9 @@ use gpui_platform::application;
 use rv_app::logging::{init_logging, install_panic_hook, redact_path_for_log};
 use rv_app::persistence::{ConfigStore, record_last_seen_version};
 use rv_app::platform::paths::resolve_app_paths;
-use rv_app::updater::{
-    UpdateChecker, UreqTransport, cleanup_after_update, cleanup_partial_downloads,
-    detect_install_kind,
-};
+#[cfg(not(all(debug_assertions, feature = "test-update-override")))]
+use rv_app::updater::{UpdateChecker, UreqTransport};
+use rv_app::updater::{cleanup_after_update, cleanup_partial_downloads, detect_install_kind};
 use rv_app::updater_runtime::{
     SingleInstanceHandle, acquire_single_instance, apply_update as apply_update_runtime,
     restart_app as restart_app_runtime, start_update_download as start_download_runtime,
@@ -58,6 +62,13 @@ use surface_provider::{GpuInitCell, make_surface_poller};
 #[cfg(test)]
 #[path = "main_tests.rs"]
 mod tests;
+
+fn timing_env_enabled() -> bool {
+    match std::env::var_os("RV_TIMING") {
+        Some(value) => !value.is_empty() && value != "0",
+        None => false,
+    }
+}
 
 fn open_document_list(path: &Path) -> Result<DocumentList, ImageError> {
     if path.is_dir() {
@@ -112,9 +123,16 @@ fn spawn_initial_prefetch(
     if std::thread::Builder::new()
         .name("rv-initial-decode".into())
         .spawn(move || {
+            let timing_enabled = timing_env_enabled();
+            if timing_enabled {
+                eprintln!("[rv-timing] initial_decode_start");
+            }
             let started = Instant::now();
             let decoded = decoder.decode_path(&path).map(Arc::new);
             let decode_ms = started.elapsed().as_secs_f64() * 1000.0;
+            if timing_enabled {
+                eprintln!("[rv-timing] initial_decode_done decode_ms={decode_ms:.1}");
+            }
             let _ = tx.send((decoded, decode_ms));
         })
         .is_err()
@@ -196,6 +214,7 @@ fn open_viewer_window(
 ) {
     let bounds = Bounds::centered(None, size(px(1200.0), px(800.0)), cx);
     let bookmarks = runtime.store.load_bookmarks();
+    runtime.timing.mark("after_bookmarks_load");
     let (mut session, effects, prefetched) = match initial_state {
         Some(triple) => triple,
         None => {
@@ -335,6 +354,20 @@ fn open_viewer_window(
     .detach_and_log_err(cx);
 }
 
+#[cfg(all(debug_assertions, feature = "test-update-override"))]
+fn build_update_checker() -> UpdateCheckerFn {
+    Arc::new(|app_cfg: &AppConfig, manual: bool| {
+        updater_test_override::check_update(env!("CARGO_PKG_VERSION"), app_cfg, manual)
+    })
+}
+
+#[cfg(not(all(debug_assertions, feature = "test-update-override")))]
+fn build_update_checker() -> UpdateCheckerFn {
+    Arc::new(|app_cfg: &AppConfig, manual: bool| {
+        UpdateChecker::new(UreqTransport).check(env!("CARGO_PKG_VERSION"), app_cfg, manual)
+    })
+}
+
 fn main() {
     rv_app::platform::console::attach_parent_console();
     let cli = parse_cli_args(std::env::args().skip(1));
@@ -350,6 +383,7 @@ fn main() {
     let timing = Rc::new(TimingTrace::start());
 
     let single_instance: SingleInstanceHandle = acquire_single_instance();
+    timing.mark("after_single_instance");
     let exe_path = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("rookieview.exe"));
     let app_paths = resolve_app_paths(&exe_path);
     let install_kind = detect_install_kind(&exe_path, &app_paths);
@@ -370,6 +404,7 @@ fn main() {
     let loaded_config = load_info.config;
     let prior_last_seen = loaded_config.last_seen_version.clone();
     let mut cfg = apply_profile_override(loaded_config, cli.profile_override);
+    timing.mark("after_config_load");
     let current_version = env!("CARGO_PKG_VERSION");
     let startup_whats_new = decide_whats_new_presentation(
         current_version,
@@ -388,7 +423,9 @@ fn main() {
             None
         }
     };
+    timing.mark("after_logging_init");
     let heif_availability = rv_app::platform::wic_heif::probe_heif_availability();
+    timing.mark("after_wic_probe");
     log::info!("HEIF/HEIC runtime availability: {heif_availability:?}");
     let seen_marker_needed = prior_last_seen.as_deref() != Some(current_version);
     if seen_marker_needed {
@@ -427,6 +464,7 @@ fn main() {
     );
     let (session, initial_effects) =
         build_session_for_path(cli.target_path.as_deref(), &cfg, effective_debug);
+    timing.mark("after_session_build");
     let prefetched = spawn_initial_prefetch(&initial_effects, &decoder);
 
     let prefetch_bytes = usize::try_from(cfg.prefetch_budget_mib)
@@ -439,9 +477,7 @@ fn main() {
     let metadata_extractor: Arc<dyn MetadataExtractor> = Arc::new(ExifMetadataExtractor);
     let animation_opener: Arc<dyn AnimationOpener> = Arc::new(DefaultAnimationOpener);
 
-    let update_checker: UpdateCheckerFn = Arc::new(|app_cfg, manual| {
-        UpdateChecker::new(UreqTransport).check(env!("CARGO_PKG_VERSION"), app_cfg, manual)
-    });
+    let update_checker: UpdateCheckerFn = build_update_checker();
 
     let in_app_updates_supported = install_kind.supports_in_app_update();
     let start_update_download: Option<StartUpdateDownloadFn> = if in_app_updates_supported {
@@ -515,7 +551,11 @@ fn main() {
     let _ = std::thread::Builder::new()
         .name("rv-deferred-init".into())
         .spawn(move || {
+            let timing_enabled = timing_env_enabled();
             let _ = startup_gate_rx.recv_timeout(Duration::from_millis(2000));
+            if timing_enabled {
+                eprintln!("[rv-timing] deferred_gate_released");
+            }
             std::thread::sleep(Duration::from_millis(30));
 
             if let Some(tx) = update_tx {
@@ -528,9 +568,17 @@ fn main() {
                     });
             }
 
+            let wgpu_started = Instant::now();
+            if timing_enabled {
+                eprintln!("[rv-timing] wgpu_init_start");
+            }
             let result = WgpuGpuContext::new()
                 .map(Arc::new)
                 .map_err(|err| err.to_string());
+            if timing_enabled {
+                let elapsed_ms = wgpu_started.elapsed().as_secs_f64() * 1000.0;
+                eprintln!("[rv-timing] wgpu_init_done elapsed_ms={elapsed_ms:.1}");
+            }
             let _ = gpu_cell_bg.set(result);
         });
 
@@ -569,7 +617,9 @@ fn main() {
     let single_for_quit = Arc::clone(&single_instance);
     let exe_for_quit = exe_path;
 
+    timing.mark("before_app_run");
     application().run(move |cx: &mut App| {
+        runtime.timing.mark("app_run_entered");
         cx.on_app_quit(move |_cx| {
             let auto_apply_mode = config_for_quit
                 .lock()

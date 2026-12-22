@@ -11,7 +11,8 @@ param(
     [ValidateRange(1, 20)][int]$Runs = 3,
     [string]$OutFile = 'scripts/qa/out/v010-smoke.json',
     [ValidateRange(1, 600000)][int]$TimeoutMs = 30000,
-    [ValidateRange(1, 1000)][int]$PollMs = 10
+    [ValidateRange(1, 1000)][int]$PollMs = 10,
+    [ValidateRange(0, 600000)][int]$CooldownMs = 0
 )
 
 Set-StrictMode -Version 2.0
@@ -114,6 +115,7 @@ try {
         $stderrPath = Join-Path $tempDir ("launch{0}.stderr.txt" -f $i)
         $proc = $null
         $ffMs = $null
+        $wallMs = $null
         $peakBytes = [int64]0
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
         try {
@@ -123,6 +125,7 @@ try {
                 $m = $script:FirstFrameRegex.Match($errTxt)
                 if ($m.Success) {
                     $ffMs = ConvertTo-InvariantDouble -Text $m.Groups[1].Value
+                    $wallMs = [math]::Round($sw.Elapsed.TotalMilliseconds, 1)
                     $t03Values.Add($ffMs)
                     break
                 }
@@ -143,10 +146,21 @@ try {
                 try { $proc.Dispose() } catch { }
             }
         }
+        $rawStderr = if (Test-Path -LiteralPath $stderrPath) { Read-SharedText -Path $stderrPath } else { '' }
+        $timingEvents = @(
+            [regex]::Matches($rawStderr, '(?m)^\[rv-timing\]\s+(.+?)\s*$') |
+                ForEach-Object { $_.Groups[1].Value }
+        )
         $launchRuns += [ordered]@{
             run = $i
             firstFrameMs = $ffMs
+            wallSpawnToFirstFrameMs = $wallMs
             peakWorkingSetMiB = [math]::Round($peakBytes / 1048576.0, 2)
+            timingEvents = $timingEvents
+            rawStderr = $rawStderr
+        }
+        if ($CooldownMs -gt 0 -and $i -lt $Runs) {
+            Start-Sleep -Milliseconds $CooldownMs
         }
     }
 
