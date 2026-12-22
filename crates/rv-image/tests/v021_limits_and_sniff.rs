@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use rv_core::{FormatKind, ImageError};
-use rv_image::decode_bytes;
+use rv_image::{DecodeLimits, decode_bytes, decode_bytes_with_limits};
 
 fn push_bits_le(bits: &mut Vec<u8>, value: u32, count: usize) {
     for idx in 0..count {
@@ -75,5 +75,37 @@ fn jxl_header_only_16mp_vardct_budget_is_rejected_as_too_large() {
     assert!(
         matches!(result, Err(ImageError::TooLarge(_))),
         "16 MP without a trusted frame header must fall back to 32 B/px and fail closed: {result:?}"
+    );
+}
+
+#[test]
+fn jxl_rgba16_output_buffer_is_counted_in_precheck() {
+    let bytes = fixture_bytes("good/jxl/rgba16_modular_32x32.jxl");
+    let image = decode_bytes(&bytes, Some(FormatKind::Jxl)).expect("decode rgba16 jxl fixture");
+    assert_eq!((image.width, image.height), (32, 32));
+    let limits = DecodeLimits {
+        max_decode_alloc: 30_000,
+        ..DecodeLimits::DEFAULT
+    };
+    let result = decode_bytes_with_limits(&bytes, Some(FormatKind::Jxl), limits);
+    assert!(
+        matches!(result, Err(ImageError::TooLarge(_))),
+        "32x32 Modular Rgba16 needs 32 B/px including output overhead and must fail closed: {result:?}"
+    );
+}
+
+#[test]
+fn jxl_rgbaf32_output_buffer_is_counted_in_precheck() {
+    let bytes = fixture_bytes("good/jxl/rgba_f32_modular_32x32.jxl");
+    let image = decode_bytes(&bytes, Some(FormatKind::Jxl)).expect("decode float rgba jxl fixture");
+    assert_eq!((image.width, image.height), (32, 32));
+    let limits = DecodeLimits {
+        max_decode_alloc: 30_000,
+        ..DecodeLimits::DEFAULT
+    };
+    let result = decode_bytes_with_limits(&bytes, Some(FormatKind::Jxl), limits);
+    assert!(
+        matches!(result, Err(ImageError::TooLarge(_))),
+        "32x32 Modular Rgba32F needs 40 B/px including output overhead and must fail closed: {result:?}"
     );
 }

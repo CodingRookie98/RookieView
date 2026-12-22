@@ -19,7 +19,7 @@ use crate::theme::{APP_REPO_URL, ThemePalette};
 use crate::ui_actions::{ShellUiState, UiAction};
 
 /// Compile-time embedded release notes so What's New works fully offline.
-pub const EMBEDDED_RELEASE_NOTES_JSON: &str = include_str!("../../../../release-notes/v0.2.0.json");
+pub const EMBEDDED_RELEASE_NOTES_JSON: &str = include_str!("../../../../release-notes/v0.2.1.json");
 
 #[derive(Debug, Clone, Default, Deserialize)]
 struct LocalizedNotesDto {

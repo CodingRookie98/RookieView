@@ -2,7 +2,9 @@
 
 use std::error::Error;
 use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
+use std::path::Path;
+use std::path::PathBuf;
 
 use rv_app::persistence::ConfigStore;
 use rv_app::platform::resolve_app_paths;

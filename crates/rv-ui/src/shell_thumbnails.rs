@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Non-render scheduling helpers: paired-file candidate cache and thumbnail filmstrip polling.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{AsyncApp, Context, WeakEntity};
 
-use super::{ThumbnailOutcome, ViewerShell};
+use super::{ThumbnailFrame, ThumbnailOutcome, ViewerShell};
 use crate::dialogs::file_navigator_strip::{
     compute_strip_window, strip_request_paths, strip_request_range,
 };
@@ -16,6 +16,27 @@ use crate::ui_actions::UiModalKind;
 
 fn accept_paired_scan(generation: u64, current_generation: u64, grouped: bool) -> bool {
     grouped && generation == current_generation
+}
+
+fn apply_thumbnail_outcome(
+    frames: &mut BTreeMap<PathBuf, ThumbnailFrame>,
+    failures: &mut BTreeSet<PathBuf>,
+    path: &Path,
+    outcome: ThumbnailOutcome,
+) -> bool {
+    match outcome {
+        ThumbnailOutcome::Ready(frame) if frame.is_valid() => {
+            let removed_failure = failures.remove(path);
+            let inserted = frames.insert(path.to_path_buf(), frame).is_none();
+            removed_failure || inserted
+        }
+        ThumbnailOutcome::Ready(_) | ThumbnailOutcome::Failed => {
+            let removed_frame = frames.remove(path).is_some();
+            let inserted_failure = failures.insert(path.to_path_buf());
+            removed_frame || inserted_failure
+        }
+        ThumbnailOutcome::Pending => failures.remove(path),
+    }
 }
 
 impl ViewerShell {
@@ -148,23 +169,22 @@ impl ViewerShell {
             let Some(path) = snap.files.get(index) else {
                 continue;
             };
-            if self.ui_state.thumbnail_frames.contains_key(path)
-                || self.ui_state.thumbnail_failures.contains(path)
-            {
+            if self.ui_state.thumbnail_frames.contains_key(path) {
                 continue;
             }
-            match pool.get_outcome(path) {
-                ThumbnailOutcome::Ready(frame) if frame.is_valid() => {
-                    self.ui_state.thumbnail_failures.remove(path);
-                    self.ui_state.thumbnail_frames.insert(path.clone(), frame);
-                    changed = true;
-                }
-                ThumbnailOutcome::Ready(_) | ThumbnailOutcome::Failed => {
-                    self.ui_state.thumbnail_frames.remove(path);
-                    self.ui_state.thumbnail_failures.insert(path.clone());
-                    changed = true;
-                }
-                ThumbnailOutcome::Pending => {}
+            let outcome = pool.get_outcome(path);
+            if matches!(outcome, ThumbnailOutcome::Pending)
+                && self.ui_state.thumbnail_failures.contains(path)
+            {
+                pool.request_window(self.thumbnail_generation, vec![path.clone()]);
+            }
+            if apply_thumbnail_outcome(
+                &mut self.ui_state.thumbnail_frames,
+                &mut self.ui_state.thumbnail_failures,
+                path,
+                outcome,
+            ) {
+                changed = true;
             }
         }
         if changed {
@@ -184,7 +204,87 @@ impl ViewerShell {
 
 #[cfg(test)]
 mod tests {
-    use super::accept_paired_scan;
+    use std::sync::Arc;
+
+    use super::{accept_paired_scan, apply_thumbnail_outcome};
+    use crate::shell::{ThumbnailFrame, ThumbnailOutcome};
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::{Path, PathBuf};
+
+    fn valid_frame() -> ThumbnailFrame {
+        ThumbnailFrame {
+            width: 1,
+            height: 1,
+            rgba8: Arc::from([1u8, 2, 3, 4]),
+        }
+    }
+
+    fn invalid_frame() -> ThumbnailFrame {
+        ThumbnailFrame {
+            width: 0,
+            height: 0,
+            rgba8: Arc::from([]),
+        }
+    }
+
+    #[test]
+    fn failed_thumbnail_recovers_on_ready_or_pending_outcome() {
+        let path = PathBuf::from("thumb.png");
+        let mut frames = BTreeMap::new();
+        let mut failures = BTreeSet::from([path.clone()]);
+        assert!(apply_thumbnail_outcome(
+            &mut frames,
+            &mut failures,
+            &path,
+            ThumbnailOutcome::Ready(valid_frame()),
+        ));
+        assert!(!failures.contains(&path));
+        assert!(frames.contains_key(&path));
+
+        frames.clear();
+        failures.insert(path.clone());
+        assert!(apply_thumbnail_outcome(
+            &mut frames,
+            &mut failures,
+            &path,
+            ThumbnailOutcome::Pending,
+        ));
+        assert!(!failures.contains(&path));
+        assert!(!apply_thumbnail_outcome(
+            &mut frames,
+            &mut failures,
+            &path,
+            ThumbnailOutcome::Pending,
+        ));
+    }
+
+    #[test]
+    fn invalid_frame_marks_failure_once_and_valid_frame_clears_it() {
+        let path = Path::new("bad.png");
+        let mut frames = BTreeMap::new();
+        let mut failures = BTreeSet::new();
+        assert!(apply_thumbnail_outcome(
+            &mut frames,
+            &mut failures,
+            path,
+            ThumbnailOutcome::Ready(invalid_frame()),
+        ));
+        assert!(failures.contains(Path::new("bad.png")));
+        assert!(!apply_thumbnail_outcome(
+            &mut frames,
+            &mut failures,
+            path,
+            ThumbnailOutcome::Failed,
+        ));
+        assert!(apply_thumbnail_outcome(
+            &mut frames,
+            &mut failures,
+            path,
+            ThumbnailOutcome::Ready(valid_frame()),
+        ));
+        assert!(!failures.contains(Path::new("bad.png")));
+        assert!(frames.contains_key(Path::new("bad.png")));
+    }
 
     #[test]
     fn stale_paired_scan_generation_is_ignored() {

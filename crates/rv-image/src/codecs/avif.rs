@@ -176,8 +176,16 @@ pub(crate) fn avif_native_bytes_per_pixel(
     } else {
         3
     };
-    let out_bpp = if is_alpha_plane || meta.monochrome {
+    let out_bpp = if is_alpha_plane {
         if high_bit { 2 } else { 1 }
+    } else if meta.monochrome {
+        if has_alpha {
+            if high_bit { 8 } else { 4 }
+        } else if high_bit {
+            2
+        } else {
+            1
+        }
     } else if has_alpha {
         if high_bit { 8 } else { 4 }
     } else if high_bit {
@@ -638,5 +646,11 @@ mod tests {
         assert_eq!(avif_native_bytes_per_pixel(&meta_8bit_420, false, false), 5);
         assert_eq!(bpp_12bit_alpha, 20);
         assert_eq!(avif_native_bytes_per_pixel(&meta_12bit_444, true, true), 14);
+
+        let mut mono12 = meta_12bit_444;
+        mono12.monochrome = true;
+        assert_eq!(avif_native_bytes_per_pixel(&mono12, false, true), 10);
+        assert_eq!(avif_native_bytes_per_pixel(&mono12, false, false), 4);
+        assert_eq!(avif_native_bytes_per_pixel(&mono12, true, true), 4);
     }
 }

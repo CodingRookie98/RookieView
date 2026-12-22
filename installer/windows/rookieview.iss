@@ -7,7 +7,7 @@
 ; (read-only queries only: Microsoft HEIF WIC CLSID probe and updater InstallLocation lookup).
 
 #ifndef AppVersion
-#define AppVersion "0.2.0"
+#define AppVersion "0.2.1"
 #endif
 
 #ifndef RepoRoot

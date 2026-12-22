@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-22
+
+Maintenance patch: hardening across thumbnail failure states, decode limits, metadata probes, paired-file indexing, UI details, theme contracts, and debug-only update test injection, plus split oversized files. No new or upgraded third-party dependencies.
+
+### Added
+
+- **Bounded thumbnail failure states (`BL-057`, `BL-050`)**: `ThumbnailPool` now returns `Pending` / `Ready` / `Failed` outcomes with a 1024-entry failure cache, a 16 MP / 32 MiB / 256 MiB thumbnail decode budget, a process-wide AVIF decode gate, and lock-free file-stamp checks; the filmstrip renders failed paths as `Unavailable` instead of blank decoding tiles and recovers when a broken file is replaced.
+- **Decoder hardening and regression coverage (`BL-055`, `BL-056`)**: AVIF validates strict size-delimited OBU framing with bit-depth/chroma/alpha-aware native memory estimates and added malformed-OBU plus transparent-alpha regression coverage; JPEG XL validates frame/crop dimensions with an allocation-tracker precheck from byte zero and applies conservative working-set limits plus decoded output-buffer headroom to all encodings including Modular/lossless (VarDCT 32 B/px, Modular 24 B/px, 32 B/px fallback).
+- **Async paired-file index and lifecycle wiring (`BL-051`)**: `PairedIndex` stores language-independent groups plus a sorted directory-set key, refreshes asynchronously with generation guards, reuses cached results across sorting and language switches, and provides a synchronous single-directory fallback before grouped delete confirmation; companion copy/move notices are localized in English and Simplified Chinese.
+- **Metadata and sniffing hardening (`BL-052`)**: PCX weak magic is checked after stronger sniffers/TGA footer, format sniffing uses an 8192-byte prefix with panic containment, EXIF scanning is capped at 16 MiB in metadata and date-taken paths, and SVG header probing uses a bounded lightweight root-dimension scanner.
+- **UI, theme, and updater testability (`BL-053`, `v0.2.0 §8`, `BL-019`, `BL-059`, `BL-058`/`BL-005`)**: canonical `FormatKind::display_name()` values (JPEG, PNG, JPEG 2000, JPEG XL, OpenEXR, etc.), bounded Meta Information modal sizing, UTC-formatted EXIF error timestamps, OSD/toast inset and narrow-window placement, theme contract/source color guards, debug-only `test-update-override` feature with compile-time and release byte-scan gates, and `RV_TIMING` startup phase marks in smoke diagnostics.
+
+### Changed
+
+- Workspace version and Windows installer version bumped to `0.2.1`; refreshed embedded bilingual release notes, changelog, and README version badges. Optional native LibRaw RAW plugin work is scheduled for `v0.2.2`.
+- Split oversized test suites and `wgpu_pass` helpers (`persistence_and_updater`, `reading_modes`, `wgpu_engine`) with no public API or behavior change; kept the existing `new_formats.rs` file untouched.
+- Rewrote `fuzz/corpus/decode_bytes` seeds with exact selector prefixes matching `DECLARED_FORMATS`.
+
+### Fixed
+
+- Fixed thumbnail failures remaining blank instead of showing an unavailable placeholder; fixed duplicate copy success toasts and missing companion-preservation notices on Copy/Move; fixed deletion confirmation fallback when the paired index is not ready.
+- Fixed Meta Information modal overflow on 240x180 windows, debug-format names leaking into UI metadata, EXIF error-state timestamps using `unix:` instead of UTC text, and OSD/toast overlap with open top panels.
+
+
 ## [0.2.0] - 2026-12-21
 
 Minor feature release: nine additional built-in pure-Rust image decoders, the read-only Meta Information dialog, a bounded thumbnail filmstrip inside the file navigator, optional same-name paired-file grouping, a Windows WIC HEIF/HEVC runtime probe, and incremental shell associations for the newly supported formats.
@@ -26,11 +50,11 @@ Minor feature release: nine additional built-in pure-Rust image decoders, the re
 
 ### Fixed
 
-- R2 hardening: AVIF rejects non-reduced, duplicate, and non-size-delimited sequence headers before decoding; JXL pre-checks VarDCT+EPF working-set limits so oversized inputs fail as `TooLarge` instead of `Decode(OutOfMemory)`; PSD descriptor parsing follows the locked `psd 0.3.5` layout.
+- R2 hardening: AVIF rejects non-reduced, duplicate, and non-size-delimited sequence headers before decoding; JXL applies conservative pre-decode working-set limits to all encodings (including Modular/lossless) so oversized inputs fail as `TooLarge` instead of `Decode(OutOfMemory)`; PSD descriptor parsing follows the locked `psd 0.3.5` layout.
 
 ### Known limitations (tracked in `docs/project/backlog.md`)
 
-- AVIF support is intentionally limited to single reduced still-picture sequence headers with size-delimited OBUs (`BL-055`); all JXL decoding uses the conservative ~19 MP cap (`BL-056`); RAW decoding is deferred to an optional out-of-process `LibRaw` plugin in `v0.2.1` (`BL-047`); HEVC in-process decoding is not provided.
+- AVIF support is intentionally limited to single reduced still-picture sequence headers with size-delimited OBUs (`BL-055`); all JXL decoding uses the conservative ~19 MP cap (`BL-056`); RAW decoding is deferred to an optional out-of-process `LibRaw` plugin in `v0.2.2` (`BL-047`); HEVC in-process decoding is not provided.
 - Thumbnail failure placeholders, large-directory pairing performance, and the v0.2.0 review follow-ups are tracked in `BL-049`–`BL-054`, `BL-057`, and `BL-058`; live signed-update UI mock injection is tracked in `BL-059`.
 
 ## [0.1.4] - 2026-12-20

@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.2.0-blue" alt="Version v0.2.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.2.1-blue" alt="Version v0.2.1" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -67,7 +67,7 @@
 
 ### 图像解码与浏览
 - **19 种内置图像格式解码**：原有 10 种格式 —— PNG、JPEG（`.jpg` / `.jpeg`）、BMP、WebP、GIF、TIFF、ICO、TGA、QOI、PNM（基于 `image 0.25.10`）—— 加上 `v0.2.0` 新增的 9 个纯 Rust 解码器：**Radiance HDR**（`.hdr`）、**OpenEXR**（`.exr`，非 deep RGB）、**DDS**（`.dds`，BC1/BC3/BC5 子集）、**JPEG XL**（`.jxl`）、**PSD**（`.psd`，扁平化 8-bit RGB/RGBA；不支持 `.psb`、16-bit 或 ZIP 层）、**SVG**（`.svg`）、**JPEG 2000**（`.jp2` / `.j2k` / `.j2c`）、**PCX**（`.pcx`）与 **AVIF**（`.avif` / `.avifs`）。每条解码路径均做魔数校验、解码前尺寸/像素/内存限额与 panic 隔离；内置格式同时具备自动 **EXIF 方向**修正以及对损坏/空/伪造/超限文件的非崩溃错误保护。
-- **格式边界（如实披露）**：AVIF 当前仅接受严格定长 OBU 的单序列头 reduced 静帧；JPEG XL 统一采用约 19 MP 的保守上限以守住 512 MiB 工作预算。**HEIC/HEIF** 暂不在进程内解码像素，也不内置 HEVC 软解 —— Windows 上通过 WIC 运行时探测检测系统是否安装 Microsoft HEIF 解码扩展，并返回清晰可读的提示。`v0.2.0` 不解码 RAW（`.cr2`/`.arw`/`.nef`/`.dng`）、`.psb` 与 `.clip`；RAW 计划在 `v0.2.1` 以可选的进程外插件形式提供。
+- **格式边界（如实披露）**：AVIF 仅接受严格 size-delimited OBU framing 的单序列头 reduced 静帧；JPEG XL 对所有编码（含 Modular/lossless）统一适用保守工作集上限（VarDCT 32 B/px、Modular 24 B/px，回退 32 B/px）及解码输出缓冲余量。**HEIC/HEIF** 暂不在进程内解码像素，也不内置 HEVC 软解 —— Windows 上通过 WIC 运行时探测检测系统是否安装 Microsoft HEIF 解码扩展，并返回清晰可读的提示。`v0.2.1` 不解码 RAW（`.cr2`/`.arw`/`.nef`/`.dng`）、`.psb` 与 `.clip`；RAW 计划在 `v0.2.2` 以可选的进程外插件形式提供。
 - **高速同目录浏览**：单层目录扫描与自然文件名排序，支持 `Left`/`Right`、`Home`/`End`、`PageUp`/`PageDown`、`Ctrl+O` 原生文件对话框与拖拽打开。
 - **即时文件导航器（`Enter`）与顶部缩略图胶片条**：支持列表/网格双视图切换，按名称/日期/大小/类型排序与快速跳转；新增由独立 64 MiB `ThumbnailPool` 驱动的有界顶部胶片条（160×120 等比缩略图、点击同步选中、文件热替换后按文件戳自动失效缓存）。
 - **元数据信息弹窗**：只读分类模态框，可从 EXIF 浮层第 3 个文档按钮或右键菜单打开；按文件、图像、拍摄/EXIF、版权与备注列出字段（位深、像素格式、色彩空间、方向、镜头、曝光程序、测光、闪光灯、白平衡、作者、版权、GPS 等），支持一键**复制全部**。
@@ -111,7 +111,7 @@
 
 | 计划版本 | 阶段主题 | 规划范围 |
 | :--- | :--- | :--- |
-| **`v0.2.1`** | 原生 RAW 插件与加固 | 可选进程外 `LibRaw` 插件包（独立进程隔离、原生第三方许可声明、插件目录加固）、缩略图/同名分组性能、解码器限额校准，以及可签名更新清单的本地测试注入能力 |
+| **`v0.2.2`** | 可选原生 RAW 插件 | 可选进程外 `LibRaw` 插件包（独立进程隔离、原生第三方许可声明、插件目录加固）及同步上线的 `GroupingPreference::RawFirst` UI |
 | **`v0.3.0`** | 图像效果、色彩与 HDR | `Image` 控制面板（插值切换/柔化锐化/反相/伽马/亮度/灰度/棕褐/拉伸小图/适应宽高）、`Zoom` 面板（固定缩放 `Ctrl+K`/固定滚动）、`lcms2` ICC 与 `HDR Settings` 面板 |
 | **`v0.4.0`** | 压缩包与 Webtoon 漫画 | ZIP/CBZ/7Z/RAR 等压缩包直看（含嵌套/密码）、Webtoon 纵向阅读 + 右下角 Minimap 小地图、压缩包/文件夹间切换排序、可选压缩包格式关联 |
 | **`v0.5.0`** | 文件操作与幻灯片增强 | 应用内右键 7 图标快捷栏、剪贴板复制/粘贴、重命名、在资源管理器中显示、外部编辑器 `Ctrl+E`、幻灯片 `Ctrl+1~9`/重复/随机/翻页特效 |

@@ -4635,7 +4635,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rv-app"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "dirs",
@@ -4662,11 +4662,11 @@ dependencies = [
 
 [[package]]
 name = "rv-core"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "rv-image"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "avif-decode",
  "avif-parse",
@@ -4682,7 +4682,7 @@ dependencies = [
 
 [[package]]
 name = "rv-render"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bytemuck",
  "rv-core",
@@ -4691,7 +4691,7 @@ dependencies = [
 
 [[package]]
 name = "rv-ui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "fluent-bundle",
  "gpui",

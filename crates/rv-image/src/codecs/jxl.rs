@@ -4,9 +4,12 @@
 //!
 //! Precheck working-memory budget: `jxl-oxide` VarDCT needs `fb` (3×f32 = 12 B/px) plus
 //! EPF scratch (3×f32 = 12 B/px) and LF/HF metadata + RenderCache overhead, so VarDCT
-//! reserves 32 B/px (~14.9 MP under the 512 MiB default budget including 4 B/px RGBA8).
-//! Modular frames reserve 24 B/px (~19.17 MP). If `frame_header(0)` is unavailable, the
-//! decoder fails safe by falling back to 32 B/px.
+//! reserves 32 B/px. Modular frames reserve 24 B/px. The precheck also adds the
+//! `JxlDecoder` output buffer bytes above the 4 B/px final RGBA8 already counted by
+//! `check_memory_with` (for example Rgba32F needs 12 extra B/px, Rgba16 needs 4 extra
+//! B/px), so float/high-bit-depth renders cannot overshoot the 512 MiB budget while the
+//! rendered image and DynamicImage output coexist. If `frame_header(0)` is unavailable,
+//! the decoder fails safe by falling back to 32 B/px working memory.
 
 use std::io::Cursor;
 
@@ -32,6 +35,10 @@ pub(crate) fn has_magic(bytes: &[u8]) -> bool {
 const JXL_WORKING_BYTES_PER_PIXEL: u64 = 32;
 /// Conservative working-memory estimate for Modular frames (`fb` + LF/HF metadata).
 const JXL_MODULAR_WORKING_BYTES_PER_PIXEL: u64 = 24;
+
+fn output_extra_bytes_per_pixel(output_bpp: u64) -> u64 {
+    output_bpp.saturating_sub(4)
+}
 
 pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
     let alloc_limit = usize::try_from(limits.max_decode_alloc).unwrap_or(usize::MAX);
@@ -67,15 +74,18 @@ pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage,
         };
     }
     crate::check_dimensions_with(effective_width, effective_height, limits)?;
-    let estimated_working = u64::from(effective_width)
-        .saturating_mul(u64::from(effective_height))
-        .saturating_mul(working_bytes_per_pixel);
-    crate::check_memory_with(effective_width, effective_height, estimated_working, limits)?;
-
     let mut decoder = JxlDecoder::new(Cursor::new(bytes)).map_err(crate::map_image_error)?;
     decoder
         .set_limits(decode_limits_for(limits))
         .map_err(crate::map_image_error)?;
+    let output_bpp = u64::from(decoder.color_type().bytes_per_pixel());
+    let estimated_working = u64::from(effective_width)
+        .saturating_mul(u64::from(effective_height))
+        .saturating_mul(
+            working_bytes_per_pixel.saturating_add(output_extra_bytes_per_pixel(output_bpp)),
+        );
+    crate::check_memory_with(effective_width, effective_height, estimated_working, limits)?;
+
     decode_with_decoder(decoder, FormatKind::Jxl, limits)
 }
 
@@ -83,5 +93,19 @@ pub(crate) fn probe_header(bytes: &[u8]) -> HeaderInfo {
     match JxlDecoder::new(Cursor::new(bytes)) {
         Ok(decoder) => header_info_from_decoder(&decoder),
         Err(_) => HeaderInfo::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::output_extra_bytes_per_pixel;
+
+    #[test]
+    fn output_extra_bytes_counts_float_and_high_bit_depth_buffers() {
+        assert_eq!(output_extra_bytes_per_pixel(1), 0);
+        assert_eq!(output_extra_bytes_per_pixel(3), 0);
+        assert_eq!(output_extra_bytes_per_pixel(4), 0);
+        assert_eq!(output_extra_bytes_per_pixel(8), 4);
+        assert_eq!(output_extra_bytes_per_pixel(16), 12);
     }
 }

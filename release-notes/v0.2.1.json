@@ -1,0 +1,40 @@
+{
+  "version": "0.2.1",
+  "published_at": "2026-12-22T00:00:00Z",
+  "en": {
+    "added": [
+      "Added bounded thumbnail failure states: ThumbnailPool now reports Pending/Ready/Failed with a 1024-entry failure cache, a 16 MP / 32 MiB / 256 MiB thumbnail decode budget, a process-wide AVIF serialization gate, and lock-free file-stamp checks; failed filmstrip tiles show an Unavailable placeholder and recover after replacement.",
+      "Added AVIF alpha coverage and strict OBU regressions: AVIF enforces strict size-delimited OBU framing (including reduced still-picture sequence headers) with bit-depth/chroma/alpha-aware native memory estimates, and malformed/empty/missing sequence-header cases now fail closed.",
+      "Calibrated JPEG XL limits for all encodings, including Modular/lossless: conservative working-set limits (VarDCT 32 B/px, Modular 24 B/px, 32 B/px fallback) plus decoded output-buffer headroom are enforced from byte zero with an allocation tracker, while frame/crop dimensions are validated against the current limits.",
+      "Added a language-independent asynchronous PairedIndex, generation guards, synchronous single-directory delete fallback, and localized companion-preserved notices for Copy/Move.",
+      "Added debug-only test-update override injection via explicit test public-key and local manifest environment variables, a compile-time release guard, a binary byte-scan release gate, and RV_TIMING startup phase marks."
+    ],
+    "changed": [
+      "Hardened PCX/TGA/SVG sniffing: PCX weak magic now follows stronger sniffers, metadata scans an 8192-byte prefix with panic containment, SVG header probing is a bounded lightweight scanner, and EXIF scans are capped at 16 MiB.",
+      "Canonicalized format display names (JPEG, PNG, JPEG 2000, JPEG XL, OpenEXR, HEIF/HEIC), bounded Meta Information modal sizes, formatted EXIF error timestamps in UTC, and adjusted OSD/toast placement around open top panels.",
+      "Split oversized test suites and wgpu_pass helpers without public API changes; updated release metadata, docs, and fuzz decode_bytes selector seeds."
+    ],
+    "fixed": [
+      "Fixed blank broken-thumbnail tiles, duplicate copy-success toasts, missing companion-preserved Copy/Move feedback, and stale paired-index delete-confirmation fallback.",
+      "Fixed 240x180 Meta Information modal overflow, debug format names in UI metadata, raw unix: EXIF error timestamps, and OSD/toast overlap with open top panels."
+    ]
+  },
+  "zh-CN": {
+    "added": [
+      "新增有界缩略图失败态：ThumbnailPool 现在返回 Pending/Ready/Failed，带 1024 条失败缓存、16 MP / 32 MiB / 256 MiB 缩略图解码限额、进程级 AVIF 串行化门禁与无锁文件戳校验；胶片条坏图槽位显示 Unavailable 占位并在替换后恢复。",
+      "补齐 AVIF alpha 夹具与严格 OBU 回归：AVIF 强制严格 size-delimited OBU framing（含 reduced still-picture 单序列头），按位深/色度/alpha 估算 native 内存；空/缺失序列头、非法 LEB128 与截断负载等畸形输入继续 Fail-Closed。",
+      "对所有 JPEG XL 编码（含 Modular/lossless）校准保守上限：从第 0 字节起由分配跟踪器约束并采用 VarDCT 32 B/px、Modular 24 B/px、回退 32 B/px 的工作集估算及解码输出缓冲余量，同时校验 frame/crop 尺寸。",
+      "新增与语言无关的异步 PairedIndex、generation 守卫、删除确认单目录同步兜底，以及 Copy/Move 伴生文件保留提示的中英双语反馈。",
+      "新增仅 debug 可用的测试更新覆盖注入（通过环境变量提供测试公钥与本地签名清单）、release 编译期守卫、产物字节扫描门禁和 RV_TIMING 启动分段埋点。"
+    ],
+    "changed": [
+      "加固 PCX/TGA/SVG 嗅探：PCX 弱魔数后置，元数据探测使用 8192 字节前缀并隔离 panic，SVG 头探测改为有界轻量扫描，EXIF 扫描在元数据与拍摄时间路径均封顶 16 MiB。",
+      "统一格式显示名（JPEG、PNG、JPEG 2000、JPEG XL、OpenEXR、HEIF/HEIC），修正元数据弹窗尺寸与 EXIF 错误态 UTC 时间文本，并调整 OSD/Toast 在顶栏面板展开时的布局。",
+      "拆分超限测试套件与 wgpu_pass 辅助模块（无公开 API 变化）；同步版本元数据、文档与 fuzz decode_bytes selector 种子。"
+    ],
+    "fixed": [
+      "修复坏图缩略图空白占位、Copy 成功重复提示、Copy/Move 缺伴生保留提示，以及配对索引未就绪时的删除确认兜底。",
+      "修复 240x180 极小窗元数据弹窗溢界、UI 显示调试格式名、错误态 EXIF 显示 unix: 秒数以及 OSD/Toast 与展开面板重叠。"
+    ]
+  }
+}
