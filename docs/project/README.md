@@ -1,10 +1,10 @@
 # RookieView 项目计划区
 
-当前状态：**`v0.2.0` 已发布**（tag `v0.2.0`，见 [验收记录](acceptance-v0.2.0.md)）；`E-5` 收口完成并完成 Windows 实机 Tier 3、安装/升级/便携更新实测；下一阶段待规划 **`v0.2.1`**（可选进程外 RAW 插件与 `BL-047`/`BL-049`–`BL-059` 加固项）。
+当前状态：**`v0.2.1` 已发布**（tag `v0.2.1` @ `f8c626a`，见 [验收记录](acceptance-v0.2.1.md)）；下一站 **`v0.2.2`** 已排期（UI 资源生命周期修复与深模块架构重构，[计划](plans/2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md)），可选进程外 `LibRaw` 插件顺延至 **`v0.2.3`**（`BL-047`）。
 
 ## 当前计划与待办
 
-- [v0.2.0 实施计划（E-5 已收口：纯 Rust 多格式 + 元数据 + 缩略图胶片条 + 同名分组）](plans/2026-12-20-v0.2.0-plan.md) · [v0.2.0 验收记录](acceptance-v0.2.0.md)
+- [v0.2.2 实施计划（READY FOR T-0：UI 资源生命周期修复与深模块架构重构）](plans/2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md)
 - [分级验收规范（Tier 0–3）](verification-policy.md)
 - [长期需求与待办台账（Backlog，唯一登记表）](backlog.md)
 
@@ -21,6 +21,8 @@
 ## 历史归档（原位只读快照，防破坏历史 ADR 链接；非当前状态）
 
 - [计划总索引](plans/index.md)
+- [v0.2.1 纯加固与大文件瘦身计划](plans/2026-12-22-v0.2.1-hardening-plan.md) · [v0.2.1 验收记录](acceptance-v0.2.1.md)
+- [v0.2.0 实施计划（纯 Rust 多格式 + 元数据 + 缩略图胶片条 + 同名分组）](plans/2026-12-20-v0.2.0-plan.md) · [v0.2.0 验收记录](acceptance-v0.2.0.md)
 - [v0.1.4 维护补丁计划](plans/2026-12-20-v0.1.4-maintenance-plan.md) · [v0.1.4 验收记录](acceptance-v0.1.4.md)
 - [v0.1.3 删除图片计划](plans/2026-12-20-v0.1.3-delete-image-plan.md) · [v0.1.3 验收记录](acceptance-v0.1.3.md)
 - [v0.1.2 设置与更新计划](plans/2026-12-19-v0.1.2-plan.md) · [v0.1.2 验收记录](acceptance-v0.1.2.md)
