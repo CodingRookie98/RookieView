@@ -120,6 +120,15 @@
   - 后台闭包内只执行纯 Rust 解码（`decoder.decode_path(&path)`），完成后回到主线程调 `session.on_decoded(id, result)` + `cx.notify()`。
   - **严禁在 `render()` 里做任何文件 I/O、解码或阻塞计算！**
 
+### 3.5 GPUI 0.3.0 资源生命周期 6 条守则（v0.2.2 起强制）
+
+1. **RenderImage 句柄按帧缓存复用**：缩略图/胶片条 `RenderImage` 必须缓存为 `ViewerShell` 持有的 `ThumbnailRenderCache`（键为路径，值为 `(Arc::as_ptr(&frame.rgba8) as usize, Arc<RenderImage>)`）；仅新帧或热替换帧执行一次 RGBA8→BGRA8 与 `RenderImage::new`，重绘直接 `Arc::clone` 复用同一 `ImageId`，严禁在 `render()` 中每帧重建。
+2. **GPU 句柄淘汰即 `drop_image`**：路径滑出 `strip_request_range`、关闭/切换/确认 `FileNavigator`、帧热替换或清空胶片条时，对每个被淘汰/替换的 `Arc<RenderImage>` 执行 `let _ = window.drop_image(old)`；GPU 句柄归 `ViewerShell`，`ShellUiState` 保持纯值 `Clone + PartialEq`，并沿渲染链传递 `&mut Window` 以满足 `Window::drop_image` 的 `&mut self` 要求。
+3. **缩略图轮询必须有停表条件**：`poll_thumbnail_frames` 在请求窗口内所有路径均落入 `thumbnail_frames`（有效帧）或 `thumbnail_failures` 时立即停止 120ms 轮询（`should_continue_thumbnail_poll == false`）；仅 `refresh_thumbnail_strip` 发起新请求时重启，并保留失败路径的重试恢复。
+4. **后台池按需缩容/清空并带 epoch 守卫**：`ThumbnailPool::trim_to(max_bytes)` / `clear()` 与 `PrefetchPool::clear()` 是显式回收接口；关闭 `FileNavigator` 后启动可取消的 30 秒定时器，超时缩容至 8 MiB、重开即取消；切目录或进入 `LoadState::Empty` 时 `prefetch_pool.clear()`，并通过 `clear_epoch` 丢弃旧 in-flight 解码回填；缩略图像素用 `Arc<[u8]>` 零拷贝共享。
+5. **离屏 GPU Target 空屏即释放**：进入 `NonReadyLayer::Clear(_)`（空屏/错误态）时调用 `presenter.release_offscreen_target()` → `ViewportRenderSession::release_offscreen_target()` 释放离屏纹理与 `MAP_READ` staging buffer；下次 `render_frame` 由 `ensure_target` 按需重建并校验像素一致，避免常驻大缓冲。
+6. **异步回填与长寿命运行期上下文都必须有生命周期守卫**：后台 copy/move/兄弟目录/缩略图/预取完成回填前，同时校验 generation 与 origin 目录/当前路径（同目录切图也必须丢弃过期结果），统一经 `WeakEntity::update`/`update_in` 回到 UI 线程；`AppRuntime` 等长寿命上下文必须由 GPUI 生命周期锚点（如 `cx.on_app_quit` 持有的强 `Arc`）覆盖整个消息循环，不得仅留 `Weak` 导致 New Window 等宿主命令静默失效。
+
 ---
 
 ## 4. 性能与内存护栏（守住 T-03 ≤ 1000ms & WorkingSet ≤ 512 MiB）

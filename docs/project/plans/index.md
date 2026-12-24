@@ -2,7 +2,7 @@
 
 ## 当前与排队计划
 
-- [2026-12-23 RookieView v0.2.2 实施计划（READY FOR T-0：UI 资源生命周期修复与深模块架构重构）](./2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md)
+- [2026-12-23 RookieView v0.2.2 实施计划（T-5 发版前收口完成、待发布：UI 资源生命周期修复与深模块架构重构）](./2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md)
 
 ## 已发布 / 历史归档（只读）
 

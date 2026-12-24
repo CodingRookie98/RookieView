@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.2.1-blue" alt="Version v0.2.1" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.2.2-blue" alt="Version v0.2.2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -67,7 +67,7 @@
 
 ### Image Decoding & Browsing
 - **19 built-in image formats**: the original 10 formats — PNG, JPEG (`.jpg` / `.jpeg`), BMP, WebP, GIF, TIFF, ICO, TGA, QOI, and PNM (via `image 0.25.10`) — plus nine pure-Rust decoders added in `v0.2.0`: **Radiance HDR** (`.hdr`), **OpenEXR** (`.exr`, non-deep RGB), **DDS** (`.dds`, BC1/BC3/BC5 subset), **JPEG XL** (`.jxl`), **PSD** (`.psd`, flattened 8-bit RGB/RGBA; no `.psb`, 16-bit, or ZIP layers), **SVG** (`.svg`), **JPEG 2000** (`.jp2` / `.j2k` / `.j2c`), **PCX** (`.pcx`), and **AVIF** (`.avif` / `.avifs`). Every path validates magic bytes, enforces pre-decode dimension/pixel/memory limits, and contains decoder panics; automatic **EXIF orientation** correction and non-crashing errors for corrupted, empty, fake, or oversized inputs apply to the built-in formats.
-- **Format limits & honest boundaries**: AVIF accepts only a single reduced still-picture sequence header with strict size-delimited OBU framing; JPEG XL applies conservative working-set limits to all encodings, including Modular/lossless (VarDCT 32 B/px, Modular 24 B/px, 32 B/px fallback), plus decoded output-buffer headroom. **HEIC/HEIF** pixels are not decoded in-process and no HEVC soft decoder is bundled — on Windows a WIC runtime probe reports whether the Microsoft HEIF Decoder extension is installed and returns a readable hint. RAW (`.cr2`/`.arw`/`.nef`/`.dng`), `.psb`, and `.clip` are not decoded in `v0.2.1`; RAW is planned as an optional out-of-process plugin in `v0.2.2`.
+- **Format limits & honest boundaries**: AVIF accepts only a single reduced still-picture sequence header with strict size-delimited OBU framing; JPEG XL applies conservative working-set limits to all encodings, including Modular/lossless (VarDCT 32 B/px, Modular 24 B/px, 32 B/px fallback), plus decoded output-buffer headroom. **HEIC/HEIF** pixels are not decoded in-process and no HEVC soft decoder is bundled — on Windows a WIC runtime probe reports whether the Microsoft HEIF Decoder extension is installed and returns a readable hint. RAW (`.cr2`/`.arw`/`.nef`/`.dng`), `.psb`, and `.clip` are not decoded in `v0.2.2`; RAW is planned as an optional out-of-process plugin in `v0.2.3`.
 - **Fast directory browsing**: Single-level directory scanning with natural filename sorting, `Left`/`Right`, `Home`/`End`, `PageUp`/`PageDown`, native `Ctrl+O` file dialog, and drag-and-drop opening.
 - **Instant File Navigator (`Enter`) with thumbnail filmstrip**: List/Grid view toggle, sorting by Name, Date, Size, or Type, and quick jump, plus a bounded top filmstrip backed by an isolated 64 MiB `ThumbnailPool` (160x120 fitted thumbnails, click-to-select synchronization, file-stamp cache invalidation on hot replacement).
 - **Meta Information dialog**: read-only categorized modal opened from the EXIF overlay's third document button or the context menu; lists file, image, capture/EXIF, and copyright/notes fields (bit depth, pixel format, color space, orientation, lens, exposure program, metering, flash, white balance, artist, copyright, GPS when present) and offers one-click **Copy All**.
@@ -107,11 +107,11 @@
 
 ## Roadmap (Planned Features)
 
-`v0.2.0` delivers the multi-format, metadata, filmstrip, and paired-grouping milestone on top of `v0.1.4`. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
+`v0.2.2` delivers UI resource-lifecycle fixes and the deep-module refactor on top of `v0.2.1` (completed on `fix/v0.2.2-refactor`, awaiting release). The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
-| **`v0.2.2`** | Optional Native RAW Plugin | Optional out-of-process `LibRaw` plugin package for RAW files (isolated process, native license notices, plugin directory hardening) and synchronized `GroupingPreference::RawFirst` UI |
+| **`v0.2.3`** | Optional Native RAW Plugin | Optional out-of-process `LibRaw` plugin package for RAW files (isolated process, native license notices, plugin directory hardening) and synchronized `GroupingPreference::RawFirst` UI |
 | **`v0.3.0`** | Image Effects, Color & HDR | `Image` panel (interpolation selector, soften/sharpen, invert/gamma/brightness/grayscale/sepia, stretch small, fit W/H), `Zoom` panel (`Ctrl+K` lock, scroll lock), `lcms2` ICC & `HDR Settings` panel |
 | **`v0.4.0`** | Archives & Webtoon | Direct archive viewing (ZIP/CBZ/7Z/RAR… + nested/passwords), Webtoon vertical scroll + floating Minimap, archive/folder sort options, optional archive associations |
 | **`v0.5.0`** | File Ops & Slideshow Polish | In-app context-menu quick icons, clipboard copy/paste, rename, reveal in Explorer, external editor (`Ctrl+E`), Slideshow intervals (`Ctrl+1~9`)/repeat/random/transitions |

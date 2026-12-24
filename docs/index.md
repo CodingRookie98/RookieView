@@ -1,13 +1,13 @@
 # RookieView 文档总入口
 
-> 当前版本：**v0.2.0**（已发布，tag `v0.2.0`；见 [验收记录](project/acceptance-v0.2.0.md)）→ 下一阶段：**`v0.2.1`**（可选进程外 RAW 插件与 `v0.2.0` 审查遗留项加固，待规划）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
+> 当前版本：**v0.2.1**（已发布，tag `v0.2.1` @ `f8c626a`；见 [验收记录](project/acceptance-v0.2.1.md)）→ 待发布：**`v0.2.2`**（UI 资源生命周期修复与深模块架构重构，分支 `fix/v0.2.2-refactor`；见 [验收记录](project/acceptance-v0.2.2.md)）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
 >
 > **文档许可与适用范围**：本项目原创文档（`docs/guides/`、`docs/project/`、`docs/analysis/` 等）采用 **[CC-BY-4.0](LICENSE-CC-BY-4.0)** 许可；`docs/reference/` 中引用的外部资料、第三方摘要与事实记录保留各自原始权属与许可；`docs/project/evidence/` 中的脚本代码随仓库遵循 `GPL-3.0-only`。
 
 ## 用户与贡献者
 
 - [安装、目录布局与卸载指南](guides/installation-and-data.md)
-- [v0.2.0 验收记录](project/acceptance-v0.2.0.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md) · [v0.1.2 验收记录](project/acceptance-v0.1.2.md)
+- [v0.2.2 验收记录](project/acceptance-v0.2.2.md) · [v0.2.1 验收记录](project/acceptance-v0.2.1.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md)
 - [更新日志](../CHANGELOG.md) · [贡献与反馈指引](../CONTRIBUTING.md) · [安全问题](../SECURITY.md)
 - [项目 README](../README.md) · [简体中文 README](../README.zh-CN.md)
 
@@ -24,7 +24,7 @@
 
 ## 当前活跃计划与待办
 
-- [v0.2.0 实施计划（E-5 已收口：纯 Rust 多格式 + 元数据 + 缩略图胶片条 + 分组）](project/plans/2026-12-20-v0.2.0-plan.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md)
+- [v0.2.2 实施计划（T-5 发版前收口已完成，停在 push/tag/publish 前：UI 资源生命周期修复与深模块架构重构）](project/plans/2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md) · [v0.2.2 验收记录](project/acceptance-v0.2.2.md)
 - [ADR-0010（Accepted 全量定稿）：v0.2.0 多格式解码、安全边界与元数据/缩略图方案](project/decisions/0010-v0.2.0-codecs-safety-metadata-thumbnails.md)
 - [长期需求与待办台账（Backlog）](project/backlog.md)
 

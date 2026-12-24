@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-24
+
+Maintenance patch: UI resource-lifecycle fixes and deep-module architecture refactor. Pure Rust, no new or upgraded third-party dependencies, no bundled native libraries.
+
+### Added
+
+- **Shared widgets and split Settings dialog (`BL-061`, `R3`)**: extracted `rv-ui/src/widgets/` button/checkbox/modal-frame/section primitives used across chrome and dialogs; split the 939-line Settings dialog into five section modules under `dialogs/settings/` (each <250 lines).
+- **Resource-lifecycle regression coverage (`BL-061`, `U1`/`U2`/`U5`/`R5`)**: new lifecycle/seam tests cover RenderImage cache reuse and `drop_image` recycling, polling shutdown, pool trim/clear, zero-copy thumbnails, offscreen target release/rebuild, English fallback deduplication, and the store DTO split.
+
+### Changed
+
+- **Deep seams (`R1`/`R2`)**: `ShellConfig` reduced from 30 fields to 12 across `MediaPipelinePorts`, `HostPlatform`, and `UpdateService`; `ViewerShell` groups into `RenderCoordinator`, `MediaJobTracker`, `UpdateCoordinator`, and `PointerInteraction`; `rv-app::platform::shell_ops` owns OS launchers and file operations; copy/move/sibling-folder discovery run off the UI thread; `rv-ui` drops `serde`/`serde_json` and enables `#![forbid(unsafe_code)]`.
+- **Resource reclamation (`U5`/`R5`)**: thumbnail pool trims to 8 MiB after 30 seconds of File Navigator inactivity, prefetch pool clears on directory change/empty state with an epoch guard, offscreen GPU target and staging buffer are released on empty/error screens, `ThumbnailImage::rgba8` is `Arc<[u8]>`, `Translator` avoids parsing two English bundles, and `persistence/store.rs` splits out `dto.rs`.
+- Workspace version and Windows installer version bumped to `0.2.2`; refreshed embedded bilingual release notes (`release-notes/v0.2.2.json`), README badges/roadmap, and docs. The optional LibRaw plugin remains deferred to `v0.2.3`.
+- Added six GPUI 0.3.0 resource-lifecycle rules to `docs/project/engineering-playbook.md`.
+
+### Fixed
+
+- **Filmstrip thumbnail churn (`U1`)**: reuse cached RenderImage handles per path/frame pointer and call `window.drop_image` on eviction, FileNavigator close/switch, and hot replacement; stop the 120 ms poll when every requested path is Ready/Failed and restart only from a fresh strip refresh.
+- **New Window after refactor (R1-01)**: keep the shared `AppRuntime` anchored for GPUI's full message loop so host `Weak<AppRuntime>` upgrade still spawns windows.
+- **Stale async file-operation completion (R1-02)**: completion callbacks now reject results after same-directory navigation as well as directory switches (generation + origin dir/path guard).
+
+### Known limitations (tracked in `docs/project/backlog.md`)
+
+- `rv-ui/src/shell.rs`, `shell_actions.rs` and `shell_effects.rs` remain above the 750-line guideline (`BL-062`); deferred split.
+- `U3` (`uniform_list`), `U4` (lazy modal entities), and `R4` (`ViewSnapshot`/navigation cleanup) remain scheduled for `v0.3.0` Wave 0 (`BL-061` residual).
+- Optional LibRaw RAW plugin and `rv-codec-host` remain deferred to `v0.2.3` (`BL-047`).
+
 ## [0.2.1] - 2026-12-22
 
 Maintenance patch: hardening across thumbnail failure states, decode limits, metadata probes, paired-file indexing, UI details, theme contracts, and debug-only update test injection, plus split oversized files. No new or upgraded third-party dependencies.

@@ -1,10 +1,10 @@
 # RookieView 项目计划区
 
-当前状态：**`v0.2.1` 已发布**（tag `v0.2.1` @ `f8c626a`，见 [验收记录](acceptance-v0.2.1.md)）；下一站 **`v0.2.2`** 已排期（UI 资源生命周期修复与深模块架构重构，[计划](plans/2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md)），可选进程外 `LibRaw` 插件顺延至 **`v0.2.3`**（`BL-047`）。
+当前状态：**`v0.2.2`** 已完成开发与发版前验收（分支 `fix/v0.2.2-refactor`，基线 `main` @ `714cb00`；见 [验收记录](acceptance-v0.2.2.md)，尚未合入 main/打 tag/发布）；上一稳定版 **`v0.2.1`** 已发布（tag `v0.2.1` @ `f8c626a`）。可选进程外 `LibRaw` 插件顺延至 **`v0.2.3`**（`BL-047`）。
 
 ## 当前计划与待办
 
-- [v0.2.2 实施计划（READY FOR T-0：UI 资源生命周期修复与深模块架构重构）](plans/2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md)
+- [v0.2.2 实施计划（T-5 发版前收口已完成，停在 push/tag/publish 前：UI 资源生命周期修复与深模块架构重构）](plans/2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md) · [v0.2.2 验收记录](acceptance-v0.2.2.md)
 - [分级验收规范（Tier 0–3）](verification-policy.md)
 - [长期需求与待办台账（Backlog，唯一登记表）](backlog.md)
 

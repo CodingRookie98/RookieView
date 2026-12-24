@@ -1,0 +1,34 @@
+{
+  "version": "0.2.2",
+  "published_at": "2026-12-24T00:00:00Z",
+  "en": {
+    "added": [
+      "Added bounded UI memory reclamation: the thumbnail cache trims to 8 MiB after 30 seconds of File Navigator inactivity, the prefetch pool clears on directory changes or empty screens, and the offscreen GPU render target and staging buffer are released on empty/error screens and rebuilt on demand.",
+      "Added shared rv-ui widgets for buttons, checkboxes, section headings, and modal frames, aligned with the Settings dialog split into five focused section modules."
+    ],
+    "changed": [
+      "Refactored ViewerShell onto MediaPipelinePorts, HostPlatform, and UpdateService seams; copy, move, and sibling-folder discovery now run off the UI thread; rv-ui no longer depends on serde/serde_json and forbids unsafe code.",
+      "Thumbnails now share RGBA pixel buffers without copying, English no longer parses a duplicate fallback bundle, and persistence DTOs are split out of the config store. No third-party dependencies were added or upgraded.",
+      "Workspace and Windows installer versions bumped to 0.2.2; the optional out-of-process LibRaw RAW plugin is scheduled for v0.2.3."
+    ],
+    "fixed": [
+      "Fixed filmstrip thumbnails rebuilding RenderImage handles on every redraw and an idle 120ms polling loop; handles are now cached per path/frame and released with window.drop_image on eviction, close, or hot replacement.",
+      "Fixed stale asynchronous move/sibling-folder results overriding later user navigation and restored New Window spawning after the architecture refactor."
+    ]
+  },
+  "zh-CN": {
+    "added": [
+      "新增有界 UI 内存按需回收：关闭文件导航器 30 秒后缩略图缓存缩容至 8 MiB；切换目录或进入空屏时清空预取缓存；空屏/错误态释放离屏 GPU 渲染目标与 staging buffer，下次渲染按需重建。",
+      "新增共享 rv-ui 原语组件（按钮、复选框、分节标题与模态外框），并将设置弹窗拆分为 5 个独立分类模块。"
+    ],
+    "changed": [
+      "ViewerShell 重构为 MediaPipelinePorts、HostPlatform、UpdateService 三个深 Seam；复制、移动与兄弟目录发现改为后台线程执行；rv-ui 不再依赖 serde/serde_json 并启用 #![forbid(unsafe_code)]。",
+      "缩略图像素缓冲改为零拷贝共享；英文界面不再重复解析 fallback bundle；持久化 DTO 从配置存储拆分。未新增或升级任何第三方依赖。",
+      "工作区与 Windows 安装器版本升至 0.2.2；可选进程外 LibRaw RAW 插件顺延至 v0.2.3。"
+    ],
+    "fixed": [
+      "修复胶片条缩略图每次重绘重建 RenderImage 句柄及 120ms 空转轮询：按路径/帧缓存并在淘汰、关闭或热替换时通过 window.drop_image 释放。",
+      "修复异步移动/兄弟目录扫描的过期结果覆盖用户后续导航的问题，并恢复架构重构后的新建窗口功能。"
+    ]
+  }
+}
