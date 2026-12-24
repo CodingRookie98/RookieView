@@ -6,8 +6,8 @@ use std::path::Path;
 
 use fluent_bundle::FluentValue;
 use gpui::{
-    AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, SharedString, div, prelude::*,
-    px, rgb, rgba,
+    AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, SharedString, Window, div,
+    prelude::*, px, rgb, rgba,
 };
 use rv_core::{Command, SortOrder, ViewSnapshot};
 
@@ -17,7 +17,9 @@ use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{FileNavViewMode, ShellUiState, UiAction};
 
-use super::file_navigator_strip::{render_file_navigator_strip, strip_layout};
+use super::file_navigator_strip::{
+    ThumbnailRenderCache, render_file_navigator_strip, strip_layout,
+};
 
 /// Maximum number of file rows rendered at once in List view.
 pub const FILE_NAV_WINDOW_LIST_SIZE: usize = 40;
@@ -436,12 +438,18 @@ fn render_grid_items(
 }
 
 /// Render the `Enter` file navigator modal dialog.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "file navigator render forwards snapshot, ui state, viewport, translator, palette, thumbnail cache, window, and context"
+)]
 pub fn render_file_navigator_modal(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
     view_w: f32,
     tr: &Translator,
     palette: &ThemePalette,
+    cache: &mut ThumbnailRenderCache,
+    window: &mut Window,
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
     let modal_w = (view_w - 24.0).clamp(320.0, 660.0);
@@ -682,7 +690,7 @@ pub fn render_file_navigator_modal(
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(header)
                 .children(render_file_navigator_strip(
-                    snap, ui, view_w, tr, palette, cx,
+                    snap, ui, view_w, tr, palette, cache, window, cx,
                 ))
                 .child(
                     div()

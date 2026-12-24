@@ -4,12 +4,14 @@
 //! Rendering only reads pre-fetched [`ThumbnailFrame`] values stored in [`ShellUiState`];
 //! file I/O and thumbnail scheduling stay in event handlers via [`crate::shell`].
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, ImageSource, MouseButton, MouseDownEvent, SharedString, div, img,
-    prelude::*, px, rgb,
+    AnyElement, Context, ImageSource, MouseButton, MouseDownEvent, RenderImage, SharedString,
+    Window, div, img, prelude::*, px, rgb,
 };
 use rv_core::ViewSnapshot;
 
@@ -28,6 +30,104 @@ pub const STRIP_NARROW_WIDTH_PX: f32 = 640.0;
 const TILE_ASPECT_WIDTH: f32 = 3.0;
 const TILE_ASPECT_HEIGHT: f32 = 2.0;
 const TILE_INSET_PX: f32 = 8.0;
+
+/// Cache of GPUI `RenderImage` handles for the current filmstrip request window.
+///
+/// The map key is the thumbnail path; the stored pointer is `Arc::as_ptr(&frame.rgba8)`
+/// so a hot-replaced frame rebuilds its handle while unchanged redraws reuse the same
+/// `ImageId` without re-running RGBA to BGRA conversion.
+#[derive(Debug, Default)]
+pub struct ThumbnailRenderCache {
+    entries: BTreeMap<PathBuf, (usize, Arc<RenderImage>)>,
+}
+
+impl ThumbnailRenderCache {
+    /// Number of cached thumbnail handles.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Whether the cache holds no thumbnail handles.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    /// Return the cached handle for `frame`, or convert RGBA8 to BGRA8 once and insert it.
+    ///
+    /// When `path` already maps to a different `frame.rgba8` allocation, the replaced
+    /// handle is passed to `drop_fn` so the caller can recycle it from the GPU atlas.
+    pub fn get_or_build<F>(
+        &mut self,
+        path: &Path,
+        frame: &ThumbnailFrame,
+        mut drop_fn: F,
+    ) -> Option<Arc<RenderImage>>
+    where
+        F: FnMut(Arc<RenderImage>),
+    {
+        if !frame.is_valid() {
+            return None;
+        }
+        let frame_ptr = Arc::as_ptr(&frame.rgba8) as *const u8 as usize;
+        if let Some((cached_ptr, cached)) = self.entries.get(path)
+            && *cached_ptr == frame_ptr
+        {
+            return Some(Arc::clone(cached));
+        }
+        let image = build_thumbnail_render_image(frame)?;
+        if let Some((_, old)) = self
+            .entries
+            .insert(path.to_path_buf(), (frame_ptr, Arc::clone(&image)))
+        {
+            drop_fn(old);
+        }
+        Some(image)
+    }
+
+    /// Keep only handles whose path is present in `keep`, recycling evicted handles via `drop_fn`.
+    pub fn retain_paths<F>(&mut self, keep: &[PathBuf], mut drop_fn: F)
+    where
+        F: FnMut(Arc<RenderImage>),
+    {
+        let keep: BTreeSet<PathBuf> = keep.iter().cloned().collect();
+        let stale: Vec<PathBuf> = self
+            .entries
+            .keys()
+            .filter(|path| !keep.contains(path.as_path()))
+            .cloned()
+            .collect();
+        for path in stale {
+            if let Some((_, old)) = self.entries.remove(&path) {
+                drop_fn(old);
+            }
+        }
+    }
+
+    /// Remove every cached handle and pass each to `drop_fn`.
+    pub fn clear_with<F>(&mut self, mut drop_fn: F)
+    where
+        F: FnMut(Arc<RenderImage>),
+    {
+        for (_, (_, old)) in std::mem::take(&mut self.entries) {
+            drop_fn(old);
+        }
+    }
+}
+
+/// Whether the 120 ms thumbnail poll must keep running for the given window paths.
+///
+/// Paths with a valid ready frame or an explicit decode failure are settled; any
+/// other path keeps the poll alive until `refresh_thumbnail_strip` issues a new request.
+pub fn should_continue_thumbnail_poll(
+    request_paths: &[PathBuf],
+    frames: &BTreeMap<PathBuf, ThumbnailFrame>,
+    failures: &BTreeSet<PathBuf>,
+) -> bool {
+    request_paths.iter().any(|path| {
+        let ready = frames.get(path).is_some_and(ThumbnailFrame::is_valid);
+        !ready && !failures.contains(path)
+    })
+}
 
 /// Decode state of one strip tile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,7 +287,7 @@ pub fn fit_thumbnail_dimensions(width: u32, height: u32, max_w: u32, max_h: u32)
     }
 }
 
-fn thumbnail_render_image(frame: &ThumbnailFrame) -> Option<std::sync::Arc<gpui::RenderImage>> {
+fn build_thumbnail_render_image(frame: &ThumbnailFrame) -> Option<Arc<RenderImage>> {
     if !frame.is_valid() {
         return None;
     }
@@ -218,6 +318,7 @@ fn placeholder_tile(status: StripTileStatus, palette: &ThemePalette) -> AnyEleme
 fn render_strip_tile(
     index: usize,
     frame: Option<&ThumbnailFrame>,
+    render_image: Option<&Arc<RenderImage>>,
     style: StripTileStyle,
     layout: StripLayout,
     palette: &ThemePalette,
@@ -232,21 +333,20 @@ fn render_strip_tile(
     let hover_bg = palette.row_alt_bg;
     let inner_max_w = (layout.tile_width_px - TILE_INSET_PX).max(1.0) as u32;
     let inner_max_h = (layout.tile_height_px - TILE_INSET_PX).max(1.0) as u32;
-    let content = match (style.status, frame) {
-        (StripTileStatus::Ready, Some(frame)) => {
+    let content = match (style.status, frame, render_image) {
+        (StripTileStatus::Ready, Some(frame), Some(render_image)) => {
             let fit = fit_thumbnail_dimensions(frame.width, frame.height, inner_max_w, inner_max_h);
-            match thumbnail_render_image(frame) {
-                Some(render_image) if fit.0 > 0 && fit.1 > 0 => {
-                    let source: ImageSource = render_image.into();
-                    div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(img(source).w(px(fit.0 as f32)).h(px(fit.1 as f32)))
-                        .into_any_element()
-                }
-                _ => placeholder_tile(StripTileStatus::Unavailable, palette),
+            if fit.0 > 0 && fit.1 > 0 {
+                let source: ImageSource = Arc::clone(render_image).into();
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(img(source).w(px(fit.0 as f32)).h(px(fit.1 as f32)))
+                    .into_any_element()
+            } else {
+                placeholder_tile(StripTileStatus::Unavailable, palette)
             }
         }
         _ => placeholder_tile(style.status, palette),
@@ -280,12 +380,18 @@ fn render_strip_tile(
 }
 
 /// Render the horizontal thumbnail strip for the active file navigator window.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "strip render forwards snapshot, ui state, viewport, translator, palette, thumbnail cache, window, and context"
+)]
 pub fn render_file_navigator_strip(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
     view_w: f32,
     _tr: &Translator,
     palette: &ThemePalette,
+    cache: &mut ThumbnailRenderCache,
+    window: &mut Window,
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
     let total = snap.files.len();
@@ -293,8 +399,8 @@ pub fn render_file_navigator_strip(
         return None;
     }
     let selected = ui.file_nav_selected.min(total - 1);
-    let window = compute_strip_window(total, selected);
-    if window.is_empty() {
+    let window_range = compute_strip_window(total, selected);
+    if window_range.is_empty() {
         return None;
     }
     let layout = strip_layout(view_w);
@@ -311,7 +417,7 @@ pub fn render_file_navigator_strip(
         .px_1()
         .border_b_1()
         .border_color(rgb(palette.surface_divider));
-    for index in window {
+    for index in window_range {
         let Some(path) = snap.files.get(index) else {
             continue;
         };
@@ -323,7 +429,21 @@ pub fn render_file_navigator_strip(
             frame,
             ui.thumbnail_failures.contains(path),
         );
-        strip = strip.child(render_strip_tile(index, frame, style, layout, palette, cx));
+        let render_image = match (style.status, frame) {
+            (StripTileStatus::Ready, Some(frame)) => cache.get_or_build(path, frame, |old| {
+                let _ = window.drop_image(old);
+            }),
+            _ => None,
+        };
+        strip = strip.child(render_strip_tile(
+            index,
+            frame,
+            render_image.as_ref(),
+            style,
+            layout,
+            palette,
+            cx,
+        ));
     }
     Some(strip.into_any_element())
 }

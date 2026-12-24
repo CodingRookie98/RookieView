@@ -15,6 +15,7 @@ mod shell_effects;
 #[path = "shell_thumbnails.rs"]
 mod shell_thumbnails;
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -38,6 +39,7 @@ use crate::chrome::{
     handle_hover_bar_hovered, handle_shell_key_down, render_empty_center, spawn_hover_bar_grace,
     update_hover_zones,
 };
+use crate::dialogs::ThumbnailRenderCache;
 use crate::i18n::Translator;
 use crate::input::InputRouter;
 use crate::presenter::{GpuiFramePresenter, SurfaceRenderRequest, physical_viewport_size};
@@ -88,6 +90,7 @@ pub struct ViewerShell {
     pub(super) thumbnail_pool: Option<Arc<dyn ThumbnailProvider>>,
     pub(super) thumbnail_generation: u64,
     pub(super) thumbnail_poll_generation: u64,
+    pub(super) thumbnail_render_cache: RefCell<ThumbnailRenderCache>,
     pub(super) metadata_extractor: Option<Arc<dyn MetadataExtractor>>,
     pub(super) animation_opener: Option<Arc<dyn AnimationOpener>>,
     pub(super) active_animation: Option<ActiveAnimation>,
@@ -200,6 +203,7 @@ impl ViewerShell {
             thumbnail_pool: config.thumbnail_pool,
             thumbnail_generation: 0,
             thumbnail_poll_generation: 0,
+            thumbnail_render_cache: RefCell::new(ThumbnailRenderCache::default()),
             metadata_extractor: config.metadata_extractor,
             animation_opener: config.animation_opener,
             active_animation: None,
@@ -421,7 +425,7 @@ impl ViewerShell {
         self.apply_effects_opt(effects, Some(window), cx);
         self.refresh_paired_candidates(cx);
         if is_sort_change && self.ui_state.active_modal == UiModalKind::FileNavigator {
-            self.refresh_thumbnail_strip(cx);
+            self.refresh_thumbnail_strip(window, cx);
         }
 
         let next_snap = self.session.snapshot();
@@ -829,7 +833,7 @@ impl ViewerShell {
         &self,
         base_layer: Option<gpui::AnyElement>,
         snap: &rv_core::ViewSnapshot<'_>,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let vp = window.viewport_size();
@@ -851,12 +855,15 @@ impl ViewerShell {
             translator: &self.translator,
             palette: &palette,
         };
+        let mut thumbnail_cache = self.thumbnail_render_cache.borrow_mut();
         compose_shell_root(
             self.root_div(palette.canvas_bg, cx),
             base_layer,
             snap,
             &self.ui_state,
             params,
+            &mut thumbnail_cache,
+            window,
             cx,
         )
     }

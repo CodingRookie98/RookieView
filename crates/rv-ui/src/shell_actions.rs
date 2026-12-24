@@ -65,7 +65,7 @@ impl ViewerShell {
                 if self.ui_state.active_modal == UiModalKind::FileNavigator
                     && modal != UiModalKind::FileNavigator
                 {
-                    self.clear_thumbnail_strip();
+                    self.clear_thumbnail_strip(window);
                 }
                 if self.ui_state.active_modal == UiModalKind::DeleteConfirm {
                     let _ = crate::delete_flow::cancel_delete_dialog(&mut self.ui_state);
@@ -85,8 +85,7 @@ impl ViewerShell {
                 self.ui_state.active_modal = modal;
                 self.ui_state.active_top_panel = None;
                 if modal == UiModalKind::FileNavigator {
-                    self.refresh_thumbnail_strip(cx);
-                    self.start_thumbnail_poll_task(cx);
+                    self.refresh_thumbnail_strip(window, cx);
                 } else if modal == UiModalKind::MetaInformation {
                     self.refresh_paired_candidates(cx);
                 }
@@ -99,7 +98,7 @@ impl ViewerShell {
                     self.dismiss_whats_new(cx);
                 } else if self.ui_state.active_modal != UiModalKind::None {
                     if self.ui_state.active_modal == UiModalKind::FileNavigator {
-                        self.clear_thumbnail_strip();
+                        self.clear_thumbnail_strip(window);
                     }
                     self.ui_state.active_modal = UiModalKind::None;
                     cx.notify();
@@ -125,13 +124,13 @@ impl ViewerShell {
                 let len = self.session.snapshot().files.len();
                 if len > 0 {
                     self.ui_state.file_nav_selected = idx.min(len - 1);
-                    self.refresh_thumbnail_strip(cx);
+                    self.refresh_thumbnail_strip(window, cx);
                 }
             }
             UiAction::ConfirmFileNavJump => {
                 let idx = self.ui_state.file_nav_selected;
                 self.ui_state.active_modal = UiModalKind::None;
-                self.clear_thumbnail_strip();
+                self.clear_thumbnail_strip(window);
                 self.dispatch_command(Command::NavJump(idx), window, cx);
             }
             UiAction::CopyExifToClipboard => {

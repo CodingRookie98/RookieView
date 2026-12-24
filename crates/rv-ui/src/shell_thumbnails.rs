@@ -5,11 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use gpui::{AsyncApp, Context, WeakEntity};
+use gpui::{AsyncApp, Context, WeakEntity, Window};
 
 use super::{ThumbnailFrame, ThumbnailOutcome, ViewerShell};
 use crate::dialogs::file_navigator_strip::{
-    compute_strip_window, strip_request_paths, strip_request_range,
+    compute_strip_window, should_continue_thumbnail_poll, strip_request_paths,
 };
 use crate::dialogs::group_labels::{PairedIndex, scan_paired_dirs};
 use crate::ui_actions::UiModalKind;
@@ -99,14 +99,14 @@ impl ViewerShell {
     }
 
     /// Request thumbnails only for the current filmstrip window plus its bounded neighbors.
-    pub(super) fn refresh_thumbnail_strip(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_thumbnail_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.thumbnail_generation = self.thumbnail_generation.wrapping_add(1);
         let generation = self.thumbnail_generation;
         let request_paths = {
             let snap = self.session.snapshot();
             let selected = self.ui_state.file_nav_selected;
-            let window = compute_strip_window(snap.files.len(), selected);
-            strip_request_paths(snap.files, &window)
+            let strip_window = compute_strip_window(snap.files.len(), selected);
+            strip_request_paths(snap.files, &strip_window)
         };
         self.ui_state
             .thumbnail_frames
@@ -114,6 +114,11 @@ impl ViewerShell {
         self.ui_state
             .thumbnail_failures
             .retain(|path| request_paths.iter().any(|candidate| candidate == path));
+        self.thumbnail_render_cache
+            .borrow_mut()
+            .retain_paths(&request_paths, |old| {
+                let _ = window.drop_image(old);
+            });
         self.ui_state.thumbnail_pool_attached = self.thumbnail_pool.is_some();
         if let Some(pool) = self.thumbnail_pool.clone() {
             pool.cancel_older_than(generation);
@@ -121,7 +126,11 @@ impl ViewerShell {
         } else {
             self.ui_state.thumbnail_frames.clear();
             self.ui_state.thumbnail_failures.clear();
+            self.thumbnail_render_cache.borrow_mut().clear_with(|old| {
+                let _ = window.drop_image(old);
+            });
         }
+        self.start_thumbnail_poll_task(cx);
         cx.notify();
     }
 
@@ -162,14 +171,16 @@ impl ViewerShell {
         };
         let snap = self.session.snapshot();
         let selected = self.ui_state.file_nav_selected;
-        let window = compute_strip_window(snap.files.len(), selected);
-        let request_range = strip_request_range(snap.files.len(), &window);
+        let strip_window = compute_strip_window(snap.files.len(), selected);
+        let request_paths = strip_request_paths(snap.files, &strip_window);
         let mut changed = false;
-        for index in request_range {
-            let Some(path) = snap.files.get(index) else {
-                continue;
-            };
-            if self.ui_state.thumbnail_frames.contains_key(path) {
+        for path in &request_paths {
+            if self
+                .ui_state
+                .thumbnail_frames
+                .get(path)
+                .is_some_and(ThumbnailFrame::is_valid)
+            {
                 continue;
             }
             let outcome = pool.get_outcome(path);
@@ -190,15 +201,22 @@ impl ViewerShell {
         if changed {
             cx.notify();
         }
-        true
+        should_continue_thumbnail_poll(
+            &request_paths,
+            &self.ui_state.thumbnail_frames,
+            &self.ui_state.thumbnail_failures,
+        )
     }
 
-    /// Drop cached frames and invalidate any in-flight strip generation.
-    pub(super) fn clear_thumbnail_strip(&mut self) {
+    /// Drop cached frames and render handles, and invalidate any in-flight strip request.
+    pub(super) fn clear_thumbnail_strip(&mut self, window: &mut Window) {
         self.thumbnail_generation = self.thumbnail_generation.wrapping_add(1);
         self.thumbnail_poll_generation = self.thumbnail_poll_generation.wrapping_add(1);
         self.ui_state.thumbnail_frames.clear();
         self.ui_state.thumbnail_failures.clear();
+        self.thumbnail_render_cache.borrow_mut().clear_with(|old| {
+            let _ = window.drop_image(old);
+        });
     }
 }
 

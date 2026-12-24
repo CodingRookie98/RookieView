@@ -13,7 +13,7 @@ mod photo_folders;
 mod settings;
 mod update;
 
-use gpui::{AnyElement, Context};
+use gpui::{AnyElement, Context, Window};
 use rv_core::ViewSnapshot;
 
 use crate::i18n::Translator;
@@ -31,10 +31,10 @@ pub use file_navigator::{
 };
 pub use file_navigator_strip::{
     FILE_NAV_STRIP_REQUEST_MARGIN, FILE_NAV_STRIP_WINDOW_SIZE, STRIP_NARROW_WIDTH_PX, StripLayout,
-    StripTileStatus, StripTileStyle, compute_strip_window, fit_thumbnail_dimensions,
-    render_file_navigator_strip, strip_layout, strip_request_paths, strip_request_range,
-    strip_tile_status, strip_tile_status_with_failure, strip_tile_style,
-    strip_tile_style_with_failure,
+    StripTileStatus, StripTileStyle, ThumbnailRenderCache, compute_strip_window,
+    fit_thumbnail_dimensions, render_file_navigator_strip, should_continue_thumbnail_poll,
+    strip_layout, strip_request_paths, strip_request_range, strip_tile_status,
+    strip_tile_status_with_failure, strip_tile_style, strip_tile_style_with_failure,
 };
 pub use group_labels::{
     PairedBadge, PairedIndex, companions_with_fallback, linked_companions_for_path,
@@ -64,7 +64,7 @@ pub use update::{
 /// Render the currently active modal dialog, if open.
 #[expect(
     clippy::too_many_arguments,
-    reason = "modal dispatcher forwards snapshot, ui state, version, viewport, translator, palette, and context"
+    reason = "modal dispatcher forwards snapshot, ui state, version, viewport, translator, palette, thumbnail cache, window, and context"
 )]
 pub fn render_active_modal(
     snap: &ViewSnapshot<'_>,
@@ -74,12 +74,14 @@ pub fn render_active_modal(
     view_h: f32,
     tr: &Translator,
     palette: &ThemePalette,
+    cache: &mut ThumbnailRenderCache,
+    window: &mut Window,
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
     match ui.active_modal {
         UiModalKind::None => None,
         UiModalKind::FileNavigator => Some(file_navigator::render_file_navigator_modal(
-            snap, ui, view_w, tr, palette, cx,
+            snap, ui, view_w, tr, palette, cache, window, cx,
         )),
         UiModalKind::About => Some(about::render_about_modal(
             snap, version, view_w, tr, palette, cx,
