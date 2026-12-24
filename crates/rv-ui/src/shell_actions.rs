@@ -50,14 +50,16 @@ fn neighbor_after_move(files: &[PathBuf], current_index: usize, moved: &Path) ->
 }
 
 /// Accept a background file-operation completion only while its generation is still current
-/// and the user has not manually switched away from the directory the request started in.
+/// and the user has not navigated away from the directory or image the request started on.
 fn accept_file_op_completion(
     generation: u64,
     current_generation: u64,
     origin_dir: Option<&Path>,
     current_dir: Option<&Path>,
+    origin_path: Option<&Path>,
+    current_path: Option<&Path>,
 ) -> bool {
-    generation == current_generation && origin_dir == current_dir
+    generation == current_generation && origin_dir == current_dir && origin_path == current_path
 }
 
 fn current_directory(path: Option<&Path>) -> Option<&Path> {
@@ -72,6 +74,7 @@ struct MoveRequest {
     companions: Vec<PathBuf>,
     generation: u64,
     origin_dir: Option<PathBuf>,
+    origin_path: Option<PathBuf>,
 }
 
 impl ViewerShell {
@@ -317,6 +320,7 @@ impl ViewerShell {
         self.file_op_generation = self.file_op_generation.wrapping_add(1);
         let generation = self.file_op_generation;
         let origin_dir = current_directory(Some(&current)).map(Path::to_path_buf);
+        let origin_path = Some(current.clone());
         let scan_path = current;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let target_dir = cx
@@ -327,6 +331,7 @@ impl ViewerShell {
                 view.finish_sibling_folder_scan(
                     generation,
                     origin_dir,
+                    origin_path,
                     target_dir,
                     missing_message,
                     window,
@@ -337,22 +342,29 @@ impl ViewerShell {
         .detach();
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "sibling scan completion forwards generation, origin dir/path, result, toast, window and context"
+    )]
     fn finish_sibling_folder_scan(
         &mut self,
         generation: u64,
         origin_dir: Option<PathBuf>,
+        origin_path: Option<PathBuf>,
         target_dir: Option<PathBuf>,
         missing_message: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let current_dir =
-            current_directory(self.session.snapshot().current_path).map(Path::to_path_buf);
+        let current_path = self.session.snapshot().current_path.map(Path::to_path_buf);
+        let current_dir = current_directory(current_path.as_deref()).map(Path::to_path_buf);
         if !accept_file_op_completion(
             generation,
             self.file_op_generation,
             origin_dir.as_deref(),
             current_dir.as_deref(),
+            origin_path.as_deref(),
+            current_path.as_deref(),
         ) {
             return;
         }
@@ -432,6 +444,8 @@ impl ViewerShell {
         };
         let companions = companions_with_fallback(&self.ui_state.paired_index, src, grouped);
         self.file_op_generation = self.file_op_generation.wrapping_add(1);
+        let origin_path = self.session.snapshot().current_path.map(Path::to_path_buf);
+        let origin_dir = current_directory(origin_path.as_deref()).map(Path::to_path_buf);
         let request = MoveRequest {
             src: src.to_path_buf(),
             dest_dir: dest_dir.to_path_buf(),
@@ -439,8 +453,8 @@ impl ViewerShell {
             ordered_files,
             companions,
             generation: self.file_op_generation,
-            origin_dir: current_directory(self.session.snapshot().current_path)
-                .map(Path::to_path_buf),
+            origin_dir,
+            origin_path,
         };
         let host = Arc::clone(&self.host);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -464,13 +478,15 @@ impl ViewerShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let current_dir =
-            current_directory(self.session.snapshot().current_path).map(Path::to_path_buf);
+        let current_path = self.session.snapshot().current_path.map(Path::to_path_buf);
+        let current_dir = current_directory(current_path.as_deref()).map(Path::to_path_buf);
         if !accept_file_op_completion(
             request.generation,
             self.file_op_generation,
             request.origin_dir.as_deref(),
             current_dir.as_deref(),
+            request.origin_path.as_deref(),
+            current_path.as_deref(),
         ) {
             return;
         }
@@ -803,22 +819,53 @@ mod tests {
 
     #[test]
     fn stale_file_op_generation_is_rejected() {
-        let album = Path::new("/album/a");
-        assert!(!accept_file_op_completion(1, 2, Some(album), Some(album)));
-        assert!(accept_file_op_completion(2, 2, Some(album), Some(album)));
+        let album = Path::new("/album");
+        let image = Path::new("/album/a.png");
+        assert!(!accept_file_op_completion(
+            1,
+            2,
+            Some(album),
+            Some(album),
+            Some(image),
+            Some(image)
+        ));
+        assert!(accept_file_op_completion(
+            2,
+            2,
+            Some(album),
+            Some(album),
+            Some(image),
+            Some(image)
+        ));
     }
 
     #[test]
     fn file_op_completion_is_ignored_after_user_manually_switches_directory() {
-        let origin = Path::new("/album/a");
+        let origin = Path::new("/album");
         let other = Path::new("/album/b");
+        let image = Path::new("/album/a.png");
         assert!(
-            !accept_file_op_completion(3, 3, Some(origin), Some(other)),
+            !accept_file_op_completion(3, 3, Some(origin), Some(other), Some(image), Some(image)),
             "a move/sibling result from the old directory must not yank the user back"
         );
         assert!(
-            accept_file_op_completion(3, 3, Some(origin), Some(origin)),
+            accept_file_op_completion(3, 3, Some(origin), Some(origin), Some(image), Some(image)),
             "the same directory and generation accepts the result"
+        );
+    }
+
+    #[test]
+    fn file_op_completion_is_ignored_after_same_directory_navigation() {
+        let album = Path::new("/album");
+        let origin = Path::new("/album/a.png");
+        let current = Path::new("/album/c.png");
+        assert!(
+            !accept_file_op_completion(4, 4, Some(album), Some(album), Some(origin), Some(current)),
+            "a same-directory navigation must not be overridden by a stale move completion"
+        );
+        assert!(
+            accept_file_op_completion(4, 4, Some(album), Some(album), Some(origin), Some(origin)),
+            "the still-current image accepts the completion"
         );
     }
 }

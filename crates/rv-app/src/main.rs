@@ -597,11 +597,16 @@ fn main() {
     let mut initial_state = Some((session, initial_effects, prefetched));
     let update_service_for_quit = Arc::clone(&runtime.update_service);
     let config_for_quit = Arc::clone(&live_config);
+    let runtime_for_quit = Arc::clone(&runtime);
 
     timing.mark("before_app_run");
     application().run(move |cx: &mut App| {
         timing.mark("app_run_entered");
         cx.on_app_quit(move |_cx| {
+            // Keep the shared runtime alive for GPUI's whole message loop. The launch
+            // closure is dropped once `on_finish_launching` returns, while later
+            // "New Window" requests upgrade the host's `Weak<AppRuntime>`.
+            let _runtime_lifetime_anchor = &runtime_for_quit;
             let auto_apply_config = config_for_quit
                 .lock()
                 .ok()
