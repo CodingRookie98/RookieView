@@ -2,9 +2,7 @@
 //! Unified update dialog, post-upgrade What's New dialog, and embedded bilingual notes.
 
 use fluent_bundle::FluentValue;
-use gpui::{
-    AnyElement, Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgb, rgba,
-};
+use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 use rv_core::{
     Command, LocalizedReleaseNotes, UpdateAsset, UpdateInfo, UpdateNotes, UpdateState, ViewSnapshot,
 };
@@ -14,6 +12,9 @@ use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::{APP_REPO_URL, ThemePalette};
 use crate::ui_actions::{ShellUiState, UiAction};
+use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
+use crate::widgets::modal_frame;
+use crate::widgets::section::action_row;
 
 /// Returns translated `(category label, entries)` groups for `localized`, skipping empty categories.
 pub fn localized_note_groups<'a>(
@@ -67,89 +68,6 @@ pub fn download_percent_label(downloaded: u64, total: u64) -> String {
     }
     let percent = downloaded.min(total).saturating_mul(100) / total;
     format!("{percent}%")
-}
-
-fn modal_close_button(
-    id: impl Into<gpui::ElementId>,
-    palette: &ThemePalette,
-    action: UiAction,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let hover = palette.btn_hover;
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .px_2()
-        .py_1()
-        .rounded_sm()
-        .bg(rgb(palette.btn_bg))
-        .text_color(rgb(palette.btn_text))
-        .cursor_pointer()
-        .hover(move |style| style.bg(rgb(hover)))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.handle_ui_action(action.clone(), window, cx);
-        }))
-        .child(icon(UiIcon::X, 12.0, palette.btn_text))
-        .into_any_element()
-}
-
-fn dialog_button(
-    id: impl Into<gpui::ElementId>,
-    label: impl Into<SharedString>,
-    primary: bool,
-    palette: &ThemePalette,
-    action: UiAction,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let bg = if primary {
-        palette.btn_active_bg
-    } else {
-        palette.btn_bg
-    };
-    let hover = if primary {
-        palette.btn_active_hover
-    } else {
-        palette.btn_hover
-    };
-    let text_color = if primary {
-        palette.btn_active_text
-    } else {
-        palette.btn_text
-    };
-    let border = if primary {
-        palette.btn_active_border
-    } else {
-        palette.btn_border
-    };
-    div()
-        .id(id)
-        .px_3()
-        .py_1()
-        .rounded_sm()
-        .bg(rgb(bg))
-        .border_1()
-        .border_color(rgb(border))
-        .text_xs()
-        .text_color(rgb(text_color))
-        .cursor_pointer()
-        .hover(move |style| style.bg(rgb(hover)))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.handle_ui_action(action.clone(), window, cx);
-        }))
-        .child(label.into())
-        .into_any_element()
-}
-
-fn button_row(children: Vec<AnyElement>) -> AnyElement {
-    let mut row = div().flex().flex_row().flex_wrap().items_center().gap_2();
-    for child in children {
-        row = row.child(child);
-    }
-    row.into_any_element()
 }
 
 fn render_notes_block(notes: &UpdateNotes, tr: &Translator, palette: &ThemePalette) -> AnyElement {
@@ -221,27 +139,30 @@ pub fn render_update_dialog(
                 .child(dialog_heading(info, tr, palette))
                 .child(dialog_asset_line(info, tr, palette))
                 .child(dialog_notes_or_fallback(info, tr, palette))
-                .child(button_row(vec![
-                    dialog_button(
+                .child(action_row(vec![
+                    text_button(
                         "rv-update-download",
                         tr.t("update-download-and-install"),
-                        true,
+                        ButtonVariant::Active,
+                        ButtonLayout::Roomy,
                         palette,
                         UiAction::Dispatch(Command::StartUpdateDownload),
                         cx,
                     ),
-                    dialog_button(
+                    text_button(
                         "rv-update-release-notes",
                         tr.t("update-release-notes"),
-                        false,
+                        ButtonVariant::Default,
+                        ButtonLayout::Roomy,
                         palette,
                         UiAction::OpenReleaseUrl(info.release_notes_url.clone()),
                         cx,
                     ),
-                    dialog_button(
+                    text_button(
                         "rv-update-skip",
                         tr.t("update-skip-version"),
-                        false,
+                        ButtonVariant::Default,
+                        ButtonLayout::Roomy,
                         palette,
                         UiAction::Dispatch(Command::SkipUpdateVersion(info.version.clone())),
                         cx,
@@ -285,10 +206,11 @@ pub fn render_update_dialog(
                         .text_color(rgb(palette.text_secondary))
                         .child(size_line),
                 )
-                .child(button_row(vec![dialog_button(
+                .child(action_row(vec![text_button(
                     "rv-update-cancel-download",
                     tr.t("update-cancel-download"),
-                    false,
+                    ButtonVariant::Default,
+                    ButtonLayout::Roomy,
                     palette,
                     UiAction::Dispatch(Command::CancelUpdateDownload),
                     cx,
@@ -307,19 +229,21 @@ pub fn render_update_dialog(
                         )),
                 )
                 .child(dialog_notes_or_fallback(info, tr, palette))
-                .child(button_row(vec![
-                    dialog_button(
+                .child(action_row(vec![
+                    text_button(
                         "rv-update-apply-restart",
                         tr.t("update-restart-and-update"),
-                        true,
+                        ButtonVariant::Active,
+                        ButtonLayout::Roomy,
                         palette,
                         UiAction::Dispatch(Command::ApplyUpdateAndRestart),
                         cx,
                     ),
-                    dialog_button(
+                    text_button(
                         "rv-update-later",
                         tr.t("update-later"),
-                        false,
+                        ButtonVariant::Default,
+                        ButtonLayout::Roomy,
                         palette,
                         UiAction::CloseModal,
                         cx,
@@ -340,26 +264,28 @@ pub fn render_update_dialog(
             ));
             let mut buttons = Vec::new();
             if info.is_some() {
-                buttons.push(dialog_button(
+                buttons.push(text_button(
                     "rv-update-retry",
                     tr.t("update-retry-download"),
-                    true,
+                    ButtonVariant::Active,
+                    ButtonLayout::Roomy,
                     palette,
                     UiAction::Dispatch(Command::StartUpdateDownload),
                     cx,
                 ));
             }
             if let Some(info) = info.as_ref() {
-                buttons.push(dialog_button(
+                buttons.push(text_button(
                     "rv-update-release-notes",
                     tr.t("update-release-notes"),
-                    false,
+                    ButtonVariant::Default,
+                    ButtonLayout::Roomy,
                     palette,
                     UiAction::OpenReleaseUrl(info.release_notes_url.clone()),
                     cx,
                 ));
             }
-            content = content.child(button_row(buttons));
+            content = content.child(action_row(buttons));
         }
         UpdateState::Checking => {
             content = content.child(
@@ -384,20 +310,22 @@ pub fn render_update_dialog(
                     &[("error", FluentValue::from(err.as_str()))],
                 ),
             ));
-            content = content.child(button_row(vec![dialog_button(
+            content = content.child(action_row(vec![text_button(
                 "rv-update-check-again",
                 tr.t("update-check-now"),
-                false,
+                ButtonVariant::Default,
+                ButtonLayout::Roomy,
                 palette,
                 UiAction::Dispatch(Command::CheckForUpdates { manual: true }),
                 cx,
             )]));
         }
         UpdateState::Idle => {
-            content = content.child(button_row(vec![dialog_button(
+            content = content.child(action_row(vec![text_button(
                 "rv-update-check-now",
                 tr.t("update-check-now"),
-                true,
+                ButtonVariant::Active,
+                ButtonLayout::Roomy,
                 palette,
                 UiAction::Dispatch(Command::CheckForUpdates { manual: true }),
                 cx,
@@ -405,57 +333,19 @@ pub fn render_update_dialog(
         }
     }
 
-    div()
-        .id("rv-update-backdrop")
-        .occlude()
-        .absolute()
-        .inset_0()
-        .bg(rgba(palette.modal_backdrop_rgba))
-        .flex()
-        .items_center()
-        .justify_center()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.handle_ui_action(UiAction::CloseModal, window, cx);
-        }))
-        .child(
-            div()
-                .id("rv-update-modal")
-                .occlude()
-                .w(px(modal_w))
-                .bg(rgb(palette.surface_elevated_bg))
-                .border_1()
-                .border_color(rgb(palette.surface_border))
-                .rounded_lg()
-                .p_4()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .text_color(rgb(palette.text_primary))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .justify_between()
-                        .items_center()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(tr.t("dialog-update-title")),
-                        )
-                        .child(modal_close_button(
-                            "rv-update-close-x",
-                            palette,
-                            UiAction::CloseModal,
-                            cx,
-                        )),
-                )
-                .child(content),
-        )
-        .into_any_element()
+    let card = modal_frame::card("rv-update-modal", modal_w, palette, cx)
+        .child(modal_frame::title_bar(
+            tr.t("dialog-update-title"),
+            Some(modal_frame::close_button(
+                "rv-update-close-x",
+                icon(UiIcon::X, 12.0, palette.btn_text),
+                palette,
+                UiAction::CloseModal,
+                cx,
+            )),
+        ))
+        .child(content);
+    modal_frame::backdrop("rv-update-backdrop", palette, cx, card)
 }
 
 fn dialog_heading(info: &UpdateInfo, tr: &Translator, palette: &ThemePalette) -> AnyElement {
@@ -535,19 +425,21 @@ pub fn render_whats_new_modal(
         );
     }
     let changelog_url = format!("{APP_REPO_URL}/blob/main/CHANGELOG.md");
-    content = content.child(button_row(vec![
-        dialog_button(
+    content = content.child(action_row(vec![
+        text_button(
             "rv-whats-new-ack",
             tr.t("whats-new-got-it"),
-            true,
+            ButtonVariant::Active,
+            ButtonLayout::Roomy,
             palette,
             UiAction::DismissWhatsNew,
             cx,
         ),
-        dialog_button(
+        text_button(
             "rv-whats-new-changelog",
             tr.t("whats-new-full-changelog"),
-            false,
+            ButtonVariant::Default,
+            ButtonLayout::Roomy,
             palette,
             UiAction::OpenReleaseUrl(changelog_url),
             cx,
@@ -562,55 +454,17 @@ pub fn render_whats_new_modal(
             )
         })
         .unwrap_or_else(|| tr.t("whats-new-title-generic"));
-    div()
-        .id("rv-whats-new-backdrop")
-        .occlude()
-        .absolute()
-        .inset_0()
-        .bg(rgba(palette.modal_backdrop_rgba))
-        .flex()
-        .items_center()
-        .justify_center()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.handle_ui_action(UiAction::CloseModal, window, cx);
-        }))
-        .child(
-            div()
-                .id("rv-whats-new-modal")
-                .occlude()
-                .w(px(modal_w))
-                .bg(rgb(palette.surface_elevated_bg))
-                .border_1()
-                .border_color(rgb(palette.surface_border))
-                .rounded_lg()
-                .p_4()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .text_color(rgb(palette.text_primary))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .justify_between()
-                        .items_center()
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(title),
-                        )
-                        .child(modal_close_button(
-                            "rv-whats-new-close-x",
-                            palette,
-                            UiAction::DismissWhatsNew,
-                            cx,
-                        )),
-                )
-                .child(content),
-        )
-        .into_any_element()
+    let card = modal_frame::card("rv-whats-new-modal", modal_w, palette, cx)
+        .child(modal_frame::title_bar(
+            title,
+            Some(modal_frame::close_button(
+                "rv-whats-new-close-x",
+                icon(UiIcon::X, 12.0, palette.btn_text),
+                palette,
+                UiAction::DismissWhatsNew,
+                cx,
+            )),
+        ))
+        .child(content);
+    modal_frame::backdrop("rv-whats-new-backdrop", palette, cx, card)
 }

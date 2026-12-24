@@ -2,15 +2,15 @@
 //! Full read-only `MetaInformation` modal: file, image, capture/EXIF, and copyright/GPS groups.
 
 use fluent_bundle::FluentValue;
-use gpui::{
-    AnyElement, Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgb, rgba,
-};
+use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px, rgb};
 use rv_core::{ImageMetadata, ViewSnapshot};
 
 use crate::i18n::Translator;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::UiAction;
+use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
+use crate::widgets::modal_frame;
 
 /// Stable section key for the file group.
 pub const META_SECTION_FILE: &str = "file";
@@ -293,49 +293,6 @@ pub fn format_meta_information_clipboard_text(snap: &ViewSnapshot<'_>, tr: &Tran
     lines.join("\n")
 }
 
-fn dialog_button(
-    id: &'static str,
-    label: impl Into<SharedString>,
-    primary: bool,
-    palette: &ThemePalette,
-    action: UiAction,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let (bg, border, text_color, hover_bg) = if primary {
-        (
-            palette.btn_active_bg,
-            palette.btn_active_border,
-            palette.btn_active_text,
-            palette.btn_active_hover,
-        )
-    } else {
-        (
-            palette.btn_bg,
-            palette.btn_border,
-            palette.btn_text,
-            palette.btn_hover,
-        )
-    };
-    div()
-        .id(id)
-        .px_3()
-        .py_1()
-        .rounded_sm()
-        .bg(rgb(bg))
-        .border_1()
-        .border_color(rgb(border))
-        .text_xs()
-        .text_color(rgb(text_color))
-        .cursor_pointer()
-        .hover(move |style| style.bg(rgb(hover_bg)))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.handle_ui_action(action.clone(), window, cx);
-        }))
-        .child(label.into())
-        .into_any_element()
-}
-
 /// Compute the metadata modal size while keeping tiny viewports inside the window.
 pub fn meta_modal_size(view_w: f32, view_h: f32) -> (f32, f32) {
     let width = if view_w.is_finite() {
@@ -416,10 +373,11 @@ pub fn render_meta_info_modal(
             )
             .child(rows_col);
         if is_notes && let Some((lat, lon)) = map_coords {
-            section_col = section_col.child(div().pt_1().child(dialog_button(
+            section_col = section_col.child(div().pt_1().child(text_button(
                 "rv-meta-open-map",
                 tr.t("meta-open-in-map"),
-                false,
+                ButtonVariant::Default,
+                ButtonLayout::Roomy,
                 palette,
                 UiAction::OpenMap { lat, lon },
                 cx,
@@ -435,65 +393,32 @@ pub fn render_meta_info_modal(
         .items_center()
         .justify_end()
         .gap_2()
-        .child(dialog_button(
+        .child(text_button(
             "rv-meta-copy-all",
             tr.t("meta-copy-all"),
-            true,
+            ButtonVariant::Active,
+            ButtonLayout::Roomy,
             palette,
             UiAction::CopyMetaInfoToClipboard,
             cx,
         ))
-        .child(dialog_button(
+        .child(text_button(
             "rv-meta-close",
             tr.t("dialog-close"),
-            false,
+            ButtonVariant::Default,
+            ButtonLayout::Roomy,
             palette,
             UiAction::CloseModal,
             cx,
         ));
 
-    div()
-        .id("rv-meta-backdrop")
-        .occlude()
-        .absolute()
-        .inset_0()
-        .bg(rgba(palette.modal_backdrop_rgba))
-        .flex()
-        .items_center()
-        .justify_center()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.handle_ui_action(UiAction::CloseModal, window, cx);
-        }))
-        .child(
-            div()
-                .id("rv-meta-info-modal")
-                .occlude()
-                .w(px(modal_w))
-                .h(px(modal_h))
-                .bg(rgb(palette.surface_elevated_bg))
-                .border_1()
-                .border_color(rgb(palette.surface_border))
-                .rounded_lg()
-                .p_4()
-                .flex()
-                .flex_col()
-                .gap_3()
-                .overflow_hidden()
-                .text_color(rgb(palette.text_primary))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(tr.t("meta-dialog-title")),
-                )
-                .child(body)
-                .child(footer),
-        )
-        .into_any_element()
+    let card = modal_frame::card("rv-meta-info-modal", modal_w, palette, cx)
+        .h(px(modal_h))
+        .overflow_hidden()
+        .child(modal_frame::title_bar(tr.t("meta-dialog-title"), None))
+        .child(body)
+        .child(footer);
+    modal_frame::backdrop("rv-meta-backdrop", palette, cx, card)
 }
 
 #[cfg(test)]

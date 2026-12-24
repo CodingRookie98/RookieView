@@ -11,8 +11,7 @@ mod titlebar;
 
 use fluent_bundle::FluentValue;
 use gpui::{
-    AnyElement, AsyncApp, Context, KeyDownEvent, MouseButton, Stateful, WeakEntity, Window, div,
-    prelude::*, px, rgb,
+    AnyElement, AsyncApp, Context, KeyDownEvent, Stateful, WeakEntity, Window, div, prelude::*, rgb,
 };
 use rv_core::{Command, LoadState, OverlayState, ViewSnapshot};
 
@@ -23,6 +22,7 @@ use crate::input::InputAction;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
+use crate::widgets::button::{ButtonLayout, ButtonVariant, icon_button, text_button};
 
 pub use context_menu::{chrome_toggle_label, clamp_menu_position};
 pub use hover_bar::{
@@ -130,6 +130,7 @@ pub(super) fn top_chrome_height(snap: &ViewSnapshot<'_>, top_visible: bool) -> f
     }
 }
 
+/// Toolbar adapter over the shared button primitive, preserving chrome call sites.
 pub(crate) fn action_button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<gpui::SharedString>,
@@ -137,41 +138,19 @@ pub(crate) fn action_button(
     palette: &ThemePalette,
     action: UiAction,
     cx: &mut Context<ViewerShell>,
-) -> Stateful<gpui::Div> {
-    let bg = if active {
-        palette.btn_active_bg
-    } else {
-        palette.btn_bg
-    };
-    let hover_bg = if active {
-        palette.btn_active_hover
-    } else {
-        palette.btn_hover
-    };
-    let text_color = if active {
-        palette.btn_active_text
-    } else {
-        palette.btn_text
-    };
-    div()
-        .id(id)
-        .px_2()
-        .py(px(3.0))
-        .rounded_sm()
-        .bg(rgb(bg))
-        .text_xs()
-        .text_color(rgb(text_color))
-        .cursor_pointer()
-        .hover(move |s| s.bg(rgb(hover_bg)))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.handle_ui_action(action.clone(), window, cx);
-        }))
-        .child(label.into())
+) -> AnyElement {
+    text_button(
+        id,
+        label,
+        ButtonVariant::from_active(active),
+        ButtonLayout::Toolbar,
+        palette,
+        action,
+        cx,
+    )
 }
 
-/// Icon-only counterpart of [`action_button`] sharing its hot-area and palette states.
+/// Icon-only toolbar adapter over the shared icon button primitive.
 pub(crate) fn icon_action_button(
     id: impl Into<gpui::ElementId>,
     glyph: UiIcon,
@@ -180,40 +159,18 @@ pub(crate) fn icon_action_button(
     palette: &ThemePalette,
     action: UiAction,
     cx: &mut Context<ViewerShell>,
-) -> Stateful<gpui::Div> {
-    let bg = if active {
-        palette.btn_active_bg
-    } else {
-        palette.btn_bg
-    };
-    let hover_bg = if active {
-        palette.btn_active_hover
-    } else {
-        palette.btn_hover
-    };
-    let text_color = if active {
-        palette.btn_active_text
-    } else {
-        palette.btn_text
-    };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .px_2()
-        .py(px(3.0))
-        .rounded_sm()
-        .bg(rgb(bg))
-        .text_color(rgb(text_color))
-        .cursor_pointer()
-        .hover(move |s| s.bg(rgb(hover_bg)))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.handle_ui_action(action.clone(), window, cx);
-        }))
-        .child(icon(glyph, glyph_px, text_color))
+) -> AnyElement {
+    let variant = ButtonVariant::from_active(active);
+    let text_color = variant.colors(palette).text;
+    icon_button(
+        id,
+        icon(glyph, glyph_px, text_color),
+        variant,
+        ButtonLayout::Toolbar,
+        palette,
+        action,
+        cx,
+    )
 }
 
 /// Update bottom/top hover zones and return `(should_notify, should_schedule_grace)`.

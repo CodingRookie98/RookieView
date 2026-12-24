@@ -1,54 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! `View & Input` Settings section (including v0.1.3 delete defaults and confirmation policy).
+//! `View & Input` Settings section (including delete defaults and confirmation policy).
 
-use gpui::{AnyElement, Context, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, div, prelude::*, rgb};
 use rv_core::{Command, DeleteMode, EscAction, InputProfile, NavBoundaryPolicy, ViewSnapshot};
 
-use super::{button_row, checkbox_row, heading, option_button};
 use crate::i18n::Translator;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::UiAction;
-
-fn disabled_checked_row(id: &'static str, label: String, palette: &ThemePalette) -> AnyElement {
-    let mut indicator = div()
-        .w(px(14.0))
-        .h(px(14.0))
-        .flex_shrink_0()
-        .rounded_sm()
-        .border_1()
-        .border_color(rgb(palette.text_muted))
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgb(palette.surface_bg));
-    indicator = indicator.child(
-        div()
-            .w(px(8.0))
-            .h(px(8.0))
-            .rounded_sm()
-            .bg(rgb(palette.text_muted)),
-    );
-    div()
-        .id(id)
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .px_1()
-        .py_1()
-        .rounded_sm()
-        .child(indicator)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(label),
-        )
-        .into_any_element()
-}
+use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
+use crate::widgets::checkbox::{checkbox_row, disabled_checked_row};
+use crate::widgets::section::{button_row, heading};
 
 pub(super) fn render_view_input_section(
     snap: &ViewSnapshot<'_>,
@@ -57,80 +19,89 @@ pub(super) fn render_view_input_section(
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
     let profile_buttons = vec![
-        option_button(
+        text_button(
             "rv-settings-profile-default",
             tr.t("settings-input-profile-default"),
-            snap.input_profile == InputProfile::BandiViewDefault,
+            ButtonVariant::from_active(snap.input_profile == InputProfile::BandiViewDefault),
+            ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetInputProfile(InputProfile::BandiViewDefault)),
             cx,
         ),
-        option_button(
+        text_button(
             "rv-settings-profile-classic",
             tr.t("settings-input-profile-classic"),
-            snap.input_profile == InputProfile::ClassicZoom,
+            ButtonVariant::from_active(snap.input_profile == InputProfile::ClassicZoom),
+            ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetInputProfile(InputProfile::ClassicZoom)),
             cx,
         ),
     ];
     let esc_buttons = vec![
-        option_button(
+        text_button(
             "rv-settings-esc-exit",
             tr.t("settings-esc-exit-app"),
-            snap.esc_action == EscAction::ExitApp,
+            ButtonVariant::from_active(snap.esc_action == EscAction::ExitApp),
+            ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetEscAction(EscAction::ExitApp)),
             cx,
         ),
-        option_button(
+        text_button(
             "rv-settings-esc-fs-only",
             tr.t("settings-esc-exit-fullscreen-only"),
-            snap.esc_action == EscAction::ExitFullscreenOnly,
+            ButtonVariant::from_active(snap.esc_action == EscAction::ExitFullscreenOnly),
+            ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetEscAction(EscAction::ExitFullscreenOnly)),
             cx,
         ),
-        option_button(
+        text_button(
             "rv-settings-esc-fs-then-app",
             tr.t("settings-esc-exit-fullscreen-then-app"),
-            snap.esc_action == EscAction::ExitFullscreenThenApp,
+            ButtonVariant::from_active(snap.esc_action == EscAction::ExitFullscreenThenApp),
+            ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetEscAction(EscAction::ExitFullscreenThenApp)),
             cx,
         ),
     ];
     let nav_buttons = vec![
-        option_button(
+        text_button(
             "rv-settings-nav-stop",
             tr.t("settings-nav-boundary-stop"),
-            snap.nav_boundary == NavBoundaryPolicy::StopWithHint,
+            ButtonVariant::from_active(snap.nav_boundary == NavBoundaryPolicy::StopWithHint),
+            ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetNavBoundary(NavBoundaryPolicy::StopWithHint)),
             cx,
         ),
-        option_button(
+        text_button(
             "rv-settings-nav-wrap",
             tr.t("settings-nav-boundary-wrap"),
-            snap.nav_boundary == NavBoundaryPolicy::Wrap,
+            ButtonVariant::from_active(snap.nav_boundary == NavBoundaryPolicy::Wrap),
+            ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetNavBoundary(NavBoundaryPolicy::Wrap)),
             cx,
         ),
     ];
     let delete_buttons = vec![
-        option_button(
+        text_button(
             "rv-settings-delete-recycle",
             tr.t("settings-delete-mode-recycle"),
-            snap.delete_mode == DeleteMode::RecycleBin,
+            ButtonVariant::from_active(snap.delete_mode == DeleteMode::RecycleBin),
+            ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetDeleteMode(DeleteMode::RecycleBin)),
             cx,
         ),
-        option_button(
+        text_button(
             "rv-settings-delete-permanent",
             tr.t("settings-delete-mode-permanent"),
-            snap.delete_mode == DeleteMode::Permanent,
+            ButtonVariant::from_active(snap.delete_mode == DeleteMode::Permanent),
+            ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetDeleteMode(DeleteMode::Permanent)),
             cx,

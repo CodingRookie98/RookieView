@@ -7,7 +7,7 @@ use std::path::Path;
 use fluent_bundle::FluentValue;
 use gpui::{
     AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, SharedString, Window, div,
-    prelude::*, px, rgb, rgba,
+    prelude::*, px, rgb,
 };
 use rv_core::{Command, SortOrder, ViewSnapshot};
 
@@ -16,6 +16,8 @@ use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{FileNavViewMode, ShellUiState, UiAction};
+use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
+use crate::widgets::modal_frame;
 
 use super::file_navigator_strip::{
     ThumbnailRenderCache, render_file_navigator_strip, strip_layout,
@@ -101,98 +103,6 @@ pub fn next_sort_order_for_column(current: SortOrder, column: SortColumn) -> Sor
     }
 }
 
-fn action_button(
-    id: &'static str,
-    label: impl Into<SharedString>,
-    active: bool,
-    palette: &ThemePalette,
-    action: UiAction,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let bg = if active {
-        rgb(palette.btn_active_bg)
-    } else {
-        rgb(palette.btn_bg)
-    };
-    let border = if active {
-        rgb(palette.btn_active_border)
-    } else {
-        rgb(palette.btn_border)
-    };
-    let text_color = if active {
-        rgb(palette.btn_active_text)
-    } else {
-        rgb(palette.btn_text)
-    };
-    div()
-        .id(id)
-        .px_2()
-        .py_1()
-        .rounded_sm()
-        .bg(bg)
-        .border_1()
-        .border_color(border)
-        .text_xs()
-        .text_color(text_color)
-        .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.handle_ui_action(action.clone(), window, cx);
-        }))
-        .child(label.into())
-        .into_any_element()
-}
-
-fn icon_action_button(
-    id: &'static str,
-    glyph: UiIcon,
-    active: bool,
-    palette: &ThemePalette,
-    action: UiAction,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let bg = if active {
-        palette.btn_active_bg
-    } else {
-        palette.btn_bg
-    };
-    let border = if active {
-        palette.btn_active_border
-    } else {
-        palette.btn_border
-    };
-    let hover_bg = if active {
-        palette.btn_active_hover
-    } else {
-        palette.btn_hover
-    };
-    let text_color = if active {
-        palette.btn_active_text
-    } else {
-        palette.btn_text
-    };
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .justify_center()
-        .px_2()
-        .py_1()
-        .rounded_sm()
-        .bg(rgb(bg))
-        .border_1()
-        .border_color(rgb(border))
-        .text_color(rgb(text_color))
-        .cursor_pointer()
-        .hover(move |s| s.bg(rgb(hover_bg)))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.handle_ui_action(action.clone(), window, cx);
-        }))
-        .child(icon(glyph, 12.0, text_color))
-        .into_any_element()
-}
-
 fn render_sort_button(
     id: &'static str,
     label: impl Into<SharedString>,
@@ -203,10 +113,11 @@ fn render_sort_button(
 ) -> AnyElement {
     let active = is_sort_column_active(current_sort, column);
     let next_sort = next_sort_order_for_column(current_sort, column);
-    action_button(
+    text_button(
         id,
         label,
-        active,
+        ButtonVariant::from_active(active),
+        ButtonLayout::Compact,
         palette,
         UiAction::Dispatch(Command::SetSortOrder(next_sort)),
         cx,
@@ -512,18 +423,20 @@ pub fn render_file_navigator_modal(
                 .flex_wrap()
                 .items_center()
                 .gap_1()
-                .child(action_button(
+                .child(text_button(
                     "rv-nav-view-list",
                     tr.t("dialog-filenav-list"),
-                    ui.file_nav_view == FileNavViewMode::List,
+                    ButtonVariant::from_active(ui.file_nav_view == FileNavViewMode::List),
+                    ButtonLayout::Compact,
                     palette,
                     UiAction::SetFileNavView(FileNavViewMode::List),
                     cx,
                 ))
-                .child(action_button(
+                .child(text_button(
                     "rv-nav-view-grid",
                     tr.t("dialog-filenav-grid"),
-                    ui.file_nav_view == FileNavViewMode::Grid,
+                    ButtonVariant::from_active(ui.file_nav_view == FileNavViewMode::Grid),
+                    ButtonLayout::Compact,
                     palette,
                     UiAction::SetFileNavView(FileNavViewMode::Grid),
                     cx,
@@ -560,10 +473,9 @@ pub fn render_file_navigator_modal(
                     palette,
                     cx,
                 ))
-                .child(icon_action_button(
+                .child(modal_frame::close_button(
                     "rv-nav-close",
-                    UiIcon::X,
-                    false,
+                    icon(UiIcon::X, 12.0, palette.btn_text),
                     palette,
                     UiAction::CloseModal,
                     cx,
@@ -641,68 +553,42 @@ pub fn render_file_navigator_modal(
                 .flex()
                 .flex_row()
                 .gap_2()
-                .child(action_button(
+                .child(text_button(
                     "rv-nav-cancel",
                     tr.t("dialog-cancel"),
-                    false,
+                    ButtonVariant::Default,
+                    ButtonLayout::Compact,
                     palette,
                     UiAction::CloseModal,
                     cx,
                 ))
-                .child(action_button(
+                .child(text_button(
                     "rv-nav-open",
                     tr.t("dialog-open"),
-                    true,
+                    ButtonVariant::Active,
+                    ButtonLayout::Compact,
                     palette,
                     UiAction::ConfirmFileNavJump,
                     cx,
                 )),
         );
 
-    div()
-        .id("rv-file-nav-backdrop")
-        .occlude()
-        .absolute()
-        .inset_0()
-        .bg(rgba(palette.modal_backdrop_rgba))
-        .flex()
-        .items_center()
-        .justify_center()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.handle_ui_action(UiAction::CloseModal, window, cx);
-        }))
+    let card = modal_frame::card("rv-file-navigator-modal", modal_w, palette, cx)
+        .max_h(px(540.0))
+        .child(header)
+        .children(render_file_navigator_strip(
+            snap, ui, view_w, tr, palette, cache, window, cx,
+        ))
         .child(
             div()
-                .id("rv-file-navigator-modal")
-                .occlude()
-                .w(px(modal_w))
-                .max_h(px(540.0))
-                .bg(rgb(palette.surface_elevated_bg))
-                .border_1()
-                .border_color(rgb(palette.surface_border))
-                .rounded_lg()
-                .p_4()
+                .flex_1()
+                .min_h(px(layout.min_body_height_px))
+                .max_h(px(layout.max_body_height_px))
+                .overflow_hidden()
                 .flex()
                 .flex_col()
-                .gap_3()
-                .text_color(rgb(palette.text_primary))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(header)
-                .children(render_file_navigator_strip(
-                    snap, ui, view_w, tr, palette, cache, window, cx,
-                ))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h(px(layout.min_body_height_px))
-                        .max_h(px(layout.max_body_height_px))
-                        .overflow_hidden()
-                        .flex()
-                        .flex_col()
-                        .child(body),
-                )
-                .child(footer),
+                .child(body),
         )
-        .into_any_element()
+        .child(footer);
+    modal_frame::backdrop("rv-file-nav-backdrop", palette, cx, card)
 }

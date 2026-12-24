@@ -2,9 +2,7 @@
 //! Delete confirmation modal and D-05 `TrashUnsupported` choice dialog.
 
 use fluent_bundle::FluentValue;
-use gpui::{
-    AnyElement, Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgb, rgba,
-};
+use gpui::{AnyElement, Context, SharedString, div, prelude::*, px, rgb};
 use rv_core::{DeleteMode, ViewSnapshot};
 
 use crate::delete_flow::{DeleteDialog, grouped_delete_file_names};
@@ -12,116 +10,9 @@ use crate::i18n::Translator;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, UiAction};
-
-fn delete_dialog_button(
-    id: &'static str,
-    label: impl Into<SharedString>,
-    danger: bool,
-    default_focus: bool,
-    palette: &ThemePalette,
-    action: UiAction,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let (bg, border, text_color, hover_bg) = if danger {
-        (
-            palette.danger_btn_bg,
-            palette.danger_btn_bg,
-            palette.btn_active_text,
-            palette.btn_active_hover,
-        )
-    } else if default_focus {
-        (
-            palette.btn_active_bg,
-            palette.btn_active_border,
-            palette.btn_active_text,
-            palette.btn_active_hover,
-        )
-    } else {
-        (
-            palette.btn_bg,
-            palette.btn_border,
-            palette.btn_text,
-            palette.btn_hover,
-        )
-    };
-    div()
-        .id(id)
-        .px_3()
-        .py_1()
-        .rounded_sm()
-        .bg(rgb(bg))
-        .border_1()
-        .border_color(rgb(border))
-        .text_xs()
-        .text_color(rgb(text_color))
-        .cursor_pointer()
-        .hover(move |style| style.bg(rgb(hover_bg)))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.handle_ui_action(action.clone(), window, cx);
-        }))
-        .child(label.into())
-        .into_any_element()
-}
-
-fn dont_ask_checkbox(
-    label: String,
-    checked: bool,
-    palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let box_border = if checked {
-        palette.btn_active_border
-    } else {
-        palette.btn_border
-    };
-    let hover_bg = palette.row_alt_bg;
-    let mut indicator = div()
-        .w(px(14.0))
-        .h(px(14.0))
-        .flex_shrink_0()
-        .rounded_sm()
-        .border_1()
-        .border_color(rgb(box_border))
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(rgb(palette.surface_bg));
-    if checked {
-        indicator = indicator.child(
-            div()
-                .w(px(8.0))
-                .h(px(8.0))
-                .rounded_sm()
-                .bg(rgb(palette.accent_text)),
-        );
-    }
-    div()
-        .id("rv-delete-dont-ask")
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap_2()
-        .px_1()
-        .py_1()
-        .rounded_sm()
-        .cursor_pointer()
-        .hover(move |style| style.bg(rgb(hover_bg)))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.handle_ui_action(UiAction::ToggleDeleteDontAskAgain, window, cx);
-        }))
-        .child(indicator)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .text_xs()
-                .text_color(rgb(palette.text_primary))
-                .child(label),
-        )
-        .into_any_element()
-}
+use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
+use crate::widgets::checkbox::checkbox_row;
+use crate::widgets::modal_frame;
 
 /// Render the active delete confirmation or `TrashUnsupported` dialog.
 pub fn render_delete_confirm_modal(
@@ -211,7 +102,7 @@ pub fn render_delete_confirm_modal(
                 .child(
                     div()
                         .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(palette.accent_text))
                         .child(tr.t("delete-dialog-grouped-files-label")),
                 )
@@ -236,20 +127,24 @@ pub fn render_delete_confirm_modal(
         .items_center()
         .justify_end()
         .gap_2()
-        .child(delete_dialog_button(
+        .child(text_button(
             "rv-delete-cancel",
             tr.t("dialog-cancel"),
-            false,
-            true,
+            ButtonVariant::Active,
+            ButtonLayout::Roomy,
             palette,
             UiAction::CloseModal,
             cx,
         ))
-        .child(delete_dialog_button(
+        .child(text_button(
             "rv-delete-confirm",
             confirm_label,
-            danger,
-            false,
+            if danger {
+                ButtonVariant::Danger
+            } else {
+                ButtonVariant::Default
+            },
+            ButtonLayout::Roomy,
             palette,
             UiAction::ConfirmDelete,
             cx,
@@ -259,77 +154,53 @@ pub fn render_delete_confirm_modal(
         "delete-dialog-file-line",
         &[("name", FluentValue::from(file_name))],
     );
-    let checkbox_row = checkbox_label.map(|label| {
+    let dont_ask_row = checkbox_label.map(|label| {
         div()
             .w_full()
             .flex()
             .flex_row()
             .justify_start()
-            .child(dont_ask_checkbox(label, checkbox_checked, palette, cx))
+            .child(checkbox_row(
+                "rv-delete-dont-ask",
+                label,
+                checkbox_checked,
+                palette,
+                UiAction::ToggleDeleteDontAskAgain,
+                cx,
+            ))
             .into_any_element()
     });
 
-    Some(
-        div()
-            .id("rv-delete-backdrop")
-            .occlude()
-            .absolute()
-            .inset_0()
-            .bg(rgba(palette.modal_backdrop_rgba))
-            .flex()
-            .items_center()
-            .justify_center()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.handle_ui_action(UiAction::CloseModal, window, cx);
-            }))
-            .child(
-                div()
-                    .id("rv-delete-modal")
-                    .occlude()
-                    .w(px(modal_w))
-                    .max_h(px(max_h))
-                    .bg(rgb(palette.surface_elevated_bg))
-                    .border_1()
-                    .border_color(rgb(palette.surface_border))
-                    .rounded_lg()
-                    .p_4()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .overflow_hidden()
-                    .text_color(rgb(palette.text_primary))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|_, _, _, cx| cx.stop_propagation()))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(grouped_title),
-                    )
-                    .child(
-                        div()
-                            .w_full()
-                            .min_w_0()
-                            .px_2()
-                            .py_2()
-                            .rounded_sm()
-                            .bg(rgb(palette.row_alt_bg))
-                            .text_xs()
-                            .text_color(rgb(palette.text_primary))
-                            .child(file_line),
-                    )
-                    .children(grouped_block)
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(palette.text_secondary))
-                            .child(message),
-                    )
-                    .children(grouped_note)
-                    .children(checkbox_row)
-                    .child(buttons),
-            )
-            .into_any_element(),
-    )
+    let card = modal_frame::card("rv-delete-modal", modal_w, palette, cx)
+        .max_h(px(max_h))
+        .overflow_hidden()
+        .child(modal_frame::title_bar(grouped_title, None))
+        .child(
+            div()
+                .w_full()
+                .min_w_0()
+                .px_2()
+                .py_2()
+                .rounded_sm()
+                .bg(rgb(palette.row_alt_bg))
+                .text_xs()
+                .text_color(rgb(palette.text_primary))
+                .child(file_line),
+        )
+        .children(grouped_block)
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(palette.text_secondary))
+                .child(message),
+        )
+        .children(grouped_note)
+        .children(dont_ask_row)
+        .child(buttons);
+    Some(modal_frame::backdrop(
+        "rv-delete-backdrop",
+        palette,
+        cx,
+        card,
+    ))
 }

@@ -15,6 +15,7 @@ pub mod theme;
 pub mod title;
 pub mod ui_actions;
 pub mod viewport_lite;
+pub(crate) mod widgets;
 
 pub use chrome::{
     scrubber_fill_fraction, scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed,
