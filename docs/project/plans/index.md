@@ -2,9 +2,11 @@
 
 ## 当前与排队计划
 
-- [2026-12-23 RookieView v0.2.2 实施计划（T-5 发版前收口完成、待发布：UI 资源生命周期修复与深模块架构重构）](./2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md)
+- （暂无活跃进行中计划；下一候选项见 [roadmap.md](../roadmap.md) 的 `v0.2.3` `BL-047` 与 `v0.3.0` Wave 0）
 
 ## 已发布 / 历史归档（只读）
+
+- [2026-12-23 RookieView v0.2.2 实施计划（RELEASED，tag `v0.2.2`：UI 资源生命周期修复与深模块架构重构）](./2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md)
 
 - [2026-12-22 RookieView v0.2.1 实施计划（RELEASED，tag `v0.2.1` @ `f8c626a`：纯加固、大文件瘦身、可测性闭环与 `BL-060`）](./2026-12-22-v0.2.1-hardening-plan.md)
 - [2026-12-20 RookieView v0.2.0 实施计划（RELEASED，tag `v0.2.0` @ `9ab9d16`；CI 修复 `5d9fed0`）](./2026-12-20-v0.2.0-plan.md)

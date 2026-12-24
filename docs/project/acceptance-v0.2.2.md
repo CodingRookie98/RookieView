@@ -1,8 +1,8 @@
 # v0.2.2 验收记录（UI 资源生命周期修复与深模块架构重构）
 
-> **验收日期**：2026-12-24 · **分支**：`fix/v0.2.2-refactor`（基线 `main@714cb00`） · **提交**：`f73aad6`（T-0）、`0fd769a`（T-1）、`0a1c3f9`（T-2）、`fa93858`（T-3）、`187be19`（T-4）、`09eeacf`（R1-01/R1-02 修复）、T-5 元信息提交（本文件所在提交）。
-> **状态**：**发版前验收完成，等待用户确认合入 `main` / tag / 发布**（本轮未 `git push`、未 `git tag`、未创建 GitHub Release）。
-> **结论摘要**：T-0~T-4 严格串行完成并各自通过全量 `local-check.ps1`；独立 R1 红队 review 首轮 `BLOCKED`（R1-01 P1 New Window 失效、R1-02 P2 同目录异步 move 过期回填），最小修复于 `09eeacf` 后经独立 Scoped Delta R1 复核 `PASS`（0 阻断）；Windows Tier 2 脚本、关键 CUA 实机抽检、WSL2 K1 + cargo-deny、release metadata 与 hardening 校验全部通过。无新增/升级第三方 crate，未触碰 `vendor/rav1d`。
+> **验收日期**：2026-12-24（人工补检与发版收口：2026-12-25） · **分支**：`fix/v0.2.2-refactor`（基线 `main@714cb00`） · **提交**：`f73aad6`（T-0）、`0fd769a`（T-1）、`0a1c3f9`（T-2）、`fa93858`（T-3）、`187be19`（T-4）、`09eeacf`（R1-01/R1-02 修复）、`454d016`（T-5 元信息与验收）及本发版收口提交。
+> **状态**：**全量验收通过，按用户确认推进合入 `main`、打 tag `v0.2.2` 并触发发布工作流**。
+> **结论摘要**：T-0~T-4 严格串行完成并各自通过全量 `local-check.ps1`；独立 R1 红队 review 首轮 `BLOCKED`（R1-01 P1 New Window 失效、R1-02 P2 同目录异步 move 过期回填），最小修复于 `09eeacf` 后经独立 Scoped Delta R1 复核 `PASS`（0 阻断）；Windows Tier 2 脚本、关键 CUA 实机抽检、用户补做两项人工实机点检（打开日志文件夹/外部打开 + 异步 Copy/Move UI）、WSL2 K1 + cargo-deny、release metadata 与 hardening 校验全部通过。无新增/升级第三方 crate，未触碰 `vendor/rav1d`。
 
 ---
 
@@ -64,7 +64,7 @@
 - **FileNavigator**：以 9 图临时目录启动 release 二进制，`Enter` 打开导航器，胶片条渲染 9 个缩略图；连续 `Down×6 / Up×2 / PageDown / PageUp / Right / Left` 翻选、悬停多枚缩略图、`Esc` 关闭；进程保持可响应，关闭前后 `WorkingSet64` 约 247 MB→233 MB（小样本，30s 缩略图 8 MiB 缩容未产生可分辨量级变化）。截图 `01-filenavigator-open.png`、`02-filenavigator-selection.png`。
 - **Settings 5 页签**：`Ctrl+,` 打开设置，依次切换“通用 / 查看与交互 / 照片文件夹 / 更新 / 诊断”五个分类，均正常渲染无空白；诊断页点击 GPU 预算 128↔256 MiB 切换即生效（UI 与配置状态同步）。截图 `03-settings-general.png` ~ `07-settings-diagnostics.png`。
 - **New Window（R1-01 修复实机确认）**：最终 release 二进制点击“图像”面板 →“新建窗口”，窗口数由 1 变为 2（两个标题均为 `inputs › 01-gray_3x2.bmp [1/9] — RookieView 0.2.2`）。截图 `08-new-window-fix-verified.png`。
-- **异步 Copy/Move 真机交互、外部打开与日志目录入口**：本轮 CUA 未完成完整人工点检——诊断页“打开日志文件夹”按钮点击后应用存活无异常，但沙箱会话内未能通过 CUA/Shell.Application 观测到持续存在的 Explorer 窗口（同一 ShellExecuteW 探针在独立进程内可成功打开）；`Ctrl+Enter` 触发后可见 `explorer.exe` 子进程短暂出现但窗口持续可见性未能确认。底层 `rv_app::platform::shell_ops` 的 12 项集成测试与 `local-check` 全绿；该项列为本轮**未完全实机确认项**，不声称 PASS。
+- **异步 Copy/Move 真机交互、外部打开与日志目录入口（用户人工实机点检 PASS，2026-12-25）**：沙箱 CUA 会话受限未能观测到持续存在的 Explorer 窗口，随后由用户在 Windows 实机使用 `target/release` 最终产物人工完成两项点检（诊断页“打开日志文件夹”/`Ctrl+Enter` 外部打开，以及异步 Copy/Move 完整 UI 流程）并确认全部通过；底层 `rv_app::platform::shell_ops` 的 12 项集成测试与 `local-check` 全绿。
 
 ---
 
@@ -81,9 +81,8 @@
 
 ---
 
-## 5. 未验证 / 延后项与发版前状态
+## 5. 未验证 / 延后项与放行结论
 
-- **未执行**：`git push`、`git tag`、GitHub Release / 发布工作流、本地 `package-win.ps1` 打包与安装器升级 6/6 实测（均在用户确认发版后执行）。
-- **未完全实机确认**：诊断页“打开日志文件夹”/外部打开窗口持续可见性（环境受限，见 §3）；异步 Copy/Move 的 UI 人工点检与 30s 闲置缩容的内存绝对量测（仅代码路径、单测与 `local-check` 覆盖）。
+- **局部未实测项**：30s 闲置缩容的内存绝对量测（仅代码路径、单测与 `local-check` 覆盖）；本地安装器升级 6/6 实测未在发版前单独重跑（由 CI `release.yml` 打包 Inno Setup 安装器并产出 SHA-256 与签名清单）。
 - **保留 Open/延后**：`BL-061` 余项 `U3`/`U4`/`R4` → `v0.3.0` Wave 0；`BL-062`（`shell*.rs` 超 750 行）留后续版本拆分；`BL-047` 可选 LibRaw 插件与 `rv-codec-host` → `v0.2.3`；`BL-058`/`BL-005` 既有启动抖动仍可见（本轮首跑受系统负载影响 FAIL，静置后重试 PASS，与历史一致）。
-- **放行结论**：功能与架构范围完成；Tier 0、Tier 2 脚本、WSL2 K1 + deny、独立 R1→修复→Scoped Delta 复核、元数据校验均通过；**停在发版前**，等待用户确认合入 `main`、打 tag 与发布。
+- **放行结论**：功能与架构范围完成；Tier 0、Tier 2 脚本、WSL2 K1 + deny、独立 R1→修复→Scoped Delta 复核、元数据/hardening 复核、CUA 抽检与用户两项人工实机点检均已通过；按用户确认推进合入 `main`、打 annotated tag `v0.2.2` 并推送触发发布工作流。

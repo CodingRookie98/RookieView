@@ -107,7 +107,7 @@
 
 ## 规划中功能（Roadmap）
 
-`v0.2.2` 在 `v0.2.1` 之上交付 UI 资源生命周期修复与深模块架构重构（已在 `fix/v0.2.2-refactor` 完成发版前验收，待发布）；以下能力**尚未实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
+`v0.2.2` 在 `v0.2.1` 之上交付 UI 资源生命周期修复与深模块架构重构；以下能力**尚未实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
 
 | 计划版本 | 阶段主题 | 规划范围 |
 | :--- | :--- | :--- |

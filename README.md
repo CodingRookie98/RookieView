@@ -107,7 +107,7 @@
 
 ## Roadmap (Planned Features)
 
-`v0.2.2` delivers UI resource-lifecycle fixes and the deep-module refactor on top of `v0.2.1` (completed on `fix/v0.2.2-refactor`, awaiting release). The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
+`v0.2.2` delivers UI resource-lifecycle fixes and the deep-module refactor on top of `v0.2.1`. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
