@@ -1,7 +1,7 @@
 # v0.2.2 验收记录（UI 资源生命周期修复与深模块架构重构）
 
-> **验收日期**：2026-12-24（人工补检与发版收口：2026-12-25） · **分支**：`fix/v0.2.2-refactor`（基线 `main@714cb00`） · **提交**：`f73aad6`（T-0）、`0fd769a`（T-1）、`0a1c3f9`（T-2）、`fa93858`（T-3）、`187be19`（T-4）、`09eeacf`（R1-01/R1-02 修复）、`454d016`（T-5 元信息与验收）及本发版收口提交。
-> **状态**：**全量验收通过，按用户确认推进合入 `main`、打 tag `v0.2.2` 并触发发布工作流**。
+> **验收日期**：2026-12-24（人工补检与正式发布：2026-12-25） · **分支**：`fix/v0.2.2-refactor`（基线 `main@714cb00`） · **提交**：`f73aad6`（T-0）、`0fd769a`（T-1）、`0a1c3f9`（T-2）、`fa93858`（T-3）、`187be19`（T-4）、`09eeacf`（R1-01/R1-02 修复）、`454d016`（T-5 元信息与验收）、`4d5bbd0`（人工补检与发版收口）；**tag `v0.2.2` = `4d5bbd0`**。
+> **状态**：**`v0.2.2` 已正式发布**（GitHub Actions Release run `51621249377` success，CI run `51621249586` success，GitHub Release `v0.2.2` 与签名 `update-manifest` 均已验证上线，详见 §6）。
 > **结论摘要**：T-0~T-4 严格串行完成并各自通过全量 `local-check.ps1`；独立 R1 红队 review 首轮 `BLOCKED`（R1-01 P1 New Window 失效、R1-02 P2 同目录异步 move 过期回填），最小修复于 `09eeacf` 后经独立 Scoped Delta R1 复核 `PASS`（0 阻断）；Windows Tier 2 脚本、关键 CUA 实机抽检、用户补做两项人工实机点检（打开日志文件夹/外部打开 + 异步 Copy/Move UI）、WSL2 K1 + cargo-deny、release metadata 与 hardening 校验全部通过。无新增/升级第三方 crate，未触碰 `vendor/rav1d`。
 
 ---
@@ -85,4 +85,19 @@
 
 - **局部未实测项**：30s 闲置缩容的内存绝对量测（仅代码路径、单测与 `local-check` 覆盖）；本地安装器升级 6/6 实测未在发版前单独重跑（由 CI `release.yml` 打包 Inno Setup 安装器并产出 SHA-256 与签名清单）。
 - **保留 Open/延后**：`BL-061` 余项 `U3`/`U4`/`R4` → `v0.3.0` Wave 0；`BL-062`（`shell*.rs` 超 750 行）留后续版本拆分；`BL-047` 可选 LibRaw 插件与 `rv-codec-host` → `v0.2.3`；`BL-058`/`BL-005` 既有启动抖动仍可见（本轮首跑受系统负载影响 FAIL，静置后重试 PASS，与历史一致）。
-- **放行结论**：功能与架构范围完成；Tier 0、Tier 2 脚本、WSL2 K1 + deny、独立 R1→修复→Scoped Delta 复核、元数据/hardening 复核、CUA 抽检与用户两项人工实机点检均已通过；按用户确认推进合入 `main`、打 annotated tag `v0.2.2` 并推送触发发布工作流。
+- **放行结论**：功能与架构范围完成；Tier 0、Tier 2 脚本、WSL2 K1 + deny、独立 R1→修复→Scoped Delta 复核、元数据/hardening 复核、CUA 抽检与用户两项人工实机点检均已通过；已按用户确认合入 `main`、打 annotated tag `v0.2.2` 并完成发布。
+
+---
+
+## 6. 发布与上线验证（2026-12-25）
+
+- **Git 与标签**：`fix/v0.2.2-refactor` fast-forward 合入 `main` 至 `4d5bbd0`，annotated tag `v0.2.2` → `4d5bbd0` 已推送 `origin`。
+- **GitHub Actions**：
+  - Release (`v0.2.2`)：run `51621249377` — **success**（Windows x64 + Linux x64 构建/打包/hardening/发布/签名清单全绿）。
+  - CI (`main`)：run `51621249586` — **success**。
+- **GitHub Release**：https://github.com/CodingRookie98/RookieView/releases/tag/v0.2.2 （`isDraft: false`, `isPrerelease: false`, `publishedAt: 2026-12-24T16:26:21Z`），4 项资产核验完整：
+  - `RookieView-v0.2.2-win-x64-setup.exe`（12,505,483 B，`sha256:6eaf4fc1e50b6763cea3e9f3dde4c79e16e2625fa058db7db48d1555cf80cc92`）
+  - `RookieView-v0.2.2-win-x64.zip`（15,767,863 B，`sha256:1e51baa5134a8d0d6ae831df246730f73638e36adce9b4e4ff64686e1bb5717e`）
+  - `RookieView-v0.2.2-linux-x64.tar.gz`（16,389,113 B，`sha256:9d168e5f6f56896058dd40a6d8fa0a1745b84e87d390bd75bf4b0343d5f5a058`）
+  - `SHA256SUMS.txt`（299 B，`sha256:c5e4bb684128f522ae8f7d15f7a5d45e0c6a9baf0e9cf0604cbbab6c52983316`）
+- **滚动更新清单（`update-manifest`）**：`channels.json`（5,317 B，`schema_version: 2`，`generated_at: 2026-12-24T16:26:22Z`，`channels.stable.version == "0.2.2"`，覆盖 `windows-x64-installer`、`windows-x64-portable`、`linux-x64-tarball`）与 `channels.json.sig`（89 B）均已同步上传并核验。
