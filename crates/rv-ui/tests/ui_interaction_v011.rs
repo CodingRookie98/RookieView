@@ -1,54 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! v0.1.1 UI interaction contracts: GPS map URL, scrubber geometry, photo-folder move helper,
+//! v0.1.1 UI interaction contracts: GPS map URL, scrubber geometry,
 //! and BL-012 narrow-window EXIF clearance.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Barrier};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::PathBuf;
 
 use fluent_bundle::FluentValue;
 use rv_core::{DocumentList, ViewerSession};
 use rv_ui::i18n::{SUPPORTED_LOCALES, Translator};
 use rv_ui::{
-    MoveFileError, ShellUiState, move_file_without_overwrite, open_map_url, scrubber_fill_fraction,
-    scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed, top_banner_exif_clearance,
-    update_notice_exif_clearance, update_notice_reserved_height,
+    ShellUiState, open_map_url, scrubber_fill_fraction, scrubber_hit_test, scrubber_index_from_x,
+    scrubber_jump_needed, top_banner_exif_clearance, update_notice_exif_clearance,
+    update_notice_reserved_height,
 };
-
-static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
-
-struct TempDir {
-    path: PathBuf,
-}
-
-impl TempDir {
-    fn new(label: &str) -> Self {
-        let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos());
-        let path = std::env::temp_dir().join(format!(
-            "rookieview-rv-ui-v011-{label}-{}-{id}-{nanos}",
-            std::process::id()
-        ));
-        if let Err(err) = fs::create_dir_all(&path) {
-            panic!("create temp dir failed: {err}");
-        }
-        Self { path }
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
-    }
-}
 
 #[test]
 fn open_map_url_formats_valid_coordinates_to_six_decimals() {
@@ -208,146 +171,6 @@ fn scrubber_drag_keeps_bottom_bar_visible_and_defaults_are_compatible() {
     );
     ui.scrubber_dragging = false;
     assert!(!ui.is_bottom_bar_visible(&snap, false));
-}
-
-#[test]
-fn move_file_without_overwrite_moves_successfully_and_creates_destination() {
-    let dir = TempDir::new("move-success");
-    let src_dir = dir.path().join("src");
-    let dest_dir = dir.path().join("nested").join("dest");
-    fs::create_dir_all(&src_dir).unwrap_or_else(|err| panic!("create src dir: {err}"));
-    let src = src_dir.join("photo.png");
-    fs::write(&src, b"payload-bytes").unwrap_or_else(|err| panic!("write src: {err}"));
-
-    let moved = move_file_without_overwrite(&src, &dest_dir)
-        .unwrap_or_else(|err| panic!("move should succeed: {err}"));
-    assert_eq!(moved, dest_dir.join("photo.png"));
-    assert!(
-        !src.exists(),
-        "source must disappear after a successful move"
-    );
-    assert_eq!(
-        fs::read(&moved).unwrap_or_else(|err| panic!("read moved: {err}")),
-        b"payload-bytes"
-    );
-    assert!(
-        dest_dir.is_dir(),
-        "destination directory must be auto-created"
-    );
-}
-
-#[test]
-fn move_file_without_overwrite_refuses_existing_target_and_preserves_source() {
-    let dir = TempDir::new("move-exists");
-    let src_dir = dir.path().join("src");
-    let dest_dir = dir.path().join("dest");
-    fs::create_dir_all(&src_dir).unwrap_or_else(|err| panic!("create src dir: {err}"));
-    fs::create_dir_all(&dest_dir).unwrap_or_else(|err| panic!("create dest dir: {err}"));
-    let src = src_dir.join("photo.png");
-    let existing = dest_dir.join("photo.png");
-    fs::write(&src, b"source-content").unwrap_or_else(|err| panic!("write src: {err}"));
-    fs::write(&existing, b"existing-content").unwrap_or_else(|err| panic!("write existing: {err}"));
-
-    let err = match move_file_without_overwrite(&src, &dest_dir) {
-        Ok(path) => panic!("expected target-exists error, got {path:?}"),
-        Err(err) => err,
-    };
-    assert!(
-        matches!(err, MoveFileError::TargetExists(_)),
-        "unexpected error: {err:?}"
-    );
-    assert!(
-        err.to_string().to_lowercase().contains("exists"),
-        "error should explain collision: {err}"
-    );
-    assert!(
-        src.exists(),
-        "source must be preserved when destination exists"
-    );
-    assert_eq!(
-        fs::read(&src).unwrap_or_else(|err| panic!("read src: {err}")),
-        b"source-content"
-    );
-    assert_eq!(
-        fs::read(&existing).unwrap_or_else(|err| panic!("read existing: {err}")),
-        b"existing-content"
-    );
-}
-
-#[test]
-fn move_file_without_overwrite_reports_missing_source_as_io_error() {
-    let dir = TempDir::new("move-missing");
-    let src = dir.path().join("missing.png");
-    let dest_dir = dir.path().join("dest");
-    let err = match move_file_without_overwrite(&src, &dest_dir) {
-        Ok(path) => panic!("expected io error, got {path:?}"),
-        Err(err) => err,
-    };
-    assert!(
-        matches!(err, MoveFileError::Io { .. }),
-        "unexpected error: {err:?}"
-    );
-    assert!(!dest_dir.join("missing.png").exists());
-}
-
-#[test]
-fn concurrent_moves_to_the_same_target_never_overwrite_and_keep_loser_sources() {
-    const MOVERS: usize = 8;
-    let dir = TempDir::new("move-race");
-    let dest_dir = dir.path().join("dest");
-    fs::create_dir_all(&dest_dir).unwrap_or_else(|err| panic!("create dest dir: {err}"));
-    let mut sources = Vec::new();
-    for index in 0..MOVERS {
-        let src_dir = dir.path().join(format!("src-{index}"));
-        fs::create_dir_all(&src_dir).unwrap_or_else(|err| panic!("create src dir: {err}"));
-        let src = src_dir.join("photo.png");
-        let payload = format!("payload-{index}");
-        fs::write(&src, payload.as_bytes()).unwrap_or_else(|err| panic!("write src: {err}"));
-        sources.push((src, payload));
-    }
-    let barrier = Arc::new(Barrier::new(MOVERS));
-    let mut handles = Vec::new();
-    for (src, payload) in sources.clone() {
-        let dest_dir = dest_dir.clone();
-        let barrier = Arc::clone(&barrier);
-        handles.push(std::thread::spawn(move || {
-            barrier.wait();
-            let result = move_file_without_overwrite(&src, &dest_dir);
-            (payload, result)
-        }));
-    }
-    let mut winners = Vec::new();
-    let mut loser_count = 0_usize;
-    for handle in handles {
-        let (payload, result) = handle
-            .join()
-            .unwrap_or_else(|_| panic!("mover thread panicked"));
-        match result {
-            Ok(path) => {
-                assert_eq!(path, dest_dir.join("photo.png"));
-                winners.push(payload);
-            }
-            Err(MoveFileError::TargetExists(_)) => loser_count += 1,
-            Err(other) => panic!("unexpected concurrent move error: {other:?}"),
-        }
-    }
-    assert_eq!(winners.len(), 1, "exactly one concurrent mover must win");
-    assert_eq!(loser_count, MOVERS - 1);
-    let target = dest_dir.join("photo.png");
-    let target_content =
-        fs::read_to_string(&target).unwrap_or_else(|err| panic!("read winning target: {err}"));
-    assert_eq!(target_content, winners[0]);
-    for (src, payload) in sources {
-        if payload == winners[0] {
-            assert!(!src.exists(), "winner source must be removed");
-        } else {
-            assert_eq!(
-                fs::read_to_string(&src).unwrap_or_else(|err| panic!("read loser source: {err}")),
-                payload,
-                "loser source must be preserved byte-for-byte"
-            );
-        }
-    }
 }
 
 #[test]

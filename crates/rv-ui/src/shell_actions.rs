@@ -1,12 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! UI action dispatch, clipboard/OS helpers, sibling-folder navigation, and file copy helpers
-//! extracted from `shell.rs` to keep every file well under the 1000-line limit.
-
-#[path = "shell_file_ops.rs"]
-mod shell_file_ops;
-
-use shell_file_ops::neighbor_after_move;
-pub use shell_file_ops::{MoveFileError, move_file_without_overwrite};
+//! UI action dispatch, clipboard helpers, sibling-folder navigation, and asynchronous file
+//! copy/move orchestration extracted from `shell.rs`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -18,7 +12,7 @@ use gpui::{
 };
 use rv_core::{Command, ImageMetadata, ViewSnapshot};
 
-use super::ViewerShell;
+use super::{MoveFileFailure, ViewerShell};
 use crate::chrome::{
     SCRUBBER_SIDE_MARGIN, scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed,
 };
@@ -33,6 +27,50 @@ fn companion_file_names(companions: &[PathBuf]) -> String {
         .map(|name| name.to_string_lossy().into_owned())
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+/// Pick the post-move selection from the pre-move ordered list.
+///
+/// `files` and `current_index` come from the session snapshot before the move, so the order
+/// already reflects the active sort order (for example `NameDesc` or `TakenDesc`). The moved
+/// path is removed and the slot at `current_index` (clamped to the remaining length) selects
+/// the adjacent image. Returns `None` when no image remains.
+fn neighbor_after_move(files: &[PathBuf], current_index: usize, moved: &Path) -> Option<PathBuf> {
+    let remaining: Vec<PathBuf> = files
+        .iter()
+        .filter(|path| path.as_path() != moved)
+        .cloned()
+        .collect();
+    if remaining.is_empty() {
+        return None;
+    }
+    let next_index = current_index.min(remaining.len() - 1);
+    remaining.get(next_index).cloned()
+}
+
+/// Accept a background file-operation completion only while its generation is still current
+/// and the user has not manually switched away from the directory the request started in.
+fn accept_file_op_completion(
+    generation: u64,
+    current_generation: u64,
+    origin_dir: Option<&Path>,
+    current_dir: Option<&Path>,
+) -> bool {
+    generation == current_generation && origin_dir == current_dir
+}
+
+fn current_directory(path: Option<&Path>) -> Option<&Path> {
+    path.and_then(Path::parent)
+}
+
+struct MoveRequest {
+    src: PathBuf,
+    dest_dir: PathBuf,
+    prev_index: usize,
+    ordered_files: Vec<PathBuf>,
+    companions: Vec<PathBuf>,
+    generation: u64,
+    origin_dir: Option<PathBuf>,
 }
 
 impl ViewerShell {
@@ -163,13 +201,15 @@ impl ViewerShell {
                 }
             }
             UiAction::RevealInExplorer => {
-                if let Some(path) = self.session.snapshot().current_path.map(Path::to_path_buf) {
-                    reveal_in_file_manager(&path);
+                if let Some(path) = self.session.snapshot().current_path.map(Path::to_path_buf)
+                    && let Some(reveal) = self.platform_ops.reveal_in_file_manager.clone()
+                {
+                    reveal(&path);
                 }
             }
             UiAction::OpenExternalEditor => {
                 if let Some(path) = self.session.snapshot().current_path.map(Path::to_path_buf) {
-                    open_external_target(&path.as_os_str().to_string_lossy());
+                    self.open_external_target_in_os(&path.as_os_str().to_string_lossy());
                 }
             }
             UiAction::ShowToast(msg) => self.show_ui_toast(msg, cx),
@@ -188,18 +228,28 @@ impl ViewerShell {
             }
             UiAction::OpenReleaseUrl(url) => {
                 if url.starts_with("https://") {
-                    open_external_target(&url);
+                    self.open_external_target_in_os(&url);
                 }
             }
             UiAction::OpenMap { lat, lon } => {
                 if let Some(url) = open_map_url(lat, lon) {
-                    open_external_target(&url);
+                    self.open_external_target_in_os(&url);
                 } else {
                     let msg = self.translator.t("gps-unavailable-toast");
                     self.show_ui_toast(msg, cx);
                 }
             }
-            UiAction::OpenDirectory(path) => open_directory_in_os(&path),
+            UiAction::OpenDirectory(path) => {
+                if let Some(open_directory) = self.platform_ops.open_directory.clone() {
+                    open_directory(&path);
+                }
+            }
+        }
+    }
+
+    fn open_external_target_in_os(&self, target: &str) {
+        if let Some(open) = self.platform_ops.open_external_target.clone() {
+            open(target);
         }
     }
 
@@ -264,22 +314,67 @@ impl ViewerShell {
     pub(super) fn open_sibling_folder_in_session(
         &mut self,
         next: bool,
-        window: Option<&mut Window>,
+        _window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
         let Some(current) = self.session.snapshot().current_path.map(Path::to_path_buf) else {
             return;
         };
-        let Some(target_dir) = find_sibling_image_folder(&current, next) else {
-            let msg = if next {
-                self.translator.t("osd-no-next-folder")
-            } else {
-                self.translator.t("osd-no-prev-folder")
-            };
-            self.show_ui_toast(msg, cx);
+        let missing_message = if next {
+            self.translator.t("osd-no-next-folder")
+        } else {
+            self.translator.t("osd-no-prev-folder")
+        };
+        let Some(find_sibling) = self.platform_ops.find_sibling_folder.clone() else {
+            self.show_ui_toast(missing_message, cx);
             return;
         };
-        self.open_selected_path(target_dir, window, cx);
+        self.file_op_generation = self.file_op_generation.wrapping_add(1);
+        let generation = self.file_op_generation;
+        let origin_dir = current_directory(Some(&current)).map(Path::to_path_buf);
+        let scan_path = current;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let target_dir = cx
+                .background_executor()
+                .spawn(async move { find_sibling(&scan_path, next) })
+                .await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.finish_sibling_folder_scan(
+                    generation,
+                    origin_dir,
+                    target_dir,
+                    missing_message,
+                    window,
+                    cx,
+                );
+            });
+        })
+        .detach();
+    }
+
+    fn finish_sibling_folder_scan(
+        &mut self,
+        generation: u64,
+        origin_dir: Option<PathBuf>,
+        target_dir: Option<PathBuf>,
+        missing_message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current_dir =
+            current_directory(self.session.snapshot().current_path).map(Path::to_path_buf);
+        if !accept_file_op_completion(
+            generation,
+            self.file_op_generation,
+            origin_dir.as_deref(),
+            current_dir.as_deref(),
+        ) {
+            return;
+        }
+        match target_dir {
+            Some(target_dir) => self.open_selected_path(target_dir, Some(window), cx),
+            None => self.show_ui_toast(missing_message, cx),
+        }
     }
 
     pub(super) fn copy_file_to_dest_dir(
@@ -288,59 +383,81 @@ impl ViewerShell {
         dest_dir: &Path,
         cx: &mut Context<Self>,
     ) {
-        let Some(file_name) = src.file_name() else {
+        if src.file_name().is_none() {
             return;
-        };
-        if let Err(err) = std::fs::create_dir_all(dest_dir) {
+        }
+        let Some(copy_file) = self.platform_ops.copy_file.clone() else {
             let msg = self.translator.t_args(
                 "error-copy-failed",
-                &[("error", FluentValue::from(err.to_string()))],
+                &[(
+                    "error",
+                    FluentValue::from("platform file service unavailable"),
+                )],
             );
             self.show_ui_toast(msg, cx);
             return;
-        }
-        let target = dest_dir.join(file_name);
+        };
         let companions = companions_with_fallback(
             &self.ui_state.paired_index,
             src,
             self.session.snapshot().group_paired_files,
         );
-        match std::fs::copy(src, &target) {
-            Ok(_) => {
-                if !companions.is_empty() {
-                    self.session.clear_osd_hint();
-                    let folder_name = dest_dir
-                        .file_name()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| dest_dir.display().to_string());
-                    let names = companion_file_names(&companions);
-                    let msg = self.translator.t_args(
-                        "osd-copied-with-companions-skipped",
-                        &[
-                            ("name", FluentValue::from(folder_name)),
-                            ("names", FluentValue::from(names)),
-                        ],
-                    );
-                    self.show_ui_toast(msg, cx);
+        let folder_name = dest_dir
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| dest_dir.display().to_string());
+        let names = companion_file_names(&companions);
+        let src = src.to_path_buf();
+        let dest_dir = dest_dir.to_path_buf();
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { copy_file(&src, &dest_dir) })
+                .await;
+            let _ = this.update(cx, |view, cx| match result {
+                Ok(_) => {
+                    if !companions.is_empty() {
+                        view.session.clear_osd_hint();
+                        let msg = view.translator.t_args(
+                            "osd-copied-with-companions-skipped",
+                            &[
+                                ("name", FluentValue::from(folder_name)),
+                                ("names", FluentValue::from(names)),
+                            ],
+                        );
+                        view.show_ui_toast(msg, cx);
+                    }
                 }
-            }
-            Err(err) => {
-                let msg = self.translator.t_args(
-                    "error-copy-failed",
-                    &[("error", FluentValue::from(err.to_string()))],
-                );
-                self.show_ui_toast(msg, cx);
-            }
-        }
+                Err(err) => {
+                    let msg = view.translator.t_args(
+                        "error-copy-failed",
+                        &[("error", FluentValue::from(err.to_string()))],
+                    );
+                    view.show_ui_toast(msg, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn move_file_to_dest_dir(
         &mut self,
         src: &Path,
         dest_dir: &Path,
-        window: Option<&mut Window>,
+        _window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
+        let Some(move_file) = self.platform_ops.move_file.clone() else {
+            let msg = self.translator.t_args(
+                "error-move-failed",
+                &[(
+                    "error",
+                    FluentValue::from("platform file service unavailable"),
+                )],
+            );
+            self.show_ui_toast(msg, cx);
+            return;
+        };
         let (prev_index, ordered_files, grouped) = {
             let snap = self.session.snapshot();
             (
@@ -350,26 +467,77 @@ impl ViewerShell {
             )
         };
         let companions = companions_with_fallback(&self.ui_state.paired_index, src, grouped);
-        match move_file_without_overwrite(src, dest_dir) {
+        self.file_op_generation = self.file_op_generation.wrapping_add(1);
+        let request = MoveRequest {
+            src: src.to_path_buf(),
+            dest_dir: dest_dir.to_path_buf(),
+            prev_index,
+            ordered_files,
+            companions,
+            generation: self.file_op_generation,
+            origin_dir: current_directory(self.session.snapshot().current_path)
+                .map(Path::to_path_buf),
+        };
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let src_for_op = request.src.clone();
+            let dest_for_op = request.dest_dir.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { move_file(&src_for_op, &dest_for_op) })
+                .await;
+            let _ = this.update_in(cx, |view, window, cx| {
+                view.finish_move_to_dest_dir(request, result, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn finish_move_to_dest_dir(
+        &mut self,
+        request: MoveRequest,
+        result: Result<PathBuf, MoveFileFailure>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current_dir =
+            current_directory(self.session.snapshot().current_path).map(Path::to_path_buf);
+        if !accept_file_op_completion(
+            request.generation,
+            self.file_op_generation,
+            request.origin_dir.as_deref(),
+            current_dir.as_deref(),
+        ) {
+            return;
+        }
+        match result {
             Ok(_) => {
-                let source_dir = src
+                let source_dir = request
+                    .src
                     .parent()
                     .filter(|parent| !parent.as_os_str().is_empty())
                     .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-                self.refresh_after_move(&source_dir, &ordered_files, prev_index, src, window, cx);
+                self.refresh_after_move(
+                    &source_dir,
+                    &request.ordered_files,
+                    request.prev_index,
+                    &request.src,
+                    Some(window),
+                    cx,
+                );
                 self.invalidate_paired_index(cx);
-                let folder_name = dest_dir
+                let folder_name = request
+                    .dest_dir
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| dest_dir.display().to_string());
-                let msg = if companions.is_empty() {
+                    .unwrap_or_else(|| request.dest_dir.display().to_string());
+                let msg = if request.companions.is_empty() {
                     self.translator.t_args(
                         "osd-moved-to-folder",
                         &[("name", FluentValue::from(folder_name))],
                     )
                 } else {
                     self.session.clear_osd_hint();
-                    let names = companion_file_names(&companions);
+                    let names = companion_file_names(&request.companions);
                     self.translator.t_args(
                         "osd-moved-with-companions-skipped",
                         &[
@@ -380,15 +548,14 @@ impl ViewerShell {
                 };
                 self.show_ui_toast(msg, cx);
             }
-            Err(MoveFileError::TargetExists(_)) => {
+            Err(MoveFileFailure::TargetExists(_)) => {
                 let msg = self.translator.t("error-move-exists");
                 self.show_ui_toast(msg, cx);
             }
-            Err(err) => {
-                let msg = self.translator.t_args(
-                    "error-move-failed",
-                    &[("error", FluentValue::from(err.to_string()))],
-                );
+            Err(MoveFileFailure::Failed(err)) => {
+                let msg = self
+                    .translator
+                    .t_args("error-move-failed", &[("error", FluentValue::from(err))]);
                 self.show_ui_toast(msg, cx);
             }
         }
@@ -597,11 +764,6 @@ pub(crate) fn format_exif_clipboard_text_localized(
     lines.join("\n")
 }
 
-/// Open a local directory in the OS file manager (`explorer.exe` / `xdg-open`).
-pub fn open_directory_in_os(dir: &Path) {
-    open_external_target(&dir.as_os_str().to_string_lossy());
-}
-
 /// Build an OpenStreetMap URL for valid finite `(lat, lon)` coordinates.
 ///
 /// Returns `None` when either coordinate is non-finite or outside the valid WGS84 range
@@ -618,99 +780,80 @@ pub fn open_map_url(lat: f64, lon: f64) -> Option<String> {
     ))
 }
 
-fn find_sibling_image_folder(current_file: &Path, next: bool) -> Option<PathBuf> {
-    let cur_dir = current_file.parent()?;
-    let grandparent = cur_dir.parent()?;
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(grandparent)
-        .ok()?
-        .filter_map(Result::ok)
-        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
-        .map(|e| e.path())
-        .collect();
-    dirs.sort_by(|a, b| {
-        let an = a
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let bn = b
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        rv_core::natural_cmp(&an, &bn).then_with(|| a.cmp(b))
-    });
-    let cur_pos = dirs.iter().position(|d| d == cur_dir)?;
-    let step: isize = if next { 1 } else { -1 };
-    let mut idx = cur_pos as isize + step;
-    while idx >= 0 && (idx as usize) < dirs.len() {
-        let candidate = &dirs[idx as usize];
-        if rv_core::collect_images(candidate)
-            .map(|v| !v.is_empty())
-            .unwrap_or(false)
-        {
-            return Some(candidate.clone());
-        }
-        idx += step;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neighbor_after_move_uses_sorted_order_and_clamps_index() {
+        let c = PathBuf::from("c.png");
+        let b = PathBuf::from("b.png");
+        let a = PathBuf::from("a.png");
+        let name_desc = vec![c.clone(), b.clone(), a.clone()];
+        assert_eq!(neighbor_after_move(&name_desc, 0, &c), Some(b.clone()));
+        assert_eq!(neighbor_after_move(&name_desc, 2, &a), Some(b.clone()));
+        assert_eq!(neighbor_after_move(&name_desc, 99, &b), Some(a));
+        assert_eq!(neighbor_after_move(std::slice::from_ref(&c), 0, &c), None);
+        assert_eq!(neighbor_after_move(&[], 0, &c), None);
     }
-    None
-}
 
-fn reveal_in_file_manager(path: &Path) {
-    #[cfg(target_os = "windows")]
-    {
-        let arg = format!("/select,{}", path.display());
-        let _ = std::process::Command::new("explorer.exe").arg(arg).spawn();
+    #[test]
+    fn neighbor_after_move_returns_successor_when_current_is_not_moved() {
+        let files = vec![
+            PathBuf::from("a.png"),
+            PathBuf::from("b.png"),
+            PathBuf::from("c.png"),
+        ];
+        assert_eq!(
+            neighbor_after_move(&files, 1, Path::new("other.png")),
+            Some(PathBuf::from("b.png"))
+        );
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        if let Some(parent) = path.parent() {
-            let _ = std::process::Command::new("xdg-open").arg(parent).spawn();
-        }
+
+    #[test]
+    fn neighbor_after_move_handles_dual_primary_and_last_image_empty_fallback() {
+        let a = PathBuf::from("a.png");
+        let b = PathBuf::from("b.png");
+        let c = PathBuf::from("c.png");
+        let d = PathBuf::from("d.png");
+        // Dual spread [a, b]: deleting primary a refills from b, without skipping it.
+        let files = vec![a.clone(), b.clone(), c, d];
+        assert_eq!(neighbor_after_move(&files, 0, &a), Some(b.clone()));
+        // After the final remaining image is deleted there is no neighbor; the shell rescans
+        // the folder and lands on the empty screen instead.
+        assert_eq!(neighbor_after_move(std::slice::from_ref(&a), 0, &a), None);
+        assert_eq!(neighbor_after_move(std::slice::from_ref(&b), 99, &b), None);
     }
-}
 
-fn open_external_target(target: &str) {
-    #[cfg(target_os = "windows")]
-    {
-        use std::ffi::c_void;
-        use std::os::windows::ffi::OsStrExt;
-
-        const SW_SHOWNORMAL: i32 = 1;
-
-        #[link(name = "shell32")]
-        unsafe extern "system" {
-            fn ShellExecuteW(
-                hwnd: *mut c_void,
-                operation: *const u16,
-                file: *const u16,
-                parameters: *const u16,
-                directory: *const u16,
-                show_cmd: i32,
-            ) -> *mut c_void;
-        }
-
-        let op: Vec<u16> = std::ffi::OsStr::new("open")
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let file: Vec<u16> = std::ffi::OsStr::new(target)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        // SAFETY: `op` and `file` are NUL-terminated UTF-16 strings alive across the call;
-        // `ShellExecuteW` invokes the Shell association directly with zero `cmd.exe` parsing.
-        unsafe {
-            let _ = ShellExecuteW(
-                std::ptr::null_mut(),
-                op.as_ptr(),
-                file.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                SW_SHOWNORMAL,
-            );
-        }
+    #[test]
+    fn neighbor_after_move_uses_request_time_index_not_a_later_slideshow_index() {
+        let a = PathBuf::from("a.png");
+        let b = PathBuf::from("b.png");
+        let c = PathBuf::from("c.png");
+        let requested = vec![a.clone(), b.clone(), c.clone()];
+        assert_eq!(neighbor_after_move(&requested, 0, &a), Some(b));
+        // Re-reading the index after a slideshow advanced to b would skip b and select c.
+        assert_eq!(neighbor_after_move(&requested, 1, &a), Some(c));
     }
-    #[cfg(not(target_os = "windows"))]
-    {
-        let _ = std::process::Command::new("xdg-open").arg(target).spawn();
+
+    #[test]
+    fn stale_file_op_generation_is_rejected() {
+        let album = Path::new("/album/a");
+        assert!(!accept_file_op_completion(1, 2, Some(album), Some(album)));
+        assert!(accept_file_op_completion(2, 2, Some(album), Some(album)));
+    }
+
+    #[test]
+    fn file_op_completion_is_ignored_after_user_manually_switches_directory() {
+        let origin = Path::new("/album/a");
+        let other = Path::new("/album/b");
+        assert!(
+            !accept_file_op_completion(3, 3, Some(origin), Some(other)),
+            "a move/sibling result from the old directory must not yank the user back"
+        );
+        assert!(
+            accept_file_op_completion(3, 3, Some(origin), Some(origin)),
+            "the same directory and generation accepts the result"
+        );
     }
 }

@@ -41,12 +41,11 @@ use rv_image::{
     PrefetchPool,
 };
 use rv_render::wgpu_engine::WgpuGpuContext;
-use rv_ui::open_directory_in_os;
 use rv_ui::shell::{
-    ApplyUpdateFn, ExitAutoApplyGate, NeighborPrefetcher, OpenLogsDirFn, PersistBookmarksFn,
-    PersistConfigFn, PrefetchedDecode, RestartAppFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
-    StartUpdateDownloadFn, ThumbnailProvider, UpdateCheckerFn, ViewerShell,
-    attempt_exit_auto_apply,
+    ApplyUpdateFn, ExitAutoApplyGate, MoveFileFailure, NeighborPrefetcher, OpenLogsDirFn,
+    PersistBookmarksFn, PersistConfigFn, PlatformOps, PrefetchedDecode, RestartAppFn, ShellConfig,
+    ShellTelemetry, SpawnWindowFn, StartUpdateDownloadFn, ThumbnailProvider, UpdateCheckerFn,
+    ViewerShell, attempt_exit_auto_apply,
 };
 use timing::TimingTrace;
 
@@ -283,6 +282,27 @@ fn open_viewer_window(
         window.zoom_window();
     });
     let delete_file: rv_ui::DeleteFileFn = Arc::new(rv_app::platform::delete::delete_file);
+    let platform_ops = PlatformOps {
+        copy_file: Some(Arc::new(rv_app::platform::shell_ops::copy_file_to_dir)),
+        move_file: Some(Arc::new(|src: &Path, dest_dir: &Path| {
+            rv_app::platform::shell_ops::move_file_without_overwrite(src, dest_dir).map_err(|err| {
+                match err {
+                    rv_app::platform::shell_ops::MoveFileError::TargetExists(path) => {
+                        MoveFileFailure::TargetExists(path)
+                    }
+                    other => MoveFileFailure::Failed(other.to_string()),
+                }
+            })
+        })),
+        find_sibling_folder: Some(Arc::new(
+            rv_app::platform::shell_ops::find_sibling_image_folder,
+        )),
+        reveal_in_file_manager: Some(Arc::new(
+            rv_app::platform::shell_ops::reveal_in_file_manager,
+        )),
+        open_external_target: Some(Arc::new(rv_app::platform::shell_ops::open_external_target)),
+        open_directory: Some(Arc::new(rv_app::platform::shell_ops::open_directory_in_os)),
+    };
 
     let shell_config = ShellConfig {
         decoder: Arc::clone(&runtime.decoder),
@@ -309,6 +329,7 @@ fn open_viewer_window(
         persist_bookmarks: Some(Arc::clone(&runtime.persist_bookmarks)),
         persist_config: Some(Arc::clone(&runtime.persist_config)),
         delete_file: Some(delete_file),
+        platform_ops,
         open_logs_dir: Some(Arc::clone(&runtime.open_logs_dir)),
         debug_log: runtime.debug_log,
         spawn_window: Some(spawn_window),
@@ -531,7 +552,7 @@ fn main() {
             log::warn!("failed to create logs directory: {err}");
             return;
         }
-        open_directory_in_os(&logs_dir);
+        rv_app::platform::shell_ops::open_directory_in_os(&logs_dir);
     });
 
     let gpu_cell: GpuInitCell = Arc::new(OnceLock::new());

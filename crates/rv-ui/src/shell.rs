@@ -17,7 +17,7 @@ mod shell_thumbnails;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -47,9 +47,7 @@ use crate::theme::{ThemePalette, is_dark_appearance};
 use crate::title::format_window_title_localized;
 use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
 
-pub use shell_actions::{
-    MoveFileError, move_file_without_overwrite, open_directory_in_os, open_map_url,
-};
+pub use shell_actions::open_map_url;
 use shell_effects::{
     ActiveAnimation, DecodeTargetSlot, SurfaceRenderKey, decode_slot_for_id, format_has_alpha,
     format_image_error_for_log, open_path_in_session, rotate_180, rv_timing_enabled,
@@ -62,6 +60,50 @@ pub use shell_effects::{
     ThumbnailOutcome, ThumbnailProvider, ToggleMaximizeFn, UpdateCheckerFn, UpdateDownloadEvent,
     UpdateDownloadHandle, attempt_exit_auto_apply, redact_path_for_log,
 };
+
+/// Platform file-copy callback: copies `src` into `dest_dir` (creating it) and returns the target.
+pub type CopyFileFn = Arc<dyn Fn(&Path, &Path) -> std::io::Result<PathBuf> + Send + Sync>;
+
+/// Failure surfaced by [`MoveFileFn`] so the shell can choose the matching toast.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MoveFileFailure {
+    /// The destination already contains an entry with the same file name.
+    TargetExists(PathBuf),
+    /// Any other I/O failure rendered in the move-failed toast.
+    Failed(String),
+}
+
+/// Platform non-overwriting move callback: moves `src` into `dest_dir` and returns the new path.
+pub type MoveFileFn = Arc<dyn Fn(&Path, &Path) -> Result<PathBuf, MoveFileFailure> + Send + Sync>;
+
+/// Platform sibling-directory discovery callback.
+pub type FindSiblingFolderFn = Arc<dyn Fn(&Path, bool) -> Option<PathBuf> + Send + Sync>;
+
+/// OS file-manager reveal callback.
+pub type RevealInFileManagerFn = Arc<dyn Fn(&Path) + Send + Sync>;
+
+/// OS shell launch callback for files and URLs.
+pub type OpenExternalTargetFn = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// OS file-manager directory-open callback.
+pub type OpenDirectoryFn = Arc<dyn Fn(&Path) + Send + Sync>;
+
+/// OS integration callbacks injected by the composition root (`rv-app`).
+#[derive(Clone, Default)]
+pub struct PlatformOps {
+    /// Copies a file into a destination folder.
+    pub copy_file: Option<CopyFileFn>,
+    /// Moves a file into a destination folder without overwriting.
+    pub move_file: Option<MoveFileFn>,
+    /// Finds the next/previous sibling folder that contains images.
+    pub find_sibling_folder: Option<FindSiblingFolderFn>,
+    /// Reveals a path in the OS file manager.
+    pub reveal_in_file_manager: Option<RevealInFileManagerFn>,
+    /// Opens a file path or URL with the OS shell association.
+    pub open_external_target: Option<OpenExternalTargetFn>,
+    /// Opens a directory in the OS file manager.
+    pub open_directory: Option<OpenDirectoryFn>,
+}
 
 /// GPUI root view isolating GPUI 0.3.0 event handling, background task scheduling, and rendering.
 pub struct ViewerShell {
@@ -86,6 +128,7 @@ pub struct ViewerShell {
     prefetch_pool: Option<Arc<dyn NeighborPrefetcher>>,
     prefetch_generation: u64,
     paired_scan_generation: u64,
+    pub(super) file_op_generation: u64,
     paired_scan_dirs_key: BTreeSet<PathBuf>,
     pub(super) thumbnail_pool: Option<Arc<dyn ThumbnailProvider>>,
     pub(super) thumbnail_generation: u64,
@@ -107,6 +150,7 @@ pub struct ViewerShell {
     persist_bookmarks: Option<PersistBookmarksFn>,
     persist_config: Option<PersistConfigFn>,
     pub(super) delete_file: Option<DeleteFileFn>,
+    pub(super) platform_ops: PlatformOps,
     open_logs_dir: Option<OpenLogsDirFn>,
     debug_log: bool,
     pub(crate) os_is_dark: bool,
@@ -199,6 +243,7 @@ impl ViewerShell {
             prefetch_pool: config.prefetch_pool,
             prefetch_generation: 0,
             paired_scan_generation: 0,
+            file_op_generation: 0,
             paired_scan_dirs_key: BTreeSet::new(),
             thumbnail_pool: config.thumbnail_pool,
             thumbnail_generation: 0,
@@ -220,6 +265,7 @@ impl ViewerShell {
             persist_bookmarks: config.persist_bookmarks,
             persist_config: config.persist_config,
             delete_file: config.delete_file,
+            platform_ops: config.platform_ops,
             open_logs_dir: config.open_logs_dir,
             debug_log: config.debug_log,
             os_is_dark,

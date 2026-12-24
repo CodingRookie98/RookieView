@@ -31,10 +31,10 @@ pub use presenter::{
 };
 pub use rv_core::{ImageTransform, MAX_ZOOM, MIN_ZOOM, ViewMode, ViewportState, WHEEL_ZOOM_STEP};
 pub use shell::{
-    DeleteFileFn, MoveFileError, NoopTelemetry, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn,
-    PixelTransformFn, PrefetchedDecode, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry,
-    ToggleMaximizeFn, UpdateCheckerFn, ViewerShell, move_file_without_overwrite,
-    open_directory_in_os, open_map_url,
+    CopyFileFn, DeleteFileFn, FindSiblingFolderFn, MoveFileFailure, MoveFileFn, NoopTelemetry,
+    OpenDirectoryFn, OpenExternalTargetFn, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn,
+    PixelTransformFn, PlatformOps, PrefetchedDecode, RevealInFileManagerFn, SetAlwaysOnTopFn,
+    ShellConfig, ShellTelemetry, ToggleMaximizeFn, UpdateCheckerFn, ViewerShell, open_map_url,
 };
 pub use title::{format_window_title, format_window_title_localized};
 pub use ui_actions::{FileNavViewMode, ShellUiState, TopPanelKind, UiAction, UiModalKind};

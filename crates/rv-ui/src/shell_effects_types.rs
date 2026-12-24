@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Shell configuration and helper types extracted from `shell_effects.rs`.
 
+use super::super::PlatformOps;
 use super::*;
 
 /// Pixel transform callback signature injected by the composition root (`rv-app`).
@@ -297,6 +298,7 @@ pub struct ShellConfig {
     pub persist_bookmarks: Option<PersistBookmarksFn>,
     pub persist_config: Option<PersistConfigFn>,
     pub delete_file: Option<DeleteFileFn>,
+    pub platform_ops: PlatformOps,
     pub open_logs_dir: Option<OpenLogsDirFn>,
     pub debug_log: bool,
     pub spawn_window: Option<SpawnWindowFn>,
@@ -338,6 +340,7 @@ impl ShellConfig {
             persist_bookmarks: None,
             persist_config: None,
             delete_file: None,
+            platform_ops: PlatformOps::default(),
             open_logs_dir: None,
             debug_log: false,
             spawn_window: None,
