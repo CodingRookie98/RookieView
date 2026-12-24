@@ -47,6 +47,9 @@ pub trait ViewportSurfaceProvider: Send {
 
     /// Evict cached GPU resources associated with `id`.
     fn evict_image(&mut self, id: LoadId);
+
+    /// Release the offscreen render target and staging buffer; recreated on the next render.
+    fn release_offscreen_target(&mut self) {}
 }
 
 /// Compute non-zero physical pixel dimensions from logical viewport size and HiDPI scale factor.
@@ -145,6 +148,13 @@ impl GpuiFramePresenter {
     pub fn evict_image(&mut self, id: LoadId) {
         if let Some(provider) = &mut self.provider {
             provider.evict_image(id);
+        }
+    }
+
+    /// Ask the attached provider to release its offscreen GPU target and staging buffer.
+    pub fn release_offscreen_target(&mut self) {
+        if let Some(provider) = &mut self.provider {
+            provider.release_offscreen_target();
         }
     }
 
@@ -278,11 +288,13 @@ impl GpuiFramePresenter {
 mod tests {
     use super::*;
     use rv_core::FormatKind;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct MockProvider {
         calls: usize,
         evicted: Vec<LoadId>,
         fail: bool,
+        releases: Arc<AtomicUsize>,
     }
 
     impl MockProvider {
@@ -291,6 +303,14 @@ mod tests {
                 calls: 0,
                 evicted: Vec::new(),
                 fail: false,
+                releases: Arc::new(AtomicUsize::new(0)),
+            }
+        }
+
+        fn with_release_counter(releases: Arc<AtomicUsize>) -> Self {
+            Self {
+                releases,
+                ..Self::new()
             }
         }
     }
@@ -314,6 +334,10 @@ mod tests {
 
         fn evict_image(&mut self, id: LoadId) {
             self.evicted.push(id);
+        }
+
+        fn release_offscreen_target(&mut self) {
+            self.releases.fetch_add(1, Ordering::SeqCst);
         }
     }
 
@@ -441,5 +465,20 @@ mod tests {
         assert!(presenter.active_image().is_none());
         assert_eq!(dropped.len(), 3);
         assert!(Arc::ptr_eq(&dropped[2], &surf2));
+    }
+
+    #[test]
+    fn presenter_release_offscreen_target_forwards_only_when_provider_attached() {
+        let releases = Arc::new(AtomicUsize::new(0));
+        let mut presenter = GpuiFramePresenter::default();
+        presenter.release_offscreen_target();
+        assert_eq!(releases.load(Ordering::SeqCst), 0);
+
+        presenter.set_provider(Some(Box::new(MockProvider::with_release_counter(
+            Arc::clone(&releases),
+        ))));
+        presenter.release_offscreen_target();
+        presenter.release_offscreen_target();
+        assert_eq!(releases.load(Ordering::SeqCst), 2);
     }
 }

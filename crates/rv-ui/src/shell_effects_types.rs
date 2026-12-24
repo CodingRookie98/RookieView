@@ -185,6 +185,8 @@ pub trait NeighborPrefetcher: Send + Sync {
     fn take_if_ready(&self, path: &Path) -> Option<Arc<DecodedImage>>;
     /// Cancel queued prefetch work older than `generation`.
     fn cancel_older_than(&self, generation: u64);
+    /// Drop cached prefetched images and cancel queued/in-flight work on scope changes.
+    fn clear(&self) {}
 }
 
 /// Decoded thumbnail frame cached for the file-navigator filmstrip.
@@ -241,6 +243,8 @@ pub trait ThumbnailProvider: Send + Sync {
     }
     /// Discard queued work older than `generation`.
     fn cancel_older_than(&self, generation: u64);
+    /// Shrink cached thumbnails to at most `max_bytes` of RGBA8 pixels.
+    fn trim_to(&self, _max_bytes: usize) {}
 }
 
 /// Telemetry hooks for startup/first-frame/zoom/pan timing (`RV_TIMING=1`).

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Bounded 2-thread background image prefetch pool with strict LRU byte budget.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
@@ -58,11 +58,12 @@ struct PoolState {
     shutdown: bool,
     min_valid_gen: u64,
     queue: VecDeque<PrefetchJob>,
-    in_flight: HashSet<PathBuf>,
+    in_flight: HashMap<PathBuf, u64>,
     lru: VecDeque<CacheEntry>,
     cached_bytes: usize,
     budget_bytes: usize,
     latest_generation: u64,
+    clear_epoch: u64,
     retry_counts: HashMap<PathBuf, u32>,
 }
 
@@ -72,11 +73,12 @@ impl PoolState {
             shutdown: false,
             min_valid_gen: 0,
             queue: VecDeque::new(),
-            in_flight: HashSet::new(),
+            in_flight: HashMap::new(),
             lru: VecDeque::new(),
             cached_bytes: 0,
             budget_bytes,
             latest_generation: 0,
+            clear_epoch: 0,
             retry_counts: HashMap::new(),
         }
     }
@@ -108,9 +110,18 @@ impl PoolState {
         }
     }
 
+    fn clear(&mut self) {
+        self.clear_epoch = self.clear_epoch.wrapping_add(1);
+        self.queue.clear();
+        self.in_flight.clear();
+        self.lru.clear();
+        self.cached_bytes = 0;
+        self.retry_counts.clear();
+    }
+
     fn enqueue_retry(&mut self, path: PathBuf) -> bool {
         if self.shutdown
-            || self.in_flight.contains(&path)
+            || self.in_flight.contains_key(&path)
             || self.queue.iter().any(|job| job.path == path)
         {
             return false;
@@ -225,7 +236,7 @@ impl PrefetchPool {
         let mut queued_any = false;
         for path in paths {
             state.reset_retry_budget(&path);
-            if state.touch_lru(&path) || state.in_flight.contains(&path) {
+            if state.touch_lru(&path) || state.in_flight.contains_key(&path) {
                 continue;
             }
             if let Some(existing) = state.queue.iter_mut().find(|job| job.path == path) {
@@ -254,6 +265,16 @@ impl PrefetchPool {
             self.inner.cv.notify_all();
         }
         image
+    }
+
+    /// Drop every cached prefetched image and cancel queued or in-flight work so stale
+    /// directory decodes cannot repopulate the cache after it was cleared.
+    pub fn clear(&self) {
+        let mut state = match self.inner.state.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        state.clear();
     }
 
     /// Cancel all queued or in-flight prefetch jobs older than `generation`.
@@ -307,7 +328,7 @@ impl Drop for PrefetchPool {
 
 fn worker_loop(inner: Arc<PoolInner>) {
     loop {
-        let job = {
+        let (job, epoch) = {
             let mut state = match inner.state.lock() {
                 Ok(guard) => guard,
                 Err(poisoned) => poisoned.into_inner(),
@@ -320,8 +341,9 @@ fn worker_loop(inner: Arc<PoolInner>) {
                     if job.generation < state.min_valid_gen {
                         continue;
                     }
-                    state.in_flight.insert(job.path.clone());
-                    break job;
+                    let epoch = state.clear_epoch;
+                    state.in_flight.insert(job.path.clone(), epoch);
+                    break (job, epoch);
                 }
                 state = match inner.cv.wait(state) {
                     Ok(guard) => guard,
@@ -338,8 +360,11 @@ fn worker_loop(inner: Arc<PoolInner>) {
                 Ok(guard) => guard,
                 Err(poisoned) => poisoned.into_inner(),
             };
-            state.in_flight.remove(&job.path);
-            if state.shutdown || job.generation < state.min_valid_gen {
+            if state.in_flight.get(&job.path) == Some(&epoch) {
+                state.in_flight.remove(&job.path);
+            }
+            if state.shutdown || job.generation < state.min_valid_gen || state.clear_epoch != epoch
+            {
                 continue;
             }
             if let Ok(image) = decoded
@@ -358,6 +383,110 @@ fn worker_loop(inner: Arc<PoolInner>) {
 mod tests {
     use super::*;
     use rv_core::FormatKind;
+    use std::fs;
+    use std::io::Cursor;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+
+    use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "rookieview-prefetch-pool-{label}-{}-{id}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("create prefetch test temp dir");
+            Self { path }
+        }
+
+        fn path(&self, name: &str) -> PathBuf {
+            self.path.join(name)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn write_png(path: &Path, width: u32, height: u32, color: [u8; 4]) {
+        let image = RgbaImage::from_pixel(width, height, Rgba(color));
+        let mut bytes = Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(image)
+            .write_to(&mut bytes, ImageFormat::Png)
+            .expect("encode prefetch test png");
+        fs::write(path, bytes.into_inner()).expect("write prefetch test png");
+    }
+
+    fn wait_until_cached(pool: &PrefetchPool, expected: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while pool.cached_count() < expected {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {expected} cached prefetch image(s)"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn clear_drops_cached_images_and_pool_decodes_again() {
+        let dir = TempDir::new("clear");
+        let path = dir.path("prefetch-clear.png");
+        write_png(&path, 8, 8, [10, 20, 30, 255]);
+        let pool = PrefetchPool::new(1024 * 1024);
+        pool.request_neighbors(1, vec![path.clone()]);
+        wait_until_cached(&pool, 1);
+        assert!(pool.cached_bytes() > 0);
+
+        pool.clear();
+        assert_eq!(pool.cached_bytes(), 0);
+        assert_eq!(pool.cached_count(), 0);
+        assert!(pool.take_if_ready(&path).is_none());
+
+        pool.request_neighbors(2, vec![path.clone()]);
+        wait_until_cached(&pool, 1);
+        assert!(pool.take_if_ready(&path).is_some());
+    }
+
+    #[test]
+    fn clear_resets_pool_state_and_advances_clear_epoch() {
+        let mut state = PoolState::new(1024);
+        state.lru.push_back(CacheEntry {
+            path: PathBuf::from("cached.png"),
+            image: test_image(),
+            bytes: 4,
+            stamp: FileStamp {
+                len: 4,
+                modified: Some(SystemTime::UNIX_EPOCH),
+            },
+        });
+        state.cached_bytes = 4;
+        state.queue.push_back(PrefetchJob {
+            generation: 3,
+            path: PathBuf::from("queued.png"),
+        });
+        state.in_flight.insert(PathBuf::from("running.png"), 0);
+        state.retry_counts.insert(PathBuf::from("retry.png"), 1);
+        let epoch_before = state.clear_epoch;
+
+        state.clear();
+        assert_eq!(state.cached_bytes, 0);
+        assert!(state.lru.is_empty());
+        assert!(state.queue.is_empty());
+        assert!(state.in_flight.is_empty());
+        assert!(state.retry_counts.is_empty());
+        assert_eq!(state.clear_epoch, epoch_before.wrapping_add(1));
+    }
 
     fn test_image() -> Arc<DecodedImage> {
         Arc::new(DecodedImage {
@@ -384,7 +513,7 @@ mod tests {
             "consecutive retries beyond the per-round cap must be dropped"
         );
         assert!(state.queue.is_empty());
-        assert!(!state.in_flight.contains(&path));
+        assert!(!state.in_flight.contains_key(&path));
 
         state.reset_retry_budget(&path);
         assert!(

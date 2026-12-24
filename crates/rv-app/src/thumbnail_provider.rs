@@ -72,7 +72,7 @@ impl ThumbnailProvider for LazyAppThumbnailPool {
         Some(ThumbnailFrame {
             width: thumbnail.width,
             height: thumbnail.height,
-            rgba8: Arc::from(thumbnail.rgba8.as_slice()),
+            rgba8: Arc::clone(&thumbnail.rgba8),
         })
     }
 
@@ -85,7 +85,7 @@ impl ThumbnailProvider for LazyAppThumbnailPool {
             ThumbnailLookup::Ready(thumbnail) => ThumbnailOutcome::Ready(ThumbnailFrame {
                 width: thumbnail.width,
                 height: thumbnail.height,
-                rgba8: Arc::from(thumbnail.rgba8.as_slice()),
+                rgba8: Arc::clone(&thumbnail.rgba8),
             }),
             ThumbnailLookup::Failed => ThumbnailOutcome::Failed,
         }
@@ -94,6 +94,12 @@ impl ThumbnailProvider for LazyAppThumbnailPool {
     fn cancel_older_than(&self, generation: u64) {
         if let Some(pool) = self.pool.get() {
             pool.cancel_older_than(generation);
+        }
+    }
+
+    fn trim_to(&self, max_bytes: usize) {
+        if let Some(pool) = self.pool.get() {
+            pool.trim_to(max_bytes);
         }
     }
 }
@@ -172,5 +178,75 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn served_frame_shares_pool_pixel_allocation_without_copy() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../rv-image/tests/fixtures/good/png/rgba_3x2.png");
+        assert!(fixture.is_file(), "fixture missing: {}", fixture.display());
+        let provider = LazyAppThumbnailPool::new();
+        provider.request_window(1, vec![fixture.clone()]);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let frame = loop {
+            if let Some(frame) = provider.get_if_ready(&fixture) {
+                break frame;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "thumbnail frame was not ready before timeout"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let pool = provider
+            .pool
+            .get()
+            .expect("pool initialized by request_window");
+        let thumbnail = pool
+            .get_if_ready(&fixture)
+            .expect("pool still caches thumbnail");
+        assert_eq!(
+            frame.rgba8.as_ptr(),
+            thumbnail.rgba8.as_ptr(),
+            "ThumbnailFrame must share the pool's RGBA8 allocation instead of copying"
+        );
+        assert_eq!(frame.rgba8.len(), thumbnail.rgba8.len());
+    }
+
+    #[test]
+    fn trim_to_is_lazy_before_init_and_shrinks_the_initialized_pool() {
+        let provider = LazyAppThumbnailPool::new();
+        provider.trim_to(0);
+        assert!(
+            !provider.is_initialized(),
+            "trim_to must not initialize the lazy thumbnail pool"
+        );
+
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../rv-image/tests/fixtures/good/png/rgba_3x2.png");
+        assert!(fixture.is_file(), "fixture missing: {}", fixture.display());
+        provider.request_window(1, vec![fixture.clone()]);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(pool) = provider.pool.get()
+                && pool.cached_count() == 1
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "thumbnail frame was not ready before timeout"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let pool = provider
+            .pool
+            .get()
+            .expect("pool initialized by request_window");
+        assert!(pool.cached_bytes() > 0);
+
+        provider.trim_to(0);
+        assert_eq!(pool.cached_bytes(), 0);
+        assert_eq!(pool.cached_count(), 0);
+        assert!(provider.get_if_ready(&fixture).is_none());
     }
 }

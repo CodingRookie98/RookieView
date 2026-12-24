@@ -57,6 +57,7 @@ pub use shell_effects::{
     SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider,
     UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig, redact_path_for_log,
 };
+use shell_thumbnails::{PrefetchCacheScope, ThumbnailIdleTracker};
 
 /// Failure surfaced by [`HostPlatform::move_file`] so the shell can choose the matching toast.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,8 +114,11 @@ struct MediaJobTracker {
     paired_scan_dirs_key: BTreeSet<PathBuf>,
     prefetched: Option<PrefetchedDecode>,
     prefetch_generation: u64,
+    prefetch_scope: PrefetchCacheScope,
     thumbnail_generation: u64,
     thumbnail_poll_generation: u64,
+    thumbnail_idle: ThumbnailIdleTracker,
+    thumbnail_idle_task: Option<Task<()>>,
 }
 
 #[derive(Default)]
@@ -223,6 +227,7 @@ impl ViewerShell {
             }
         }
 
+        let prefetch_scope = PrefetchCacheScope::from_snapshot(&session.snapshot());
         let mut shell = Self {
             session,
             input_router,
@@ -235,6 +240,7 @@ impl ViewerShell {
             render: RenderCoordinator::new(surface_poller),
             media_jobs: MediaJobTracker {
                 prefetched,
+                prefetch_scope,
                 ..MediaJobTracker::default()
             },
             update: UpdateCoordinator::default(),
@@ -438,6 +444,7 @@ impl ViewerShell {
         }
         let target_frame = self.session.snapshot().animation.current_frame;
         let _anim_stepped = self.step_manual_animation_command(&cmd_for_anim, target_frame);
+        self.sync_prefetch_cache_scope();
         self.apply_effects_opt(effects, Some(window), cx);
         self.refresh_paired_candidates(cx);
         if is_sort_change && self.ui_state.active_modal == UiModalKind::FileNavigator {
@@ -496,6 +503,7 @@ impl ViewerShell {
                 return;
             }
         };
+        self.sync_prefetch_cache_scope();
         self.apply_effects_opt(effects, window.as_deref_mut(), cx);
         self.refresh_paired_candidates(cx);
         cx.notify();

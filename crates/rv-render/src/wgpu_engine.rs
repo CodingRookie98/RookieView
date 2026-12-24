@@ -337,44 +337,15 @@ impl ViewportRenderSession {
         self.tile_cache.evict_image(image_id)
     }
 
+    /// Release the viewport-sized offscreen render texture and its `MAP_READ` staging buffer.
+    /// The next [`Self::render_frame`] call recreates both on demand via `ensure_target`.
+    pub fn release_offscreen_target(&mut self) {
+        self.target = None;
+    }
+
     /// Adjust the GPU tile cache capacity at runtime.
     pub fn set_cache_budget_bytes(&mut self, budget_bytes: usize) {
         let _ = self.tile_cache.set_budget_bytes(budget_bytes);
-    }
-
-    /// 未接线的旧 API，默认灰色清屏；`v0.3.0` 规划清理或接入 `clear_color` 参数。
-    /// Render a single-page scene convenience wrapper.
-    pub fn render_viewport(
-        &mut self,
-        params: DrawSceneParams,
-        source: &dyn TilePixelSource,
-    ) -> Result<RenderedFrame, ImageError> {
-        let page = PageLayer {
-            image_id: params.image_id,
-            image_width: params.image_width,
-            image_height: params.image_height,
-            target_rect: ViewportRect {
-                x: 0.0,
-                y: 0.0,
-                width: params.viewport_width as f32,
-                height: params.viewport_height as f32,
-            },
-            zoom: params.zoom,
-            offset_x: params.offset_x,
-            offset_y: params.offset_y,
-            transform: params.transform,
-            source,
-        };
-        self.render_frame(&RenderScene {
-            viewport_width: params.viewport_width,
-            viewport_height: params.viewport_height,
-            filter: params.filter,
-            is_interacting: params.is_interacting,
-            checkerboard: params.checkerboard,
-            checkerboard_size_px: 8.0,
-            clear_color: [0.125, 0.125, 0.125, 1.0],
-            pages: &[page],
-        })
     }
 
     /// Render one or more pages into a viewport-sized `Bgra8Unorm` frame buffer.
@@ -618,5 +589,79 @@ impl ViewportRenderSession {
             width: rect.width,
             height: rect.height,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires local GPU"]
+    fn release_offscreen_target_rebuilds_identical_frame_on_demand() {
+        let gpu = Arc::new(WgpuGpuContext::new().expect("initialize local wgpu context"));
+        let mut session = ViewportRenderSession::with_default_budget(gpu);
+        let mut rgba8 = Vec::with_capacity(64 * 48 * 4);
+        for y in 0..48u32 {
+            for x in 0..64u32 {
+                rgba8.extend_from_slice(&[(x * 4) as u8, (y * 5) as u8, ((x ^ y) * 3) as u8, 255]);
+            }
+        }
+        let source = FlatRgbaTileSource {
+            width: 64,
+            height: 48,
+            rgba8,
+        };
+        let scene = RenderScene {
+            viewport_width: 64,
+            viewport_height: 48,
+            filter: ResampleFilterKind::Bilinear,
+            is_interacting: false,
+            checkerboard: false,
+            checkerboard_size_px: 8.0,
+            clear_color: [0.0, 0.0, 0.0, 1.0],
+            pages: &[PageLayer {
+                image_id: 7,
+                image_width: 64,
+                image_height: 48,
+                target_rect: ViewportRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 64.0,
+                    height: 48.0,
+                },
+                zoom: 1.0,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                transform: ImageTransform::new(),
+                source: &source,
+            }],
+        };
+        let first = session.render_frame(&scene).expect("render initial frame");
+        assert!(
+            session.target.is_some(),
+            "render_frame allocates offscreen texture and staging buffer"
+        );
+        let (target_w, target_h, target_bpr) = {
+            let target = session.target.as_ref().expect("target present");
+            (target.width, target.height, target.bytes_per_row)
+        };
+        assert_eq!((target_w, target_h), (64, 48));
+        assert!(target_bpr >= 64 * 4);
+        assert_eq!(first.tiles_drawn, 1);
+
+        session.release_offscreen_target();
+        assert!(
+            session.target.is_none(),
+            "offscreen texture and MAP_READ staging buffer are released"
+        );
+        let rebuilt = session
+            .render_frame(&scene)
+            .expect("rebuild offscreen target on demand");
+        assert!(session.target.is_some(), "next render recreates the target");
+        assert_eq!(
+            rebuilt, first,
+            "rebuilt target must produce identical pixels and stats"
+        );
     }
 }

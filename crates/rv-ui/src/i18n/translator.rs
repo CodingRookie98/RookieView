@@ -12,7 +12,8 @@ use super::registry::{SUPPORTED_LOCALES, find_locale_spec, resolve_effective_loc
 /// Runtime localization translator holding the `en` fallback bundle and active locale bundle.
 pub struct Translator {
     locale_code: &'static str,
-    fallback_en: FluentBundle<FluentResource>,
+    /// Present only when the active locale differs from `en`; avoids parsing English twice.
+    fallback_en: Option<FluentBundle<FluentResource>>,
     active: FluentBundle<FluentResource>,
 }
 
@@ -76,9 +77,14 @@ impl Translator {
     pub fn new(locale_code: &str) -> Self {
         let en_spec = &SUPPORTED_LOCALES[0];
         let active_spec = find_locale_spec(locale_code).unwrap_or(en_spec);
+        let fallback_en = if active_spec.code == en_spec.code {
+            None
+        } else {
+            Some(build_bundle(en_spec.code, en_spec.ftl_source))
+        };
         Self {
             locale_code: active_spec.code,
-            fallback_en: build_bundle(en_spec.code, en_spec.ftl_source),
+            fallback_en,
             active: build_bundle(active_spec.code, active_spec.ftl_source),
         }
     }
@@ -96,7 +102,7 @@ impl Translator {
         let canonical = find_locale_spec(locale_code).map_or(en_spec.code, |spec| spec.code);
         Self {
             locale_code: canonical,
-            fallback_en: build_bundle(en_spec.code, en_spec.ftl_source),
+            fallback_en: Some(build_bundle(en_spec.code, en_spec.ftl_source)),
             active: build_bundle(canonical, active_ftl),
         }
     }
@@ -109,7 +115,11 @@ impl Translator {
     /// Translate a parameterless message key, falling back to `"en"` then `key`.
     pub fn t(&self, key: &str) -> String {
         format_from_bundle(&self.active, key, None)
-            .or_else(|| format_from_bundle(&self.fallback_en, key, None))
+            .or_else(|| {
+                self.fallback_en
+                    .as_ref()
+                    .and_then(|bundle| format_from_bundle(bundle, key, None))
+            })
             .unwrap_or_else(|| key.to_owned())
     }
 
@@ -125,7 +135,56 @@ impl Translator {
             Some(map)
         };
         format_from_bundle(&self.active, key, fluent_args.as_ref())
-            .or_else(|| format_from_bundle(&self.fallback_en, key, fluent_args.as_ref()))
+            .or_else(|| {
+                self.fallback_en
+                    .as_ref()
+                    .and_then(|bundle| format_from_bundle(bundle, key, fluent_args.as_ref()))
+            })
             .unwrap_or_else(|| key.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn english_translator_skips_duplicate_fallback_bundle() {
+        let en = Translator::new("en");
+        assert_eq!(en.locale(), "en");
+        assert!(
+            en.fallback_en.is_none(),
+            "en active bundle already is the fallback source"
+        );
+        assert_eq!(en.t("menu-file"), "File");
+        assert_eq!(
+            en.t_args("panel-zoom-current", &[("pct", FluentValue::from(150))]),
+            "Current zoom: 150%"
+        );
+        assert_eq!(en.t("nonexistent-key-404"), "nonexistent-key-404");
+    }
+
+    #[test]
+    fn non_english_translator_keeps_english_fallback_bundle() {
+        let zh = Translator::new("zh-CN");
+        assert_eq!(zh.locale(), "zh-CN");
+        assert!(
+            zh.fallback_en.is_some(),
+            "non-en locales need the en fallback bundle"
+        );
+        assert_eq!(zh.t("menu-file"), "文件");
+        assert_eq!(zh.t("menu-open"), "打开…");
+
+        let unknown = Translator::new("xx-UNKNOWN");
+        assert_eq!(unknown.locale(), "en");
+        assert!(unknown.fallback_en.is_none());
+
+        let partial = Translator::with_active_ftl("zh-CN", "menu-file = 文件\n");
+        assert_eq!(partial.t("menu-file"), "文件");
+        assert_eq!(partial.t("menu-open"), "Open…");
+
+        let custom_en = Translator::with_active_ftl("en", "menu-file = Custom\n");
+        assert_eq!(custom_en.t("menu-file"), "Custom");
+        assert_eq!(custom_en.t("menu-open"), "Open…");
     }
 }

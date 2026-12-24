@@ -37,7 +37,7 @@ pub struct ThumbnailImage {
     /// Thumbnail height in pixels (`<=` the pool slot height).
     pub height: u32,
     /// Tightly packed, non-premultiplied RGBA8 pixels in row-major order.
-    pub rgba8: Vec<u8>,
+    pub rgba8: Arc<[u8]>,
 }
 
 impl ThumbnailImage {
@@ -101,7 +101,7 @@ fn make_thumbnail(
     Some(Arc::new(ThumbnailImage {
         width,
         height,
-        rgba8,
+        rgba8: Arc::from(rgba8),
     }))
 }
 
@@ -156,6 +156,7 @@ fn box_end(index: u32, source: u32, destination: u32) -> usize {
 #[derive(Debug)]
 struct ThumbnailJob {
     generation: u64,
+    epoch: u64,
     path: PathBuf,
 }
 
@@ -195,6 +196,7 @@ enum LookupSnapshot {
 struct PoolState {
     shutdown: bool,
     min_valid_gen: u64,
+    clear_epoch: u64,
     queue: VecDeque<ThumbnailJob>,
     in_flight: HashMap<PathBuf, u64>,
     lru: VecDeque<CacheEntry>,
@@ -210,6 +212,7 @@ impl PoolState {
         Self {
             shutdown: false,
             min_valid_gen: 0,
+            clear_epoch: 0,
             queue: VecDeque::new(),
             in_flight: HashMap::new(),
             lru: VecDeque::new(),
@@ -227,6 +230,25 @@ impl PoolState {
         {
             self.cached_bytes = self.cached_bytes.saturating_sub(entry.bytes);
         }
+    }
+
+    fn trim_to(&mut self, max_bytes: usize) {
+        while self.cached_bytes > max_bytes {
+            let Some(evicted) = self.lru.pop_front() else {
+                break;
+            };
+            self.cached_bytes = self.cached_bytes.saturating_sub(evicted.bytes);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.clear_epoch = self.clear_epoch.wrapping_add(1);
+        self.queue.clear();
+        self.in_flight.clear();
+        self.lru.clear();
+        self.cached_bytes = 0;
+        self.failed.clear();
+        self.failed_order.clear();
     }
 
     fn remove_failed(&mut self, path: &Path) {
@@ -455,7 +477,12 @@ impl ThumbnailPool {
             if state.queue.iter().any(|job| job.path == path) {
                 continue;
             }
-            state.queue.push_back(ThumbnailJob { generation, path });
+            let epoch = state.clear_epoch;
+            state.queue.push_back(ThumbnailJob {
+                generation,
+                epoch,
+                path,
+            });
             queued_any = true;
         }
         if queued_any {
@@ -548,6 +575,18 @@ impl ThumbnailPool {
         }
     }
 
+    /// Evict least-recently-used thumbnails until at most `max_bytes` of RGBA8 pixels remain
+    /// cached. The pool's decode budget is unchanged, so later requests can refill the cache.
+    pub fn trim_to(&self, max_bytes: usize) {
+        lock_state(&self.inner.state).trim_to(max_bytes);
+    }
+
+    /// Drop every cached thumbnail and cancel queued or in-flight work so cleared entries
+    /// cannot be repopulated by a stale decode.
+    pub fn clear(&self) {
+        lock_state(&self.inner.state).clear();
+    }
+
     /// Cancel queued jobs older than `generation`; in-flight results from older generations are
     /// discarded when they complete.
     pub fn cancel_older_than(&self, generation: u64) {
@@ -626,10 +665,10 @@ fn finish_job(
     post_stamp: Option<FileStamp>,
 ) {
     let mut state = lock_state(&inner.state);
-    if state.in_flight.get(&job.path) == Some(&job.generation) {
+    if job.epoch == state.clear_epoch && state.in_flight.get(&job.path) == Some(&job.generation) {
         state.in_flight.remove(&job.path);
     }
-    if state.shutdown || job.generation < state.min_valid_gen {
+    if state.shutdown || job.generation < state.min_valid_gen || job.epoch != state.clear_epoch {
         return;
     }
     match result {
@@ -658,6 +697,141 @@ fn finish_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::io::Cursor;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
+
+    use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+
+    static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let id = NEXT_TEMP_ID.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "rookieview-thumbnail-pool-{label}-{}-{id}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("create thumbnail test temp dir");
+            Self { path }
+        }
+
+        fn path(&self, name: &str) -> PathBuf {
+            self.path.join(name)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn write_png(path: &Path, width: u32, height: u32, color: [u8; 4]) {
+        let image = RgbaImage::from_pixel(width, height, Rgba(color));
+        let mut bytes = Cursor::new(Vec::new());
+        DynamicImage::ImageRgba8(image)
+            .write_to(&mut bytes, ImageFormat::Png)
+            .expect("encode thumbnail test png");
+        fs::write(path, bytes.into_inner()).expect("write thumbnail test png");
+    }
+
+    fn wait_for_ready(pool: &ThumbnailPool, path: &Path) -> Arc<ThumbnailImage> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(thumbnail) = pool.get_if_ready(path) {
+                return thumbnail;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for {}",
+                path.display()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn trim_to_bounds_cached_bytes_and_keeps_pool_decoding_new_requests() {
+        let dir = TempDir::new("trim");
+        let paths: Vec<PathBuf> = (0..4)
+            .map(|idx| {
+                let path = dir.path(&format!("trim-{idx}.png"));
+                write_png(&path, 160, 120, [idx as u8 * 30, 60, 90, 255]);
+                path
+            })
+            .collect();
+        let pool = ThumbnailPool::new(1024 * 1024);
+        pool.request_window(1, paths.clone());
+        for path in &paths {
+            let thumbnail = wait_for_ready(&pool, path);
+            assert_eq!((thumbnail.width, thumbnail.height), (160, 120));
+        }
+        let per_thumb = 160 * 120 * 4;
+        assert_eq!(pool.cached_count(), 4);
+        assert_eq!(pool.cached_bytes(), per_thumb * 4);
+
+        let hottest = &paths[0];
+        assert!(pool.get_if_ready(hottest).is_some());
+        pool.trim_to(per_thumb * 2);
+        assert!(pool.cached_bytes() <= per_thumb * 2);
+        assert_eq!(pool.cached_count(), 2);
+        assert!(
+            pool.get_if_ready(hottest).is_some(),
+            "most recently used thumbnail survives trim"
+        );
+
+        let fresh = dir.path("trim-fresh.png");
+        write_png(&fresh, 160, 120, [200, 100, 50, 255]);
+        pool.request_window(2, vec![fresh.clone()]);
+        let decoded = wait_for_ready(&pool, &fresh);
+        assert_eq!((decoded.width, decoded.height), (160, 120));
+        assert_eq!(pool.cached_count(), 3);
+        assert!(
+            pool.cached_bytes() > per_thumb * 2,
+            "trim does not shrink the pool budget"
+        );
+        assert!(pool.cached_bytes() <= 1024 * 1024);
+
+        pool.trim_to(0);
+        assert_eq!(pool.cached_bytes(), 0);
+        assert_eq!(pool.cached_count(), 0);
+        assert!(pool.get_if_ready(&fresh).is_none());
+    }
+
+    #[test]
+    fn clear_drops_ready_entries_and_serves_later_requests() {
+        let dir = TempDir::new("clear");
+        let first = dir.path("clear-1.png");
+        let second = dir.path("clear-2.png");
+        write_png(&first, 160, 120, [255, 0, 0, 255]);
+        write_png(&second, 160, 120, [0, 255, 0, 255]);
+        let pool = ThumbnailPool::new(1024 * 1024);
+        pool.request_window(1, vec![first.clone(), second.clone()]);
+        wait_for_ready(&pool, &first);
+        wait_for_ready(&pool, &second);
+        assert_eq!(pool.cached_count(), 2);
+        assert!(pool.cached_bytes() > 0);
+
+        pool.clear();
+        assert_eq!(pool.cached_bytes(), 0);
+        assert_eq!(pool.cached_count(), 0);
+        assert!(pool.get_if_ready(&first).is_none());
+        assert_eq!(pool.get_outcome(&second), ThumbnailLookup::Pending);
+
+        let third = dir.path("clear-3.png");
+        write_png(&third, 160, 120, [0, 0, 255, 255]);
+        pool.request_window(2, vec![third.clone()]);
+        let decoded = wait_for_ready(&pool, &third);
+        assert_eq!((decoded.width, decoded.height), (160, 120));
+        assert_eq!(pool.cached_count(), 1);
+        assert_eq!(pool.cached_bytes(), 160 * 120 * 4);
+    }
 
     #[test]
     fn finish_job_discards_failure_from_cancelled_generation() {
@@ -674,6 +848,7 @@ mod tests {
         }
         let job = ThumbnailJob {
             generation: 1,
+            epoch: 0,
             path: PathBuf::from("cancelled.png"),
         };
         finish_job(&inner, job, None, None, None);

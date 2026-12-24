@@ -5,6 +5,7 @@ use super::*;
 
 impl Render for ViewerShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_resource_lifecycle(cx);
         self.sync_title_if_changed(window);
         let _ = self.poll_surface_provider();
         // Fire the startup-first-frame hook on every first render path (empty screen,
@@ -44,6 +45,7 @@ impl Render for ViewerShell {
                     self.evict_all_cached_ids();
                     self.clear_animation_state();
                     self.render.presenter.clear_and_drop(window);
+                    self.render.presenter.release_offscreen_target();
                     self.render.last_render_key = None;
                     msg.map(|text| render_empty_center(text, empty_text_color))
                 }
@@ -216,5 +218,262 @@ impl Render for ViewerShell {
             .into_any_element();
 
         self.compose_layers(Some(image_layer), &snap, window, cx)
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use super::super::shell_thumbnails::{
+        PrefetchCacheScope, THUMBNAIL_IDLE_RETAIN_BYTES, THUMBNAIL_IDLE_TRIM_DELAY,
+        ThumbnailIdleTracker, ThumbnailIdleTransition, apply_thumbnail_idle_trim,
+        clear_prefetch_cache_on_scope_change, resolve_snapshot_directory,
+    };
+    use super::super::{NeighborPrefetcher, ThumbnailFrame, ThumbnailProvider};
+    use rv_core::DecodedImage;
+
+    struct RecordingThumbnailProvider {
+        trim_limits: Mutex<Vec<usize>>,
+    }
+
+    impl RecordingThumbnailProvider {
+        fn new() -> Self {
+            Self {
+                trim_limits: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn trim_limits(&self) -> Vec<usize> {
+            self.trim_limits.lock().expect("lock trim limits").clone()
+        }
+    }
+
+    impl ThumbnailProvider for RecordingThumbnailProvider {
+        fn request_window(&self, _generation: u64, _paths: Vec<PathBuf>) {}
+
+        fn get_if_ready(&self, _path: &Path) -> Option<ThumbnailFrame> {
+            None
+        }
+
+        fn cancel_older_than(&self, _generation: u64) {}
+
+        fn trim_to(&self, max_bytes: usize) {
+            self.trim_limits
+                .lock()
+                .expect("lock trim limits")
+                .push(max_bytes);
+        }
+    }
+
+    struct RecordingPrefetcher {
+        clears: AtomicUsize,
+    }
+
+    impl RecordingPrefetcher {
+        fn new() -> Self {
+            Self {
+                clears: AtomicUsize::new(0),
+            }
+        }
+
+        fn clears(&self) -> usize {
+            self.clears.load(Ordering::SeqCst)
+        }
+    }
+
+    impl NeighborPrefetcher for RecordingPrefetcher {
+        fn request_neighbors(&self, _generation: u64, _paths: Vec<PathBuf>) {}
+
+        fn take_if_ready(&self, _path: &Path) -> Option<Arc<DecodedImage>> {
+            None
+        }
+
+        fn cancel_older_than(&self, _generation: u64) {}
+
+        fn clear(&self) {
+            self.clears.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn thumbnail_idle_timer_trims_after_close_and_is_cancelled_by_reopen() {
+        assert_eq!(THUMBNAIL_IDLE_TRIM_DELAY, Duration::from_secs(30));
+        assert_eq!(THUMBNAIL_IDLE_RETAIN_BYTES, 8 * 1024 * 1024);
+        let provider = RecordingThumbnailProvider::new();
+        let mut tracker = ThumbnailIdleTracker::default();
+        assert_eq!(
+            tracker.on_file_navigator_visibility(false),
+            ThumbnailIdleTransition::None
+        );
+        assert_eq!(
+            tracker.on_file_navigator_visibility(true),
+            ThumbnailIdleTransition::CancelTimer
+        );
+        let ThumbnailIdleTransition::StartTimer(first_gen) =
+            tracker.on_file_navigator_visibility(false)
+        else {
+            panic!("closing FileNavigator must start the idle timer");
+        };
+
+        assert_eq!(
+            tracker.on_file_navigator_visibility(true),
+            ThumbnailIdleTransition::CancelTimer
+        );
+        assert!(!apply_thumbnail_idle_trim(
+            &mut tracker,
+            first_gen,
+            Some(&provider)
+        ));
+        assert!(
+            provider.trim_limits().is_empty(),
+            "reopening FileNavigator cancels the pending trim"
+        );
+
+        let ThumbnailIdleTransition::StartTimer(second_gen) =
+            tracker.on_file_navigator_visibility(false)
+        else {
+            panic!("second close must start a fresh idle timer");
+        };
+        assert_ne!(first_gen, second_gen);
+        assert!(!apply_thumbnail_idle_trim(
+            &mut tracker,
+            first_gen,
+            Some(&provider)
+        ));
+        assert!(
+            provider.trim_limits().is_empty(),
+            "stale timer generation must not trim after reopen"
+        );
+        assert!(apply_thumbnail_idle_trim(
+            &mut tracker,
+            second_gen,
+            Some(&provider)
+        ));
+        assert_eq!(provider.trim_limits(), vec![8 * 1024 * 1024]);
+        assert!(!apply_thumbnail_idle_trim(
+            &mut tracker,
+            second_gen,
+            Some(&provider)
+        ));
+        assert_eq!(
+            provider.trim_limits(),
+            vec![8 * 1024 * 1024],
+            "each idle deadline trims at most once"
+        );
+    }
+
+    #[test]
+    fn prefetch_scope_clears_only_on_directory_change_or_empty_transition() {
+        let dir_a = Path::new("photos/a");
+        let dir_b = Path::new("photos/b");
+        let pool = RecordingPrefetcher::new();
+        let mut scope = PrefetchCacheScope::new(Some(dir_a.to_path_buf()));
+        assert!(!clear_prefetch_cache_on_scope_change(
+            &mut scope,
+            Some(&pool),
+            Some(dir_a),
+            false,
+        ));
+        assert_eq!(pool.clears(), 0);
+
+        assert!(clear_prefetch_cache_on_scope_change(
+            &mut scope,
+            Some(&pool),
+            Some(dir_b),
+            false,
+        ));
+        assert_eq!(pool.clears(), 1);
+        assert!(!clear_prefetch_cache_on_scope_change(
+            &mut scope,
+            Some(&pool),
+            Some(dir_b),
+            false,
+        ));
+        assert_eq!(pool.clears(), 1);
+
+        assert!(clear_prefetch_cache_on_scope_change(
+            &mut scope,
+            Some(&pool),
+            Some(dir_b),
+            true,
+        ));
+        assert_eq!(pool.clears(), 2);
+        assert!(!clear_prefetch_cache_on_scope_change(
+            &mut scope,
+            Some(&pool),
+            Some(dir_b),
+            true,
+        ));
+        assert_eq!(pool.clears(), 2);
+
+        assert!(!clear_prefetch_cache_on_scope_change(
+            &mut scope,
+            Some(&pool),
+            Some(dir_a),
+            false,
+        ));
+        assert_eq!(
+            pool.clears(),
+            2,
+            "first directory after an empty transition is already cleared"
+        );
+
+        let mut seeded = PrefetchCacheScope::new(Some(dir_a.to_path_buf()));
+        assert!(!clear_prefetch_cache_on_scope_change(
+            &mut seeded,
+            Some(&pool),
+            Some(dir_a),
+            false,
+        ));
+        assert_eq!(
+            pool.clears(),
+            2,
+            "initial directory seeds scope without discarding startup prefetch"
+        );
+        assert!(clear_prefetch_cache_on_scope_change(
+            &mut seeded,
+            Some(&pool),
+            Some(dir_b),
+            false,
+        ));
+        assert_eq!(pool.clears(), 3);
+
+        let mut bare = PrefetchCacheScope::default();
+        assert!(!clear_prefetch_cache_on_scope_change(
+            &mut bare,
+            None,
+            Some(dir_a),
+            false,
+        ));
+        assert!(clear_prefetch_cache_on_scope_change(
+            &mut bare,
+            None,
+            Some(dir_b),
+            false,
+        ));
+    }
+
+    #[test]
+    fn snapshot_directory_prefers_current_path_parent_then_first_file() {
+        let current = PathBuf::from("photos/a/current.png");
+        let files = vec![PathBuf::from("photos/a/other.png")];
+        assert_eq!(
+            resolve_snapshot_directory(Some(&current), &files),
+            Some(PathBuf::from("photos/a"))
+        );
+        assert_eq!(
+            resolve_snapshot_directory(None, &files),
+            Some(PathBuf::from("photos/a"))
+        );
+        assert_eq!(
+            resolve_snapshot_directory(Some(Path::new("bare.png")), &[]),
+            None
+        );
+        assert_eq!(resolve_snapshot_directory(None, &[]), None);
     }
 }

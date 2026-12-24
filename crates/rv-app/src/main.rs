@@ -178,6 +178,12 @@ impl NeighborPrefetcher for LazyAppPrefetcher {
             pool.cancel_older_than(generation);
         }
     }
+
+    fn clear(&self) {
+        if let Some(pool) = self.pool.get() {
+            pool.clear();
+        }
+    }
 }
 
 struct AppRuntime {
@@ -620,4 +626,46 @@ fn main() {
         timing.mark("window_created");
         cx.activate(true);
     });
+}
+
+#[cfg(test)]
+mod lazy_prefetch_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn lazy_prefetcher_clear_releases_cached_neighbors_and_stays_lazy() {
+        let lazy = LazyAppPrefetcher::new(1024 * 1024);
+        assert!(lazy.pool.get().is_none());
+        lazy.clear();
+        assert!(
+            lazy.pool.get().is_none(),
+            "clear must not initialize the lazy prefetch pool"
+        );
+
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../rv-image/tests/fixtures/good/png/rgba_3x2.png");
+        assert!(fixture.is_file(), "fixture missing: {}", fixture.display());
+        lazy.request_neighbors(1, vec![fixture.clone()]);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(pool) = lazy.pool.get()
+                && pool.cached_count() == 1
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "prefetch did not populate before timeout"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let pool = lazy.pool.get().expect("pool initialized");
+        assert!(pool.cached_bytes() > 0);
+
+        lazy.clear();
+        assert_eq!(pool.cached_bytes(), 0);
+        assert_eq!(pool.cached_count(), 0);
+        assert!(lazy.take_if_ready(&fixture).is_none());
+    }
 }

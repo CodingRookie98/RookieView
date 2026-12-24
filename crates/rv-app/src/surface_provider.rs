@@ -264,6 +264,10 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
     fn evict_image(&mut self, id: LoadId) {
         let _ = self.session.evict_image(id.get());
     }
+
+    fn release_offscreen_target(&mut self) {
+        self.session.release_offscreen_target();
+    }
 }
 
 pub(crate) type GpuInitCell = Arc<OnceLock<Result<Arc<WgpuGpuContext>, String>>>;

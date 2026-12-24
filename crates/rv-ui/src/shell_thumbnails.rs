@@ -7,12 +7,137 @@ use std::time::Duration;
 
 use gpui::{AsyncApp, Context, WeakEntity, Window};
 
-use super::{ThumbnailFrame, ThumbnailOutcome, ViewerShell};
+use rv_core::{LoadState, ViewSnapshot};
+
+use super::{NeighborPrefetcher, ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider, ViewerShell};
 use crate::dialogs::file_navigator_strip::{
     compute_strip_window, should_continue_thumbnail_poll, strip_request_paths,
 };
 use crate::dialogs::group_labels::{PairedIndex, scan_paired_dirs};
 use crate::ui_actions::UiModalKind;
+
+pub(super) const THUMBNAIL_IDLE_TRIM_DELAY: Duration = Duration::from_secs(30);
+pub(super) const THUMBNAIL_IDLE_RETAIN_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ThumbnailIdleTransition {
+    None,
+    StartTimer(u64),
+    CancelTimer,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct ThumbnailIdleTracker {
+    file_navigator_open: bool,
+    generation: u64,
+}
+
+impl ThumbnailIdleTracker {
+    pub(super) fn on_file_navigator_visibility(&mut self, open: bool) -> ThumbnailIdleTransition {
+        if open == self.file_navigator_open {
+            return ThumbnailIdleTransition::None;
+        }
+        self.file_navigator_open = open;
+        self.generation = self.generation.wrapping_add(1);
+        if open {
+            ThumbnailIdleTransition::CancelTimer
+        } else {
+            ThumbnailIdleTransition::StartTimer(self.generation)
+        }
+    }
+
+    fn take_deadline(&mut self, generation: u64) -> bool {
+        if self.generation == generation && !self.file_navigator_open {
+            self.generation = self.generation.wrapping_add(1);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+pub(super) fn apply_thumbnail_idle_trim(
+    tracker: &mut ThumbnailIdleTracker,
+    generation: u64,
+    pool: Option<&dyn ThumbnailProvider>,
+) -> bool {
+    if !tracker.take_deadline(generation) {
+        return false;
+    }
+    if let Some(pool) = pool {
+        pool.trim_to(THUMBNAIL_IDLE_RETAIN_BYTES);
+    }
+    true
+}
+
+#[derive(Debug, Default)]
+pub(super) struct PrefetchCacheScope {
+    directory: Option<PathBuf>,
+}
+
+impl PrefetchCacheScope {
+    pub(super) fn new(directory: Option<PathBuf>) -> Self {
+        Self { directory }
+    }
+
+    pub(super) fn from_snapshot(snap: &ViewSnapshot<'_>) -> Self {
+        Self::new(snapshot_directory(snap))
+    }
+
+    fn observe(&mut self, current_dir: Option<&Path>, is_empty: bool) -> bool {
+        if is_empty {
+            return self.directory.take().is_some();
+        }
+        let Some(dir) = current_dir else {
+            return false;
+        };
+        match self.directory.as_deref() {
+            Some(previous) if previous == dir => false,
+            Some(_) => {
+                self.directory = Some(dir.to_path_buf());
+                true
+            }
+            None => {
+                self.directory = Some(dir.to_path_buf());
+                false
+            }
+        }
+    }
+}
+
+fn resolve_parent(path: &Path) -> Option<&Path> {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+}
+
+pub(super) fn resolve_snapshot_directory(
+    current_path: Option<&Path>,
+    files: &[PathBuf],
+) -> Option<PathBuf> {
+    current_path
+        .and_then(resolve_parent)
+        .or_else(|| files.first().and_then(|path| resolve_parent(path)))
+        .map(Path::to_path_buf)
+}
+
+fn snapshot_directory(snap: &ViewSnapshot<'_>) -> Option<PathBuf> {
+    resolve_snapshot_directory(snap.current_path, snap.files)
+}
+
+pub(super) fn clear_prefetch_cache_on_scope_change(
+    scope: &mut PrefetchCacheScope,
+    pool: Option<&dyn NeighborPrefetcher>,
+    current_dir: Option<&Path>,
+    is_empty: bool,
+) -> bool {
+    if !scope.observe(current_dir, is_empty) {
+        return false;
+    }
+    if let Some(pool) = pool {
+        pool.clear();
+    }
+    true
+}
 
 fn accept_paired_scan(generation: u64, current_generation: u64, grouped: bool) -> bool {
     grouped && generation == current_generation
@@ -223,6 +348,62 @@ impl ViewerShell {
         self.thumbnail_render_cache.borrow_mut().clear_with(|old| {
             let _ = window.drop_image(old);
         });
+    }
+
+    /// Synchronize prefetch cache scope and the idle thumbnail trim timer with current UI state.
+    pub(super) fn sync_resource_lifecycle(&mut self, cx: &mut Context<Self>) {
+        self.sync_prefetch_cache_scope();
+        self.sync_thumbnail_idle_timer(cx);
+    }
+
+    /// Clear prefetched neighbors when the directory changes or the viewer enters Empty.
+    pub(super) fn sync_prefetch_cache_scope(&mut self) {
+        let (current_dir, is_empty) = {
+            let snap = self.session.snapshot();
+            (
+                snapshot_directory(&snap),
+                matches!(snap.state, LoadState::Empty),
+            )
+        };
+        let _ = clear_prefetch_cache_on_scope_change(
+            &mut self.media_jobs.prefetch_scope,
+            self.media.prefetch_pool.as_deref(),
+            current_dir.as_deref(),
+            is_empty,
+        );
+    }
+
+    fn sync_thumbnail_idle_timer(&mut self, cx: &mut Context<Self>) {
+        let open = self.ui_state.active_modal == UiModalKind::FileNavigator;
+        match self
+            .media_jobs
+            .thumbnail_idle
+            .on_file_navigator_visibility(open)
+        {
+            ThumbnailIdleTransition::None => {}
+            ThumbnailIdleTransition::CancelTimer => {
+                self.media_jobs.thumbnail_idle_task = None;
+            }
+            ThumbnailIdleTransition::StartTimer(generation) => {
+                let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                    cx.background_executor()
+                        .timer(THUMBNAIL_IDLE_TRIM_DELAY)
+                        .await;
+                    let _ = this.update(cx, |view, _cx| {
+                        view.handle_thumbnail_idle_deadline(generation);
+                    });
+                });
+                self.media_jobs.thumbnail_idle_task = Some(task);
+            }
+        }
+    }
+
+    fn handle_thumbnail_idle_deadline(&mut self, generation: u64) {
+        let _ = apply_thumbnail_idle_trim(
+            &mut self.media_jobs.thumbnail_idle,
+            generation,
+            self.media.thumbnail_pool.as_deref(),
+        );
     }
 }
 
