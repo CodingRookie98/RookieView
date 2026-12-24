@@ -17,7 +17,7 @@ mod shell_thumbnails;
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -28,9 +28,8 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, ScrollDelta, ScrollEvent, Task, Window, div, img, prelude::*, px,
     rgb,
 };
-use rv_core::ports::{AnimationOpener, MetadataExtractor};
 use rv_core::{
-    Command, Effect, ImageDecoder, LoadId, LoadState, OverlayState, ViewerSession,
+    Command, Effect, LoadId, LoadState, OverlayState, UpdateNotes, ViewerSession,
     WhatsNewPresentation,
 };
 
@@ -53,18 +52,13 @@ use shell_effects::{
     format_image_error_for_log, open_path_in_session, rotate_180, rv_timing_enabled,
 };
 pub use shell_effects::{
-    ApplyUpdateFn, DeleteFileFn, ExitAutoApplyGate, NeighborPrefetcher, NoopTelemetry,
-    OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn, PixelTransformFn, PrefetchedDecode,
-    RestartAppFn, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
-    StartUpdateDownloadFn, SurfaceProviderInit, SurfaceProviderPoller, ThumbnailFrame,
-    ThumbnailOutcome, ThumbnailProvider, ToggleMaximizeFn, UpdateCheckerFn, UpdateDownloadEvent,
-    UpdateDownloadHandle, attempt_exit_auto_apply, redact_path_for_log,
+    HostPlatform, MediaPipelinePorts, NeighborPrefetcher, NoopHostPlatform, NoopTelemetry,
+    PixelTransformFn, PrefetchedDecode, ShellConfig, ShellTelemetry, SurfaceProviderInit,
+    SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider,
+    UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig, redact_path_for_log,
 };
 
-/// Platform file-copy callback: copies `src` into `dest_dir` (creating it) and returns the target.
-pub type CopyFileFn = Arc<dyn Fn(&Path, &Path) -> std::io::Result<PathBuf> + Send + Sync>;
-
-/// Failure surfaced by [`MoveFileFn`] so the shell can choose the matching toast.
+/// Failure surfaced by [`HostPlatform::move_file`] so the shell can choose the matching toast.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MoveFileFailure {
     /// The destination already contains an entry with the same file name.
@@ -73,106 +67,94 @@ pub enum MoveFileFailure {
     Failed(String),
 }
 
-/// Platform non-overwriting move callback: moves `src` into `dest_dir` and returns the new path.
-pub type MoveFileFn = Arc<dyn Fn(&Path, &Path) -> Result<PathBuf, MoveFileFailure> + Send + Sync>;
-
-/// Platform sibling-directory discovery callback.
-pub type FindSiblingFolderFn = Arc<dyn Fn(&Path, bool) -> Option<PathBuf> + Send + Sync>;
-
-/// OS file-manager reveal callback.
-pub type RevealInFileManagerFn = Arc<dyn Fn(&Path) + Send + Sync>;
-
-/// OS shell launch callback for files and URLs.
-pub type OpenExternalTargetFn = Arc<dyn Fn(&str) + Send + Sync>;
-
-/// OS file-manager directory-open callback.
-pub type OpenDirectoryFn = Arc<dyn Fn(&Path) + Send + Sync>;
-
-/// OS integration callbacks injected by the composition root (`rv-app`).
-#[derive(Clone, Default)]
-pub struct PlatformOps {
-    /// Copies a file into a destination folder.
-    pub copy_file: Option<CopyFileFn>,
-    /// Moves a file into a destination folder without overwriting.
-    pub move_file: Option<MoveFileFn>,
-    /// Finds the next/previous sibling folder that contains images.
-    pub find_sibling_folder: Option<FindSiblingFolderFn>,
-    /// Reveals a path in the OS file manager.
-    pub reveal_in_file_manager: Option<RevealInFileManagerFn>,
-    /// Opens a file path or URL with the OS shell association.
-    pub open_external_target: Option<OpenExternalTargetFn>,
-    /// Opens a directory in the OS file manager.
-    pub open_directory: Option<OpenDirectoryFn>,
-}
-
-/// GPUI root view isolating GPUI 0.3.0 event handling, background task scheduling, and rendering.
-pub struct ViewerShell {
-    pub(crate) session: ViewerSession,
-    pub(crate) input_router: InputRouter,
-    pub(super) decoder: Arc<dyn ImageDecoder>,
-    transformer: PixelTransformFn,
-    pub(crate) telemetry: Rc<dyn ShellTelemetry>,
-    version: &'static str,
-    pub(super) presenter: GpuiFramePresenter,
+struct RenderCoordinator {
+    presenter: GpuiFramePresenter,
     surface_poller: Option<SurfaceProviderPoller>,
     backend_name: String,
     last_render_key: Option<SurfaceRenderKey>,
     rendered_via_surface: bool,
     last_primary_id: Option<LoadId>,
     last_secondary_id: Option<LoadId>,
-    pub(super) is_interacting: bool,
-    pub(super) settle_generation: u64,
-    pub(super) settle_task: Option<Task<()>>,
-    pub(super) gpu_poll_task: Option<Task<()>>,
-    prefetched: Option<PrefetchedDecode>,
-    prefetch_pool: Option<Arc<dyn NeighborPrefetcher>>,
-    prefetch_generation: u64,
-    paired_scan_generation: u64,
-    pub(super) file_op_generation: u64,
-    paired_scan_dirs_key: BTreeSet<PathBuf>,
-    pub(super) thumbnail_pool: Option<Arc<dyn ThumbnailProvider>>,
-    pub(super) thumbnail_generation: u64,
-    pub(super) thumbnail_poll_generation: u64,
-    pub(super) thumbnail_render_cache: RefCell<ThumbnailRenderCache>,
-    pub(super) metadata_extractor: Option<Arc<dyn MetadataExtractor>>,
-    pub(super) animation_opener: Option<Arc<dyn AnimationOpener>>,
-    pub(super) active_animation: Option<ActiveAnimation>,
-    pub(super) update_checker: Option<UpdateCheckerFn>,
-    start_update_download: Option<StartUpdateDownloadFn>,
-    apply_update: Option<ApplyUpdateFn>,
-    restart_app: Option<RestartAppFn>,
-    pub(super) auto_apply_on_exit_allowed: bool,
-    pub(super) skip_next_exit_auto_apply: bool,
-    pub(super) ready_update: Option<Arc<std::sync::Mutex<Option<rv_core::UpdateInfo>>>>,
-    pub(super) exit_auto_apply_gate: Arc<ExitAutoApplyGate>,
-    pub(super) update_cancel: Option<Arc<AtomicBool>>,
-    pub(super) update_download_task: Option<Task<()>>,
-    persist_bookmarks: Option<PersistBookmarksFn>,
-    persist_config: Option<PersistConfigFn>,
-    pub(super) delete_file: Option<DeleteFileFn>,
-    pub(super) platform_ops: PlatformOps,
-    open_logs_dir: Option<OpenLogsDirFn>,
-    debug_log: bool,
-    pub(crate) os_is_dark: bool,
-    pub(crate) translator: Translator,
-    spawn_window: Option<SpawnWindowFn>,
-    set_always_on_top: Option<SetAlwaysOnTopFn>,
-    toggle_maximize: Option<ToggleMaximizeFn>,
-    on_first_frame: Option<Rc<dyn Fn()>>,
-    pub(crate) ui_state: ShellUiState,
+    is_interacting: bool,
+    settle_generation: u64,
+    settle_task: Option<Task<()>>,
+    gpu_poll_task: Option<Task<()>>,
+}
+
+impl RenderCoordinator {
+    fn new(surface_poller: Option<SurfaceProviderPoller>) -> Self {
+        Self {
+            presenter: GpuiFramePresenter::default(),
+            surface_poller,
+            backend_name: "cpu-fallback".to_owned(),
+            last_render_key: None,
+            rendered_via_surface: false,
+            last_primary_id: None,
+            last_secondary_id: None,
+            is_interacting: false,
+            settle_generation: 0,
+            settle_task: None,
+            gpu_poll_task: None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct MediaJobTracker {
     active_primary_decode_task: Option<Task<()>>,
     active_secondary_decode_task: Option<Task<()>>,
-    pub(super) active_primary_metadata_task: Option<Task<()>>,
-    pub(super) active_secondary_metadata_task: Option<Task<()>>,
-    pub(super) active_anim_probe_task: Option<Task<()>>,
-    pub(super) anim_tick_task: Option<Task<()>>,
-    pub(super) slideshow_tick_task: Option<Task<()>>,
-    pub(super) update_task: Option<Task<()>>,
-    pub(super) initial_update_task: Option<Task<()>>,
-    last_title: String,
+    active_primary_metadata_task: Option<Task<()>>,
+    active_secondary_metadata_task: Option<Task<()>>,
+    active_anim_probe_task: Option<Task<()>>,
+    anim_tick_task: Option<Task<()>>,
+    slideshow_tick_task: Option<Task<()>>,
+    active_animation: Option<ActiveAnimation>,
+    paired_scan_generation: u64,
+    paired_scan_dirs_key: BTreeSet<PathBuf>,
+    prefetched: Option<PrefetchedDecode>,
+    prefetch_generation: u64,
+    thumbnail_generation: u64,
+    thumbnail_poll_generation: u64,
+}
+
+#[derive(Default)]
+struct UpdateCoordinator {
+    update_task: Option<Task<()>>,
+    initial_update_task: Option<Task<()>>,
+    update_download_task: Option<Task<()>>,
+    update_cancel: Option<Arc<AtomicBool>>,
+    skip_next_exit_auto_apply: bool,
+}
+
+#[derive(Default)]
+struct PointerInteraction {
     dragging: bool,
     last_pointer: Option<(f32, f32)>,
     pointer_down_pos: Option<(f32, f32)>,
+}
+
+/// GPUI root view isolating GPUI 0.3.0 event handling, background task scheduling, and rendering.
+pub struct ViewerShell {
+    pub(crate) session: ViewerSession,
+    pub(crate) input_router: InputRouter,
+    media: MediaPipelinePorts,
+    pub(crate) telemetry: Rc<dyn ShellTelemetry>,
+    version: &'static str,
+    host: Arc<dyn HostPlatform>,
+    update_service: Option<Arc<dyn UpdateService>>,
+    release_notes: Option<UpdateNotes>,
+    render: RenderCoordinator,
+    media_jobs: MediaJobTracker,
+    update: UpdateCoordinator,
+    pointer: PointerInteraction,
+    file_op_generation: u64,
+    thumbnail_render_cache: RefCell<ThumbnailRenderCache>,
+    debug_log: bool,
+    pub(crate) os_is_dark: bool,
+    pub(crate) translator: Translator,
+    on_first_frame: Option<Rc<dyn Fn()>>,
+    pub(crate) ui_state: ShellUiState,
+    last_title: String,
     focus_handle: FocusHandle,
 }
 
@@ -197,23 +179,43 @@ impl ViewerShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        session.apply_config(config.app_config.clone());
-        if !config.bookmarks.is_empty() {
-            session.set_bookmarks(config.bookmarks);
+        let ShellConfig {
+            media,
+            host,
+            update_service,
+            telemetry,
+            version,
+            prefetched,
+            app_config,
+            bookmarks,
+            surface_poller,
+            whats_new,
+            debug_log,
+            on_first_frame,
+        } = config;
+        session.apply_config(app_config.clone());
+        if !bookmarks.is_empty() {
+            session.set_bookmarks(bookmarks);
         }
-        let input_router = InputRouter::from_config(&config.app_config);
-        let translator = Translator::from_preference(&config.app_config.language);
+        let input_router = InputRouter::from_config(&app_config);
+        let translator = Translator::from_preference(&app_config.language);
         let os_is_dark = is_dark_appearance(window.appearance());
-        let initial_update_rx = config.initial_update_rx;
-        let startup_whats_new = config.startup_whats_new;
+        let WhatsNewConfig {
+            presentation: startup_whats_new,
+            release_notes,
+        } = whats_new;
+        let initial_update_rx = update_service
+            .as_ref()
+            .and_then(|service| service.take_initial_check_rx());
         let mut ui_state = ShellUiState::default();
         if matches!(
             startup_whats_new,
             WhatsNewPresentation::Modal | WhatsNewPresentation::Banner
-        ) && let Some(notes) = crate::dialogs::embedded_release_notes()
-            && notes.version == config.version
+        ) && let Some(notes) = release_notes
+            .as_ref()
+            .filter(|notes| notes.version == version)
         {
-            ui_state.whats_new_notes = Some(notes);
+            ui_state.whats_new_notes = Some(notes.clone());
             match startup_whats_new {
                 WhatsNewPresentation::Modal => ui_state.active_modal = UiModalKind::WhatsNew,
                 WhatsNewPresentation::Banner => ui_state.whats_new_banner_visible = true,
@@ -224,75 +226,32 @@ impl ViewerShell {
         let mut shell = Self {
             session,
             input_router,
-            decoder: config.decoder,
-            transformer: config.transformer,
-            telemetry: config.telemetry,
-            version: config.version,
-            presenter: GpuiFramePresenter::default(),
-            surface_poller: config.surface_poller,
-            backend_name: "cpu-fallback".to_owned(),
-            last_render_key: None,
-            rendered_via_surface: false,
-            last_primary_id: None,
-            last_secondary_id: None,
-            is_interacting: false,
-            settle_generation: 0,
-            settle_task: None,
-            gpu_poll_task: None,
-            prefetched: config.prefetched,
-            prefetch_pool: config.prefetch_pool,
-            prefetch_generation: 0,
-            paired_scan_generation: 0,
+            media,
+            telemetry,
+            version,
+            host,
+            update_service,
+            release_notes,
+            render: RenderCoordinator::new(surface_poller),
+            media_jobs: MediaJobTracker {
+                prefetched,
+                ..MediaJobTracker::default()
+            },
+            update: UpdateCoordinator::default(),
+            pointer: PointerInteraction::default(),
             file_op_generation: 0,
-            paired_scan_dirs_key: BTreeSet::new(),
-            thumbnail_pool: config.thumbnail_pool,
-            thumbnail_generation: 0,
-            thumbnail_poll_generation: 0,
             thumbnail_render_cache: RefCell::new(ThumbnailRenderCache::default()),
-            metadata_extractor: config.metadata_extractor,
-            animation_opener: config.animation_opener,
-            active_animation: None,
-            update_checker: config.update_checker,
-            start_update_download: config.start_update_download,
-            apply_update: config.apply_update,
-            restart_app: config.restart_app,
-            auto_apply_on_exit_allowed: config.auto_apply_on_exit_allowed,
-            skip_next_exit_auto_apply: false,
-            ready_update: config.ready_update,
-            exit_auto_apply_gate: config.exit_auto_apply_gate,
-            update_cancel: None,
-            update_download_task: None,
-            persist_bookmarks: config.persist_bookmarks,
-            persist_config: config.persist_config,
-            delete_file: config.delete_file,
-            platform_ops: config.platform_ops,
-            open_logs_dir: config.open_logs_dir,
-            debug_log: config.debug_log,
+            debug_log,
             os_is_dark,
             translator,
-            spawn_window: config.spawn_window,
-            set_always_on_top: config.set_always_on_top,
-            toggle_maximize: config.toggle_maximize,
-            on_first_frame: config.on_first_frame,
+            on_first_frame,
             ui_state,
-            active_primary_decode_task: None,
-            active_secondary_decode_task: None,
-            active_primary_metadata_task: None,
-            active_secondary_metadata_task: None,
-            active_anim_probe_task: None,
-            anim_tick_task: None,
-            slideshow_tick_task: None,
-            update_task: None,
-            initial_update_task: None,
             last_title: String::new(),
-            dragging: false,
-            last_pointer: None,
-            pointer_down_pos: None,
             focus_handle: cx.focus_handle(),
         };
 
         let _ = shell.poll_surface_provider();
-        if shell.surface_poller.is_some() {
+        if shell.render.surface_poller.is_some() {
             shell.start_gpu_poll_task(cx);
         }
         if let Some(rx) = initial_update_rx {
@@ -309,7 +268,7 @@ impl ViewerShell {
         shell.sync_title_if_changed(window);
         shell.apply_effects_opt(initial_effects, Some(window), cx);
         shell.refresh_paired_candidates(cx);
-        shell.ui_state.thumbnail_pool_attached = shell.thumbnail_pool.is_some();
+        shell.ui_state.thumbnail_pool_attached = shell.media.thumbnail_pool.is_some();
         shell
     }
 
@@ -349,48 +308,59 @@ impl ViewerShell {
         }
     }
 
+    pub(super) fn current_release_notes(&self) -> Option<UpdateNotes> {
+        self.release_notes
+            .as_ref()
+            .filter(|notes| notes.version == self.version)
+            .cloned()
+    }
+
     fn clear_animation_state(&mut self) {
-        self.active_animation = None;
-        self.active_anim_probe_task = None;
-        self.anim_tick_task = None;
+        self.media_jobs.active_animation = None;
+        self.media_jobs.active_anim_probe_task = None;
+        self.media_jobs.anim_tick_task = None;
     }
 
     fn evict_all_cached_ids(&mut self) {
-        if let Some(id) = self.last_primary_id.take() {
-            self.presenter.evict_image(id);
+        if let Some(id) = self.render.last_primary_id.take() {
+            self.render.presenter.evict_image(id);
         }
-        if let Some(id) = self.last_secondary_id.take() {
-            self.presenter.evict_image(id);
+        if let Some(id) = self.render.last_secondary_id.take() {
+            self.render.presenter.evict_image(id);
         }
     }
 
     pub(super) fn set_slot_decode_task(&mut self, slot: DecodeTargetSlot, task: Task<()>) {
         match slot {
-            DecodeTargetSlot::Primary => self.active_primary_decode_task = Some(task),
-            DecodeTargetSlot::Secondary => self.active_secondary_decode_task = Some(task),
+            DecodeTargetSlot::Primary => {
+                self.media_jobs.active_primary_decode_task = Some(task);
+            }
+            DecodeTargetSlot::Secondary => {
+                self.media_jobs.active_secondary_decode_task = Some(task);
+            }
         }
     }
 
     pub(super) fn poll_surface_provider(&mut self) -> bool {
-        if self.presenter.has_provider() {
-            self.surface_poller = None;
+        if self.render.presenter.has_provider() {
+            self.render.surface_poller = None;
             return false;
         }
-        let Some(poller) = self.surface_poller.as_mut() else {
+        let Some(poller) = self.render.surface_poller.as_mut() else {
             return false;
         };
         match poller() {
             Some(Ok(init)) => {
                 log::info!("GPU backend initialized: {}", init.backend_name);
-                self.presenter.set_provider(Some(init.provider));
-                self.backend_name = init.backend_name;
-                self.last_render_key = None;
-                self.surface_poller = None;
+                self.render.presenter.set_provider(Some(init.provider));
+                self.render.backend_name = init.backend_name;
+                self.render.last_render_key = None;
+                self.render.surface_poller = None;
                 true
             }
             Some(Err(err)) => {
                 log::warn!("GPU initialization unavailable, using CPU fallback: {err}");
-                self.surface_poller = None;
+                self.render.surface_poller = None;
                 false
             }
             None => false,
@@ -402,7 +372,7 @@ impl ViewerShell {
             return false;
         };
         let active_id = *id;
-        let Some(anim) = &mut self.active_animation else {
+        let Some(anim) = &mut self.media_jobs.active_animation else {
             return false;
         };
         if anim.load_id != active_id {
@@ -417,7 +387,7 @@ impl ViewerShell {
             _ => false,
         };
         if stepped {
-            self.presenter.evict_image(active_id);
+            self.render.presenter.evict_image(active_id);
         }
         stepped
     }
@@ -539,31 +509,31 @@ impl ViewerShell {
         match slot {
             DecodeTargetSlot::Primary => {
                 self.clear_animation_state();
-                if let Some(old_id) = self.last_primary_id.replace(id)
+                if let Some(old_id) = self.render.last_primary_id.replace(id)
                     && old_id != id
                 {
-                    self.presenter.evict_image(old_id);
+                    self.render.presenter.evict_image(old_id);
                 }
             }
             DecodeTargetSlot::Secondary => {
-                if let Some(old_id) = self.last_secondary_id.replace(id)
+                if let Some(old_id) = self.render.last_secondary_id.replace(id)
                     && old_id != id
                 {
-                    self.presenter.evict_image(old_id);
+                    self.render.presenter.evict_image(old_id);
                 }
             }
         }
-        self.last_render_key = None;
+        self.render.last_render_key = None;
 
         if slot == DecodeTargetSlot::Primary
-            && let Some(prefetched) = self.prefetched.take()
+            && let Some(prefetched) = self.media_jobs.prefetched.take()
             && prefetched.id == id
         {
             self.consume_prefetched_decode(slot, id, path, prefetched.receiver, cx);
             return;
         }
 
-        if let Some(pool) = &self.prefetch_pool
+        if let Some(pool) = &self.media.prefetch_pool
             && let Some(cached) = pool.take_if_ready(&path)
         {
             self.finish_decode(slot, id, &path, Ok(cached), 0.0, cx);
@@ -604,15 +574,15 @@ impl ViewerShell {
                     }
                 }
                 Effect::SpawnWindow(opt_path) => {
-                    if let Some(spawner) = self.spawn_window.clone() {
-                        cx.defer(move |cx| spawner(opt_path, cx));
-                    }
+                    let host = Arc::clone(&self.host);
+                    cx.defer(move |cx| host.spawn_window(opt_path, cx));
                 }
                 Effect::PrefetchNeighbors(paths) => {
-                    if let Some(pool) = &self.prefetch_pool {
-                        self.prefetch_generation = self.prefetch_generation.wrapping_add(1);
-                        pool.cancel_older_than(self.prefetch_generation);
-                        pool.request_neighbors(self.prefetch_generation, paths);
+                    if let Some(pool) = &self.media.prefetch_pool {
+                        self.media_jobs.prefetch_generation =
+                            self.media_jobs.prefetch_generation.wrapping_add(1);
+                        pool.cancel_older_than(self.media_jobs.prefetch_generation);
+                        pool.request_neighbors(self.media_jobs.prefetch_generation, paths);
                     }
                 }
                 Effect::ExtractMetadata { id, path } => self.spawn_metadata_task(id, path, cx),
@@ -624,15 +594,12 @@ impl ViewerShell {
                 }
                 Effect::FetchUpdateManifest { manual } => self.spawn_update_check(manual, cx),
                 Effect::PersistBookmarks => {
-                    if let Some(persist) = &self.persist_bookmarks {
-                        persist(self.session.bookmarks());
-                    }
+                    self.host.persist_bookmarks(self.session.bookmarks());
                 }
                 Effect::ShowOsd(_) => cx.notify(),
                 Effect::SetAlwaysOnTop(on_top) => {
-                    if let (Some(cb), Some(win)) = (&self.set_always_on_top, window.as_deref_mut())
-                    {
-                        cb(win, on_top);
+                    if let Some(win) = window.as_deref_mut() {
+                        self.host.set_always_on_top(win, on_top);
                     }
                     cx.notify();
                 }
@@ -646,17 +613,13 @@ impl ViewerShell {
                     self.move_file_to_dest_dir(&src, &dest_dir, window.as_deref_mut(), cx);
                 }
                 Effect::PersistConfig => {
-                    if let Some(persist) = &self.persist_config {
-                        persist(self.session.config());
-                    }
+                    self.host.persist_config(self.session.config());
                 }
                 Effect::DeleteCurrent { path, mode } => {
                     self.handle_delete_effect(path, mode, window.as_deref_mut(), cx);
                 }
                 Effect::OpenLogsDir => {
-                    if let Some(open_logs) = &self.open_logs_dir {
-                        open_logs();
-                    }
+                    self.host.open_logs_dir();
                 }
                 Effect::StartUpdateDownload => self.spawn_update_download(cx),
                 Effect::CancelUpdateDownload => self.cancel_update_download(cx),
@@ -699,9 +662,9 @@ impl ViewerShell {
     }
 
     pub(super) fn reset_drag(&mut self) {
-        self.dragging = false;
-        self.last_pointer = None;
-        self.pointer_down_pos = None;
+        self.pointer.dragging = false;
+        self.pointer.last_pointer = None;
+        self.pointer.pointer_down_pos = None;
     }
 
     fn on_mouse_down(
@@ -749,9 +712,9 @@ impl ViewerShell {
             return;
         }
         let pos = (event.position.x.as_f32(), event.position.y.as_f32());
-        self.dragging = true;
-        self.last_pointer = Some(pos);
-        self.pointer_down_pos = Some(pos);
+        self.pointer.dragging = true;
+        self.pointer.last_pointer = Some(pos);
+        self.pointer.pointer_down_pos = Some(pos);
     }
 
     fn on_right_mouse_down(
@@ -794,12 +757,12 @@ impl ViewerShell {
         if self.update_scrubber_drag(event, window, cx) {
             return;
         }
-        if !self.dragging || !event.dragging() {
+        if !self.pointer.dragging || !event.dragging() {
             return;
         }
         let now = (event.position.x.as_f32(), event.position.y.as_f32());
-        if let Some((lx, ly)) = self.last_pointer {
-            self.last_pointer = Some(now);
+        if let Some((lx, ly)) = self.pointer.last_pointer {
+            self.pointer.last_pointer = Some(now);
             self.dispatch_command(
                 Command::ViewPanBy {
                     dx: now.0 - lx,
@@ -809,7 +772,7 @@ impl ViewerShell {
                 cx,
             );
         } else {
-            self.last_pointer = Some(now);
+            self.pointer.last_pointer = Some(now);
         }
     }
 
@@ -817,12 +780,12 @@ impl ViewerShell {
         if self.finish_scrubber_drag(cx) {
             return;
         }
-        let down_pos = self.pointer_down_pos.take();
+        let down_pos = self.pointer.pointer_down_pos.take();
         self.reset_drag();
-        if self.is_interacting {
-            self.is_interacting = false;
-            self.settle_generation = self.settle_generation.wrapping_add(1);
-            self.settle_task = None;
+        if self.render.is_interacting {
+            self.render.is_interacting = false;
+            self.render.settle_generation = self.render.settle_generation.wrapping_add(1);
+            self.render.settle_task = None;
             cx.notify();
         }
         if event.button == MouseButton::Left

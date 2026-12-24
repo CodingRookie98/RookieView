@@ -4696,8 +4696,6 @@ dependencies = [
  "image",
  "log",
  "rv-core",
- "serde",
- "serde_json",
  "sys-locale",
  "unic-langid",
 ]

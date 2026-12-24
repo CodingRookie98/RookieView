@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Unified update dialog, post-upgrade What's New dialog, and embedded bilingual notes.
 
-use std::sync::OnceLock;
-
 use fluent_bundle::FluentValue;
 use gpui::{
     AnyElement, Context, FontWeight, MouseButton, SharedString, div, prelude::*, px, rgb, rgba,
@@ -10,82 +8,12 @@ use gpui::{
 use rv_core::{
     Command, LocalizedReleaseNotes, UpdateAsset, UpdateInfo, UpdateNotes, UpdateState, ViewSnapshot,
 };
-use serde::Deserialize;
 
 use crate::i18n::Translator;
 use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
 use crate::theme::{APP_REPO_URL, ThemePalette};
 use crate::ui_actions::{ShellUiState, UiAction};
-
-/// Compile-time embedded release notes so What's New works fully offline.
-pub const EMBEDDED_RELEASE_NOTES_JSON: &str = include_str!("../../../../release-notes/v0.2.1.json");
-
-#[derive(Debug, Clone, Default, Deserialize)]
-struct LocalizedNotesDto {
-    #[serde(default)]
-    added: Vec<String>,
-    #[serde(default)]
-    changed: Vec<String>,
-    #[serde(default)]
-    fixed: Vec<String>,
-}
-
-impl LocalizedNotesDto {
-    fn into_domain(self) -> LocalizedReleaseNotes {
-        fn clean(entries: Vec<String>) -> Vec<String> {
-            entries
-                .into_iter()
-                .map(|entry| entry.trim().to_owned())
-                .filter(|entry| !entry.is_empty())
-                .collect()
-        }
-        LocalizedReleaseNotes {
-            added: clean(self.added),
-            changed: clean(self.changed),
-            fixed: clean(self.fixed),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct UpdateNotesDto {
-    version: String,
-    #[serde(default)]
-    published_at: String,
-    en: LocalizedNotesDto,
-    #[serde(rename = "zh-CN")]
-    zh_cn: LocalizedNotesDto,
-}
-
-/// Parses a `release-notes/vX.Y.Z.json` payload into domain notes.
-pub fn parse_update_notes_json(raw: &str) -> Result<UpdateNotes, String> {
-    let dto: UpdateNotesDto =
-        serde_json::from_str(raw).map_err(|err| format!("invalid release notes JSON: {err}"))?;
-    let version = dto.version.trim().to_owned();
-    if version.is_empty() {
-        return Err("release notes version must not be empty".to_owned());
-    }
-    let en = dto.en.into_domain();
-    let zh_cn = dto.zh_cn.into_domain();
-    if en.is_empty() || zh_cn.is_empty() {
-        return Err("release notes must include non-empty en and zh-CN entries".to_owned());
-    }
-    Ok(UpdateNotes {
-        version,
-        published_at: dto.published_at.trim().to_owned(),
-        en,
-        zh_cn,
-    })
-}
-
-/// Returns the offine-embedded bilingual release notes for the current product version.
-pub fn embedded_release_notes() -> Option<UpdateNotes> {
-    static NOTES: OnceLock<Option<UpdateNotes>> = OnceLock::new();
-    NOTES
-        .get_or_init(|| parse_update_notes_json(EMBEDDED_RELEASE_NOTES_JSON).ok())
-        .clone()
-}
 
 /// Returns translated `(category label, entries)` groups for `localized`, skipping empty categories.
 pub fn localized_note_groups<'a>(
@@ -575,7 +503,7 @@ fn dialog_notes_or_fallback(
     }
 }
 
-/// Render the post-upgrade What's New modal using offline embedded notes.
+/// Render the post-upgrade What's New modal using release notes injected by `rv-app`.
 pub fn render_whats_new_modal(
     ui: &ShellUiState,
     view_w: f32,
@@ -584,7 +512,7 @@ pub fn render_whats_new_modal(
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
     let modal_w = (view_w - 32.0).clamp(360.0, 520.0);
-    let notes = ui.whats_new_notes.clone().or_else(embedded_release_notes);
+    let notes = ui.whats_new_notes.clone();
     let mut content = div().flex().flex_col().gap_2();
     if let Some(notes) = &notes {
         content = content

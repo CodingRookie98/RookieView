@@ -56,8 +56,7 @@ pub use settings::{
     render_settings_modal,
 };
 pub use update::{
-    EMBEDDED_RELEASE_NOTES_JSON, download_percent_label, embedded_release_notes,
-    format_bytes_human, localized_note_groups, parse_update_notes_json, preferred_update_asset,
+    download_percent_label, format_bytes_human, localized_note_groups, preferred_update_asset,
     render_update_dialog, render_whats_new_modal,
 };
 

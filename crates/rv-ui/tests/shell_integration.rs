@@ -19,7 +19,7 @@ use rv_ui::input::{InputAction, InputRouter};
 use rv_ui::presenter::{
     GpuiFramePresenter, SurfaceFrame, SurfaceRenderRequest, ViewportSurfaceProvider,
 };
-use rv_ui::shell::{NoopTelemetry, ShellConfig};
+use rv_ui::shell::{HostPlatform, NoopHostPlatform, NoopTelemetry, ShellConfig};
 use rv_ui::theme::{
     APP_AUTHOR, APP_REPO_URL, ResolvedTheme, ThemePalette, is_dark_appearance, resolve_theme,
     rgb_u32_to_rgba_f32,
@@ -165,10 +165,16 @@ fn shell_config_minimal_initializes_defaults_cleanly() {
     assert_eq!(cfg.app_config, AppConfig::default());
     assert!(cfg.bookmarks.is_empty());
     assert!(cfg.surface_poller.is_none());
-    assert!(cfg.persist_config.is_none());
-    assert!(cfg.open_logs_dir.is_none());
+    assert!(cfg.update_service.is_none());
+    assert!(cfg.whats_new.release_notes.is_none());
     assert!(!cfg.debug_log);
     assert!(cfg.on_first_frame.is_none());
+    let host: Arc<dyn HostPlatform> = Arc::new(NoopHostPlatform);
+    assert!(host.find_sibling_folder(Path::new("a.png"), true).is_none());
+    assert!(
+        host.delete_file(Path::new("a.png"), rv_core::DeleteMode::Permanent)
+            .is_err()
+    );
 }
 
 #[test]

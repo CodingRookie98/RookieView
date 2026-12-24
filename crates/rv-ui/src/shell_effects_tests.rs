@@ -2,7 +2,8 @@
 //! Unit tests for `shell_effects`, moved out to keep the production file concise.
 
 use super::*;
-use rv_core::{AnimationFrame, DocumentList, ReadingMode};
+use rv_core::ports::AnimatedImageStream;
+use rv_core::{AnimationFrame, DocumentList, ImageTransform, ReadingMode, ResampleFilterKind};
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -274,43 +275,4 @@ fn surface_render_key_tracks_theme_palette_canvas_and_ignores_unrelated_os_flip(
         rgb_u32_to_rgba_f32(dark_os_light.canvas_bg),
         rgb_u32_to_rgba_f32(dark_os_dark.canvas_bg)
     );
-}
-
-fn test_update_info() -> UpdateInfo {
-    UpdateInfo {
-        version: "0.1.4".to_owned(),
-        channel: rv_core::UpdateChannel::Stable,
-        release_notes_url: "https://example.invalid/releases/v0.1.4".to_owned(),
-        assets: std::collections::BTreeMap::new(),
-        notes: None,
-    }
-}
-
-#[test]
-fn exit_auto_apply_gate_blocks_quit_hook_retry_after_false_or_error() {
-    for outcome in [Ok(false), Err("installer failed".to_owned())] {
-        let gate = ExitAutoApplyGate::new();
-        let ready = Mutex::new(Some(test_update_info()));
-        let calls = std::sync::atomic::AtomicUsize::new(0);
-
-        let (info, result) = attempt_exit_auto_apply(&gate, &ready, |_| {
-            calls.fetch_add(1, Ordering::SeqCst);
-            outcome.clone()
-        })
-        .expect("first ExitApp attempt must be allowed");
-        assert_eq!(result, outcome);
-        if result != Ok(true) {
-            *ready.lock().expect("ready update slot") = Some(info);
-        }
-
-        let second = attempt_exit_auto_apply(&gate, &ready, |_| {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok(true)
-        });
-        assert!(
-            second.is_none(),
-            "quit hook must not retry the same exit cycle"
-        );
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-    }
 }

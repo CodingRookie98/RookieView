@@ -6,9 +6,8 @@ use std::collections::BTreeSet;
 use rv_core::{UpdateAsset, UpdateChannel, UpdateInfo, UpdateMode};
 use rv_ui::InputRouter;
 use rv_ui::dialogs::{
-    RESERVED_SETTINGS_SLOTS, SETTINGS_SECTIONS, download_percent_label, embedded_release_notes,
-    format_bytes_human, localized_note_groups, mode_after_toggle, parse_update_notes_json,
-    preferred_update_asset,
+    RESERVED_SETTINGS_SLOTS, SETTINGS_SECTIONS, download_percent_label, format_bytes_human,
+    localized_note_groups, mode_after_toggle, preferred_update_asset,
 };
 use rv_ui::i18n::Translator;
 use rv_ui::ui_actions::{SettingsSection, ShellUiState, UiAction, UiModalKind};
@@ -66,32 +65,25 @@ fn update_mode_three_level_toggle_is_linked_and_monotonic() {
 }
 
 #[test]
-fn embedded_release_notes_parse_both_locales_and_reject_malformed_payloads() {
-    let notes = embedded_release_notes().expect("embedded release notes must parse");
-    assert_eq!(notes.version, "0.2.1");
-    assert!(!notes.en.is_empty());
-    assert!(!notes.zh_cn.is_empty());
-    assert!(!notes.localized("zh-CN").added.is_empty());
-    assert!(!notes.localized("en").added.is_empty());
+fn localized_note_groups_render_en_and_zh_category_labels() {
+    use rv_core::LocalizedReleaseNotes;
 
-    let tr_en = Translator::new("en");
-    let tr_zh = Translator::new("zh-CN");
-    let en_groups = localized_note_groups(notes.localized("en"), &tr_en);
-    let zh_groups = localized_note_groups(notes.localized("zh-CN"), &tr_zh);
+    let en = LocalizedReleaseNotes {
+        added: vec!["feature".to_owned()],
+        changed: Vec::new(),
+        fixed: Vec::new(),
+    };
+    let zh = LocalizedReleaseNotes {
+        added: vec!["新增".to_owned()],
+        changed: Vec::new(),
+        fixed: Vec::new(),
+    };
+    let en_groups = localized_note_groups(&en, &Translator::new("en"));
+    let zh_groups = localized_note_groups(&zh, &Translator::new("zh-CN"));
     assert!(!en_groups.is_empty());
     assert_eq!(en_groups.len(), zh_groups.len());
     assert!(en_groups.iter().any(|(label, _)| label == "Added"));
     assert!(zh_groups.iter().any(|(label, _)| label == "新增"));
-
-    assert!(parse_update_notes_json("not json").is_err());
-    assert!(
-        parse_update_notes_json(r#"{"version":"","en":{"added":["a"]},"zh-CN":{"added":["b"]}}"#)
-            .is_err()
-    );
-    assert!(
-        parse_update_notes_json(r#"{"version":"0.1.2","en":{"added":["a"]},"zh-CN":{"added":[]}}"#)
-            .is_err()
-    );
 }
 
 #[test]

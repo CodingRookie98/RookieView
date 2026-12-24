@@ -1,8 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Shell configuration and helper types extracted from `shell_effects.rs`.
+//! Shell configuration, deep seam traits/bundles, and helper types for `rv-ui`.
 
-use super::super::PlatformOps;
-use super::*;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::Receiver;
+
+use gpui::{App, Window};
+use rv_core::ports::{AnimationOpener, MetadataExtractor};
+use rv_core::{
+    AnimatedImageStream, AppConfig, BookmarkEntry, DecodedImage, DeleteFileError, DeleteMode,
+    FormatKind, ImageDecoder, ImageError, ImageTransform, LoadId, ReadingMode, ResampleFilterKind,
+    UpdateCheckOutcome, UpdateInfo, UpdateNotes, WhatsNewPresentation,
+};
+
+use super::super::MoveFileFailure;
+use crate::presenter::ViewportSurfaceProvider;
 
 /// Pixel transform callback signature injected by the composition root (`rv-app`).
 pub type PixelTransformFn =
@@ -16,9 +30,6 @@ pub struct SurfaceProviderInit {
 
 /// Non-blocking poller returning the initialized GPU surface provider once ready.
 pub type SurfaceProviderPoller = Box<dyn FnMut() -> Option<Result<SurfaceProviderInit, String>>>;
-
-/// Blocking update-manifest check callback invoked on a background thread.
-pub type UpdateCheckerFn = Arc<dyn Fn(&AppConfig, bool) -> UpdateCheckOutcome + Send + Sync>;
 
 /// Event emitted by a background update download while it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,147 +48,134 @@ pub enum UpdateDownloadEvent {
     Cancelled,
 }
 
-/// Handle returned by [`StartUpdateDownloadFn`] to observe progress and cancel.
+/// Handle returned by [`UpdateService::start_download`] to observe progress and cancel.
 pub struct UpdateDownloadHandle {
     pub events: Receiver<UpdateDownloadEvent>,
     pub cancel: Arc<AtomicBool>,
 }
 
-/// Starts a background verified download and returns its event/cancel handle.
-pub type StartUpdateDownloadFn =
-    Arc<dyn Fn(&AppConfig, &UpdateInfo) -> Result<UpdateDownloadHandle, String> + Send + Sync>;
-
-/// Applies a verified update; `Ok(true)` means the shell should close so the helper runs.
-pub type ApplyUpdateFn = Arc<dyn Fn(&AppConfig, &UpdateInfo) -> Result<bool, String> + Send + Sync>;
-
-/// One-shot latch shared by the shell and app-quit hook for `AutoApplyOnExit`.
-#[derive(Debug, Default)]
-pub struct ExitAutoApplyGate {
-    attempted: AtomicBool,
+/// Update lifecycle seam implemented by the composition root (`rv-app`).
+///
+/// The adapter owns the verified-update slot and the one-shot exit auto-apply gate, so `rv-ui`
+/// only orchestrates user-visible update state and never touches those synchronization primitives.
+pub trait UpdateService: Send + Sync {
+    /// Run one update check (network or cooldown-gated) and return its projected outcome.
+    fn check_updates(&self, config: &AppConfig, manual: bool) -> UpdateCheckOutcome;
+    /// Start a verified background download for `info`.
+    fn start_download(
+        &self,
+        config: &AppConfig,
+        info: &UpdateInfo,
+    ) -> Result<UpdateDownloadHandle, String>;
+    /// Whether in-app verified downloads are supported on this installation.
+    fn can_start_download(&self) -> bool {
+        true
+    }
+    /// Apply a verified update; `Ok(true)` means the shell should close so the helper can run.
+    fn apply_update(&self, config: &AppConfig, info: &UpdateInfo) -> Result<bool, String>;
+    /// Restart the application; `Ok(true)` means the shell should close.
+    fn restart_app(&self, config: &AppConfig) -> Result<bool, String>;
+    /// Whether this installation permits automatic update application on exit.
+    fn can_auto_apply_on_exit(&self) -> bool;
+    /// Attempt the one-shot auto-apply when no update was explicitly applied this cycle.
+    fn try_auto_apply_on_exit(&self, config: &AppConfig) -> Option<Result<bool, String>>;
+    /// Stage or clear the verified update that exit auto-apply may consume.
+    fn set_verified_update(&self, _info: Option<UpdateInfo>) {}
+    /// Hand the optional startup update-check result channel to the shell exactly once.
+    fn take_initial_check_rx(&self) -> Option<Receiver<UpdateCheckOutcome>> {
+        None
+    }
 }
 
-impl ExitAutoApplyGate {
-    /// Creates a fresh, unclaimed exit gate.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    fn try_claim(&self) -> bool {
-        self.attempted
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-    }
+/// OS/persistence seam implemented by the composition root (`rv-app`).
+pub trait HostPlatform: Send + Sync {
+    /// Persist application configuration.
+    fn persist_config(&self, config: &AppConfig);
+    /// Persist bookmarks.
+    fn persist_bookmarks(&self, bookmarks: &[BookmarkEntry]);
+    /// Delete one file using the requested trash/permanent mode.
+    fn delete_file(&self, path: &Path, mode: DeleteMode) -> Result<(), DeleteFileError>;
+    /// Copy `src` into `dest_dir`, creating the destination folder when needed.
+    fn copy_file(&self, src: &Path, dest_dir: &Path) -> std::io::Result<PathBuf>;
+    /// Move `src` into `dest_dir` without overwriting an existing target.
+    fn move_file(&self, src: &Path, dest_dir: &Path) -> Result<PathBuf, MoveFileFailure>;
+    /// Find the next or previous sibling folder containing images.
+    fn find_sibling_folder(&self, path: &Path, next: bool) -> Option<PathBuf>;
+    /// Open the application logs directory in the OS file manager.
+    fn open_logs_dir(&self);
+    /// Reveal a path in the OS file manager.
+    fn reveal_in_file_manager(&self, path: &Path);
+    /// Open a file path or URL through the OS shell association.
+    fn open_external_target(&self, target: &str);
+    /// Open a directory in the OS file manager.
+    fn open_directory(&self, path: &Path);
+    /// Toggle always-on-top for the window.
+    fn set_always_on_top(&self, window: &mut Window, on_top: bool);
+    /// Toggle window maximize/restore.
+    fn toggle_maximize(&self, window: &mut Window);
+    /// Spawn a new viewer window, optionally focused on `path`.
+    fn spawn_window(&self, path: Option<PathBuf>, cx: &mut App);
 }
 
-/// Claims the exit auto-apply gate only when a ready update exists, consumes it, and runs `apply`
-/// at most once. A missing or poisoned ready slot leaves the gate unclaimed.
-pub fn attempt_exit_auto_apply(
-    gate: &ExitAutoApplyGate,
-    ready_update: &Mutex<Option<UpdateInfo>>,
-    apply: impl FnOnce(&UpdateInfo) -> Result<bool, String>,
-) -> Option<(UpdateInfo, Result<bool, String>)> {
-    let info = {
-        let mut guard = ready_update.lock().ok()?;
-        guard.as_ref()?;
-        if !gate.try_claim() {
-            return None;
-        }
-        guard.take()?
-    };
-    let result = apply(&info);
-    Some((info, result))
-}
+/// Default headless host platform used by tests and minimal configurations.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NoopHostPlatform;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rv_core::UpdateChannel;
-    use std::collections::BTreeMap;
+impl HostPlatform for NoopHostPlatform {
+    fn persist_config(&self, _config: &AppConfig) {}
 
-    fn test_update_info() -> UpdateInfo {
-        UpdateInfo {
-            version: "0.1.4".to_owned(),
-            channel: UpdateChannel::Stable,
-            release_notes_url: "https://example.invalid/releases/v0.1.4".to_owned(),
-            assets: BTreeMap::new(),
-            notes: None,
-        }
-    }
+    fn persist_bookmarks(&self, _bookmarks: &[BookmarkEntry]) {}
 
-    #[test]
-    fn exit_auto_apply_does_not_claim_gate_when_ready_update_is_none() {
-        let gate = ExitAutoApplyGate::new();
-        let ready = Mutex::new(None);
-        let mut calls = 0;
-
-        let first = attempt_exit_auto_apply(&gate, &ready, |_| {
-            calls += 1;
-            Ok(true)
-        });
-        assert!(first.is_none());
-
-        *ready.lock().expect("ready update lock") = Some(test_update_info());
-        let (info, result) = attempt_exit_auto_apply(&gate, &ready, |_| {
-            calls += 1;
-            Ok(true)
+    fn delete_file(&self, _path: &Path, _mode: DeleteMode) -> Result<(), DeleteFileError> {
+        Err(DeleteFileError::Io {
+            kind: std::io::ErrorKind::Unsupported,
+            message: "delete service unavailable".to_owned(),
         })
-        .expect("gate must remain unclaimed while the ready slot is None");
-        assert_eq!(info.version, "0.1.4");
-        assert_eq!(result, Ok(true));
-        assert_eq!(calls, 1);
-
-        let third = attempt_exit_auto_apply(&gate, &ready, |_| {
-            calls += 1;
-            Ok(true)
-        });
-        assert!(
-            third.is_none(),
-            "gate is consumed after one successful claim"
-        );
-        assert_eq!(calls, 1);
     }
 
-    #[test]
-    fn exit_auto_apply_does_not_claim_gate_when_ready_update_is_poisoned() {
-        let gate = ExitAutoApplyGate::new();
-        let ready = Mutex::new(Some(test_update_info()));
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let _guard = ready.lock().expect("ready update lock");
-            panic!("simulate poisoned ready update slot");
-        }));
-
-        let result = attempt_exit_auto_apply(&gate, &ready, |_| Ok(true));
-        assert!(result.is_none());
-        assert!(
-            gate.try_claim(),
-            "poisoned ready update slot must not consume exit gate"
-        );
+    fn copy_file(&self, _src: &Path, _dest_dir: &Path) -> std::io::Result<PathBuf> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "platform file service unavailable",
+        ))
     }
+
+    fn move_file(&self, _src: &Path, _dest_dir: &Path) -> Result<PathBuf, MoveFileFailure> {
+        Err(MoveFileFailure::Failed(
+            "platform file service unavailable".to_owned(),
+        ))
+    }
+
+    fn find_sibling_folder(&self, _path: &Path, _next: bool) -> Option<PathBuf> {
+        None
+    }
+
+    fn open_logs_dir(&self) {}
+
+    fn reveal_in_file_manager(&self, _path: &Path) {}
+
+    fn open_external_target(&self, _target: &str) {}
+
+    fn open_directory(&self, _path: &Path) {}
+
+    fn set_always_on_top(&self, _window: &mut Window, _on_top: bool) {}
+
+    fn toggle_maximize(&self, window: &mut Window) {
+        window.zoom_window();
+    }
+
+    fn spawn_window(&self, _path: Option<PathBuf>, _cx: &mut App) {}
 }
 
-/// Restarts the app without an update; `Ok(true)` means the shell should close.
-pub type RestartAppFn = Arc<dyn Fn(&AppConfig) -> Result<bool, String> + Send + Sync>;
-
-/// Application configuration persistence callback invoked when settings change.
-pub type PersistConfigFn = Arc<dyn Fn(&AppConfig) + Send + Sync>;
-
-/// OS logs-directory launcher callback invoked for [`Effect::OpenLogsDir`].
-pub type OpenLogsDirFn = Arc<dyn Fn() + Send + Sync>;
-
-/// Bookmark persistence callback invoked when bookmarks change.
-pub type PersistBookmarksFn = Arc<dyn Fn(&[BookmarkEntry]) + Send + Sync>;
-
-/// Platform file deletion callback (Recycle Bin / Trash or permanent removal).
-pub type DeleteFileFn = Arc<dyn Fn(&Path, DeleteMode) -> Result<(), DeleteFileError> + Send + Sync>;
-
-/// Window spawning callback invoked for [`Effect::SpawnWindow`].
-pub type SpawnWindowFn = Rc<dyn Fn(Option<PathBuf>, &mut App)>;
-
-/// Platform window always-on-top callback invoked for [`Effect::SetAlwaysOnTop`].
-pub type SetAlwaysOnTopFn = Rc<dyn Fn(&mut Window, bool)>;
-
-/// Platform window maximize/restore toggle callback.
-pub type ToggleMaximizeFn = Rc<dyn Fn(&mut Window)>;
+/// Media decoding/rendering dependency bundle injected by `rv-app`.
+pub struct MediaPipelinePorts {
+    pub decoder: Arc<dyn ImageDecoder>,
+    pub transformer: PixelTransformFn,
+    pub prefetch_pool: Option<Arc<dyn NeighborPrefetcher>>,
+    pub thumbnail_pool: Option<Arc<dyn ThumbnailProvider>>,
+    pub metadata_extractor: Option<Arc<dyn MetadataExtractor>>,
+    pub animation_opener: Option<Arc<dyn AnimationOpener>>,
+}
 
 /// Neighbor image prefetcher port injected by `rv-app`.
 pub trait NeighborPrefetcher: Send + Sync {
@@ -272,43 +270,31 @@ pub struct PrefetchedDecode {
     pub receiver: Receiver<(Result<Arc<DecodedImage>, ImageError>, f64)>,
 }
 
+/// Startup What's New presentation and the release notes injected by `rv-app`.
+#[derive(Default)]
+pub struct WhatsNewConfig {
+    pub presentation: WhatsNewPresentation,
+    pub release_notes: Option<UpdateNotes>,
+}
+
 /// Dependencies injected into `ViewerShell` from the composition root.
 pub struct ShellConfig {
-    pub decoder: Arc<dyn ImageDecoder>,
-    pub transformer: PixelTransformFn,
+    pub media: MediaPipelinePorts,
+    pub host: Arc<dyn HostPlatform>,
+    pub update_service: Option<Arc<dyn UpdateService>>,
     pub telemetry: Rc<dyn ShellTelemetry>,
     pub version: &'static str,
     pub prefetched: Option<PrefetchedDecode>,
     pub app_config: AppConfig,
     pub bookmarks: Vec<BookmarkEntry>,
     pub surface_poller: Option<SurfaceProviderPoller>,
-    pub prefetch_pool: Option<Arc<dyn NeighborPrefetcher>>,
-    pub thumbnail_pool: Option<Arc<dyn ThumbnailProvider>>,
-    pub metadata_extractor: Option<Arc<dyn MetadataExtractor>>,
-    pub animation_opener: Option<Arc<dyn AnimationOpener>>,
-    pub update_checker: Option<UpdateCheckerFn>,
-    pub initial_update_rx: Option<Receiver<UpdateCheckOutcome>>,
-    pub start_update_download: Option<StartUpdateDownloadFn>,
-    pub apply_update: Option<ApplyUpdateFn>,
-    pub restart_app: Option<RestartAppFn>,
-    pub startup_whats_new: WhatsNewPresentation,
-    pub auto_apply_on_exit_allowed: bool,
-    pub ready_update: Option<Arc<Mutex<Option<UpdateInfo>>>>,
-    pub exit_auto_apply_gate: Arc<ExitAutoApplyGate>,
-    pub persist_bookmarks: Option<PersistBookmarksFn>,
-    pub persist_config: Option<PersistConfigFn>,
-    pub delete_file: Option<DeleteFileFn>,
-    pub platform_ops: PlatformOps,
-    pub open_logs_dir: Option<OpenLogsDirFn>,
+    pub whats_new: WhatsNewConfig,
     pub debug_log: bool,
-    pub spawn_window: Option<SpawnWindowFn>,
-    pub set_always_on_top: Option<SetAlwaysOnTopFn>,
-    pub toggle_maximize: Option<ToggleMaximizeFn>,
     pub on_first_frame: Option<Rc<dyn Fn()>>,
 }
 
 impl ShellConfig {
-    /// Construct a minimal [`ShellConfig`] with default app config and optional adapters unset.
+    /// Construct a minimal [`ShellConfig`] with default app config and no-op host platform.
     pub fn minimal(
         decoder: Arc<dyn ImageDecoder>,
         transformer: PixelTransformFn,
@@ -316,36 +302,24 @@ impl ShellConfig {
         version: &'static str,
     ) -> Self {
         Self {
-            decoder,
-            transformer,
+            media: MediaPipelinePorts {
+                decoder,
+                transformer,
+                prefetch_pool: None,
+                thumbnail_pool: None,
+                metadata_extractor: None,
+                animation_opener: None,
+            },
+            host: Arc::new(NoopHostPlatform),
+            update_service: None,
             telemetry,
             version,
             prefetched: None,
             app_config: AppConfig::default(),
             bookmarks: Vec::new(),
             surface_poller: None,
-            prefetch_pool: None,
-            thumbnail_pool: None,
-            metadata_extractor: None,
-            animation_opener: None,
-            update_checker: None,
-            initial_update_rx: None,
-            start_update_download: None,
-            apply_update: None,
-            restart_app: None,
-            startup_whats_new: WhatsNewPresentation::None,
-            auto_apply_on_exit_allowed: false,
-            ready_update: None,
-            exit_auto_apply_gate: Arc::new(ExitAutoApplyGate::new()),
-            persist_bookmarks: None,
-            persist_config: None,
-            delete_file: None,
-            platform_ops: PlatformOps::default(),
-            open_logs_dir: None,
+            whats_new: WhatsNewConfig::default(),
             debug_log: false,
-            spawn_window: None,
-            set_always_on_top: None,
-            toggle_maximize: None,
             on_first_frame: None,
         }
     }

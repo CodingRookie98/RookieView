@@ -43,8 +43,8 @@ impl Render for ViewerShell {
                 NonReadyLayer::Clear(msg) => {
                     self.evict_all_cached_ids();
                     self.clear_animation_state();
-                    self.presenter.clear_and_drop(window);
-                    self.last_render_key = None;
+                    self.render.presenter.clear_and_drop(window);
+                    self.render.last_render_key = None;
                     msg.map(|text| render_empty_center(text, empty_text_color))
                 }
                 NonReadyLayer::LoadingOnly => None,
@@ -66,9 +66,9 @@ impl Render for ViewerShell {
             } => Some((*sid, Arc::clone(simg))),
             _ => {
                 if matches!(snap.secondary_state, LoadState::Empty)
-                    && let Some(old_sec) = self.last_secondary_id.take()
+                    && let Some(old_sec) = self.render.last_secondary_id.take()
                 {
-                    self.presenter.evict_image(old_sec);
+                    self.render.presenter.evict_image(old_sec);
                 }
                 None
             }
@@ -80,7 +80,8 @@ impl Render for ViewerShell {
         let reading_mode = snap.reading_mode;
         let filter = snap.resample_filter;
 
-        let (active_primary_image, anim_frame_seq) = if let Some(anim) = &self.active_animation
+        let (active_primary_image, anim_frame_seq) = if let Some(anim) =
+            &self.media_jobs.active_animation
             && anim.load_id == primary_id
             && let Some(frame_img) = &anim.current_frame
         {
@@ -112,19 +113,19 @@ impl Render for ViewerShell {
             phys_w,
             phys_h,
             filter,
-            self.is_interacting,
+            self.render.is_interacting,
             checkerboard,
             canvas_bg,
-            self.presenter.has_provider(),
+            self.render.presenter.has_provider(),
         );
 
-        let render_image = if self.last_render_key.as_ref() == Some(&key)
-            && let Some(active) = self.presenter.active_image()
+        let render_image = if self.render.last_render_key.as_ref() == Some(&key)
+            && let Some(active) = self.render.presenter.active_image()
         {
             Arc::clone(active)
         } else {
             let render_started = Instant::now();
-            let gpu_res = if self.presenter.has_provider() {
+            let gpu_res = if self.render.presenter.has_provider() {
                 let req = SurfaceRenderRequest {
                     primary_id,
                     primary: &active_primary_image,
@@ -137,13 +138,13 @@ impl Render for ViewerShell {
                     phys_width: phys_w,
                     phys_height: phys_h,
                     filter,
-                    is_interacting: self.is_interacting,
+                    is_interacting: self.render.is_interacting,
                     checkerboard,
                     canvas_bg,
                 };
-                match self.presenter.present_surface(&req, window) {
+                match self.render.presenter.present_surface(&req, window) {
                     Ok(img) => {
-                        self.rendered_via_surface = true;
+                        self.render.rendered_via_surface = true;
                         Some(Ok(img))
                     }
                     Err(gpu_err) => {
@@ -157,12 +158,12 @@ impl Render for ViewerShell {
             let result = match gpu_res {
                 Some(res) => res,
                 None => {
-                    self.rendered_via_surface = false;
-                    self.presenter.present_fallback(
+                    self.render.rendered_via_surface = false;
+                    self.render.presenter.present_fallback(
                         primary_id,
                         &active_primary_image,
                         transform,
-                        self.transformer,
+                        self.media.transformer,
                         window,
                     )
                 }
@@ -170,11 +171,11 @@ impl Render for ViewerShell {
 
             match result {
                 Ok(img) => {
-                    self.last_render_key = Some(key);
+                    self.render.last_render_key = Some(key);
                     if rv_timing_enabled() {
                         let frame_ms = render_started.elapsed().as_secs_f64() * 1000.0;
-                        let backend = if self.rendered_via_surface {
-                            self.backend_name.as_str()
+                        let backend = if self.render.rendered_via_surface {
+                            self.render.backend_name.as_str()
                         } else {
                             "cpu-fallback"
                         };
@@ -200,7 +201,7 @@ impl Render for ViewerShell {
         let source: ImageSource = render_image.into();
         self.telemetry.schedule_first_frame(window);
 
-        let (lx, ly, lw, lh) = if self.rendered_via_surface {
+        let (lx, ly, lw, lh) = if self.render.rendered_via_surface {
             (0.0, 0.0, view_w, view_h)
         } else {
             (off_x, off_y, disp_w, disp_h)

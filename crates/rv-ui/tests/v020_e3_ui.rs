@@ -34,7 +34,9 @@ use rv_ui::dialogs::meta_info::{
     meta_path_for_log,
 };
 use rv_ui::i18n::Translator;
-use rv_ui::shell::{NoopTelemetry, ShellConfig, ThumbnailFrame, ThumbnailProvider};
+use rv_ui::shell::{
+    HostPlatform, NoopHostPlatform, NoopTelemetry, ShellConfig, ThumbnailFrame, ThumbnailProvider,
+};
 use rv_ui::ui_actions::ShellUiState;
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -625,9 +627,11 @@ fn strip_window_requests_stay_bounded_and_tile_states_degrade_safely() {
         "0.2.0",
     );
     assert!(
-        minimal.thumbnail_pool.is_none(),
+        minimal.media.thumbnail_pool.is_none(),
         "minimal shell config must default to no thumbnail provider"
     );
+    let host: Arc<dyn HostPlatform> = Arc::new(NoopHostPlatform);
+    assert!(host.find_sibling_folder(Path::new("a.png"), true).is_none());
     let port: Option<Arc<dyn ThumbnailProvider>> = None;
     assert!(port.is_none(), "ThumbnailProvider must stay object-safe");
 

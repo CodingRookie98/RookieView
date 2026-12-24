@@ -3,6 +3,7 @@
 //! copy/move orchestration extracted from `shell.rs`.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use fluent_bundle::FluentValue;
@@ -115,8 +116,7 @@ impl ViewerShell {
                 }
                 if modal == UiModalKind::WhatsNew
                     && self.ui_state.whats_new_notes.is_none()
-                    && let Some(notes) = crate::dialogs::embedded_release_notes()
-                    && notes.version == self.version
+                    && let Some(notes) = self.current_release_notes()
                 {
                     self.ui_state.whats_new_notes = Some(notes);
                 }
@@ -201,10 +201,8 @@ impl ViewerShell {
                 }
             }
             UiAction::RevealInExplorer => {
-                if let Some(path) = self.session.snapshot().current_path.map(Path::to_path_buf)
-                    && let Some(reveal) = self.platform_ops.reveal_in_file_manager.clone()
-                {
-                    reveal(&path);
+                if let Some(path) = self.session.snapshot().current_path.map(Path::to_path_buf) {
+                    self.host.reveal_in_file_manager(&path);
                 }
             }
             UiAction::OpenExternalEditor => {
@@ -215,11 +213,7 @@ impl ViewerShell {
             UiAction::ShowToast(msg) => self.show_ui_toast(msg, cx),
             UiAction::MinimizeWindow => window.minimize_window(),
             UiAction::ToggleWindowMaximize => {
-                if let Some(cb) = &self.toggle_maximize {
-                    cb(window);
-                } else {
-                    window.zoom_window();
-                }
+                self.host.toggle_maximize(window);
             }
             UiAction::StartWindowDrag => window.start_window_move(),
             UiAction::ToggleHdrPreview => {
@@ -240,17 +234,13 @@ impl ViewerShell {
                 }
             }
             UiAction::OpenDirectory(path) => {
-                if let Some(open_directory) = self.platform_ops.open_directory.clone() {
-                    open_directory(&path);
-                }
+                self.host.open_directory(&path);
             }
         }
     }
 
     fn open_external_target_in_os(&self, target: &str) {
-        if let Some(open) = self.platform_ops.open_external_target.clone() {
-            open(target);
-        }
+        self.host.open_external_target(target);
     }
 
     pub(super) fn pick_photo_folder(&mut self, cx: &mut Context<Self>) {
@@ -285,9 +275,7 @@ impl ViewerShell {
         if next_cfg.last_seen_version.as_deref() != Some(version) {
             next_cfg.last_seen_version = Some(version.to_owned());
             self.session.apply_config(next_cfg);
-            if let Some(persist) = &self.persist_config {
-                persist(self.session.config());
-            }
+            self.host.persist_config(self.session.config());
         }
         cx.notify();
     }
@@ -325,10 +313,7 @@ impl ViewerShell {
         } else {
             self.translator.t("osd-no-prev-folder")
         };
-        let Some(find_sibling) = self.platform_ops.find_sibling_folder.clone() else {
-            self.show_ui_toast(missing_message, cx);
-            return;
-        };
+        let host = Arc::clone(&self.host);
         self.file_op_generation = self.file_op_generation.wrapping_add(1);
         let generation = self.file_op_generation;
         let origin_dir = current_directory(Some(&current)).map(Path::to_path_buf);
@@ -336,7 +321,7 @@ impl ViewerShell {
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let target_dir = cx
                 .background_executor()
-                .spawn(async move { find_sibling(&scan_path, next) })
+                .spawn(async move { host.find_sibling_folder(&scan_path, next) })
                 .await;
             let _ = this.update_in(cx, |view, window, cx| {
                 view.finish_sibling_folder_scan(
@@ -386,17 +371,6 @@ impl ViewerShell {
         if src.file_name().is_none() {
             return;
         }
-        let Some(copy_file) = self.platform_ops.copy_file.clone() else {
-            let msg = self.translator.t_args(
-                "error-copy-failed",
-                &[(
-                    "error",
-                    FluentValue::from("platform file service unavailable"),
-                )],
-            );
-            self.show_ui_toast(msg, cx);
-            return;
-        };
         let companions = companions_with_fallback(
             &self.ui_state.paired_index,
             src,
@@ -407,12 +381,13 @@ impl ViewerShell {
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| dest_dir.display().to_string());
         let names = companion_file_names(&companions);
+        let host = Arc::clone(&self.host);
         let src = src.to_path_buf();
         let dest_dir = dest_dir.to_path_buf();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = cx
                 .background_executor()
-                .spawn(async move { copy_file(&src, &dest_dir) })
+                .spawn(async move { host.copy_file(&src, &dest_dir) })
                 .await;
             let _ = this.update(cx, |view, cx| match result {
                 Ok(_) => {
@@ -447,17 +422,6 @@ impl ViewerShell {
         _window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
-        let Some(move_file) = self.platform_ops.move_file.clone() else {
-            let msg = self.translator.t_args(
-                "error-move-failed",
-                &[(
-                    "error",
-                    FluentValue::from("platform file service unavailable"),
-                )],
-            );
-            self.show_ui_toast(msg, cx);
-            return;
-        };
         let (prev_index, ordered_files, grouped) = {
             let snap = self.session.snapshot();
             (
@@ -478,12 +442,13 @@ impl ViewerShell {
             origin_dir: current_directory(self.session.snapshot().current_path)
                 .map(Path::to_path_buf),
         };
+        let host = Arc::clone(&self.host);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let src_for_op = request.src.clone();
             let dest_for_op = request.dest_dir.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { move_file(&src_for_op, &dest_for_op) })
+                .spawn(async move { host.move_file(&src_for_op, &dest_for_op) })
                 .await;
             let _ = this.update_in(cx, |view, window, cx| {
                 view.finish_move_to_dest_dir(request, result, window, cx);

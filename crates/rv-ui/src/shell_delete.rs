@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::{Context, Window};
-use rv_core::{Command, DeleteFileError, DeleteMode};
+use rv_core::{Command, DeleteMode};
 
 use super::ViewerShell;
 use super::shell_effects::redact_path_for_log;
@@ -67,7 +67,7 @@ impl ViewerShell {
     /// confirmation dialog is open or a delete attempt is in progress.
     fn stop_slideshow_for_delete(&mut self) {
         let _ = self.session.dispatch(Command::SlideshowStop);
-        self.slideshow_tick_task = None;
+        self.media_jobs.slideshow_tick_task = None;
     }
 
     fn present_delete_dialog(&mut self, dialog: DeleteDialog, cx: &mut Context<Self>) {
@@ -129,19 +129,8 @@ impl ViewerShell {
 
         self.prepare_for_delete(&path, cx);
 
-        let outcome = match &self.delete_file {
-            Some(delete_file) => {
-                classify_delete_result(path.clone(), mode, delete_file(&path, mode))
-            }
-            None => classify_delete_result(
-                path.clone(),
-                mode,
-                Err(DeleteFileError::Io {
-                    kind: std::io::ErrorKind::Unsupported,
-                    message: "delete service unavailable".to_owned(),
-                }),
-            ),
-        };
+        let outcome =
+            classify_delete_result(path.clone(), mode, self.host.delete_file(&path, mode));
         let redacted = redact_path_for_log(&path, self.debug_log);
         match &outcome {
             DeleteOutcome::Success { .. } => {
@@ -212,19 +201,20 @@ impl ViewerShell {
     fn prepare_for_delete(&mut self, path: &Path, cx: &mut Context<Self>) {
         self.stop_slideshow_for_delete();
         self.clear_animation_state();
-        if let Some(id) = self.last_primary_id.take() {
-            self.presenter.evict_image(id);
+        if let Some(id) = self.render.last_primary_id.take() {
+            self.render.presenter.evict_image(id);
         }
-        if let Some(id) = self.last_secondary_id.take() {
-            self.presenter.evict_image(id);
+        if let Some(id) = self.render.last_secondary_id.take() {
+            self.render.presenter.evict_image(id);
         }
-        self.last_render_key = None;
-        if let Some(pool) = &self.prefetch_pool {
-            self.prefetch_generation = self.prefetch_generation.wrapping_add(1);
-            pool.cancel_older_than(self.prefetch_generation);
+        self.render.last_render_key = None;
+        if let Some(pool) = &self.media.prefetch_pool {
+            self.media_jobs.prefetch_generation =
+                self.media_jobs.prefetch_generation.wrapping_add(1);
+            pool.cancel_older_than(self.media_jobs.prefetch_generation);
             let _ = pool.take_if_ready(path);
         }
-        self.prefetched = None;
+        self.media_jobs.prefetched = None;
         cx.notify();
     }
 }

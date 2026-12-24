@@ -48,8 +48,9 @@ impl ViewerShell {
             (snap.group_paired_files, snap.files.to_vec())
         };
         if !enabled {
-            self.paired_scan_generation = self.paired_scan_generation.wrapping_add(1);
-            self.paired_scan_dirs_key.clear();
+            self.media_jobs.paired_scan_generation =
+                self.media_jobs.paired_scan_generation.wrapping_add(1);
+            self.media_jobs.paired_scan_dirs_key.clear();
             self.ui_state.paired_index.clear();
             return;
         }
@@ -61,12 +62,13 @@ impl ViewerShell {
                     .map(Path::to_path_buf)
             })
             .collect();
-        if dirs == self.paired_scan_dirs_key {
+        if dirs == self.media_jobs.paired_scan_dirs_key {
             return;
         }
-        self.paired_scan_generation = self.paired_scan_generation.wrapping_add(1);
-        let generation = self.paired_scan_generation;
-        self.paired_scan_dirs_key = dirs.clone();
+        self.media_jobs.paired_scan_generation =
+            self.media_jobs.paired_scan_generation.wrapping_add(1);
+        let generation = self.media_jobs.paired_scan_generation;
+        self.media_jobs.paired_scan_dirs_key = dirs.clone();
         let dirs_for_task = dirs.clone();
         let dirs_for_scan = dirs;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -77,9 +79,9 @@ impl ViewerShell {
             let _ = this.update(cx, |view, cx| {
                 if !accept_paired_scan(
                     generation,
-                    view.paired_scan_generation,
+                    view.media_jobs.paired_scan_generation,
                     view.session.snapshot().group_paired_files,
-                ) || view.paired_scan_dirs_key != dirs_for_task
+                ) || view.media_jobs.paired_scan_dirs_key != dirs_for_task
                 {
                     return;
                 }
@@ -92,16 +94,17 @@ impl ViewerShell {
 
     /// Drop paired state and force a fresh async scan for the current directory set.
     pub(super) fn invalidate_paired_index(&mut self, cx: &mut Context<Self>) {
-        self.paired_scan_generation = self.paired_scan_generation.wrapping_add(1);
-        self.paired_scan_dirs_key.clear();
+        self.media_jobs.paired_scan_generation =
+            self.media_jobs.paired_scan_generation.wrapping_add(1);
+        self.media_jobs.paired_scan_dirs_key.clear();
         self.ui_state.paired_index.clear();
         self.refresh_paired_candidates(cx);
     }
 
     /// Request thumbnails only for the current filmstrip window plus its bounded neighbors.
     pub(super) fn refresh_thumbnail_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.thumbnail_generation = self.thumbnail_generation.wrapping_add(1);
-        let generation = self.thumbnail_generation;
+        self.media_jobs.thumbnail_generation = self.media_jobs.thumbnail_generation.wrapping_add(1);
+        let generation = self.media_jobs.thumbnail_generation;
         let request_paths = {
             let snap = self.session.snapshot();
             let selected = self.ui_state.file_nav_selected;
@@ -119,8 +122,8 @@ impl ViewerShell {
             .retain_paths(&request_paths, |old| {
                 let _ = window.drop_image(old);
             });
-        self.ui_state.thumbnail_pool_attached = self.thumbnail_pool.is_some();
-        if let Some(pool) = self.thumbnail_pool.clone() {
+        self.ui_state.thumbnail_pool_attached = self.media.thumbnail_pool.is_some();
+        if let Some(pool) = self.media.thumbnail_pool.clone() {
             pool.cancel_older_than(generation);
             pool.request_window(generation, request_paths);
         } else {
@@ -136,12 +139,14 @@ impl ViewerShell {
 
     /// Start a lightweight polling task that harvests ready frames for the bounded strip window.
     pub(super) fn start_thumbnail_poll_task(&mut self, cx: &mut Context<Self>) {
-        if self.thumbnail_pool.is_none() || self.ui_state.active_modal != UiModalKind::FileNavigator
+        if self.media.thumbnail_pool.is_none()
+            || self.ui_state.active_modal != UiModalKind::FileNavigator
         {
             return;
         }
-        self.thumbnail_poll_generation = self.thumbnail_poll_generation.wrapping_add(1);
-        let poll_generation = self.thumbnail_poll_generation;
+        self.media_jobs.thumbnail_poll_generation =
+            self.media_jobs.thumbnail_poll_generation.wrapping_add(1);
+        let poll_generation = self.media_jobs.thumbnail_poll_generation;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             loop {
                 cx.background_executor()
@@ -162,11 +167,11 @@ impl ViewerShell {
 
     fn poll_thumbnail_frames(&mut self, poll_generation: u64, cx: &mut Context<Self>) -> bool {
         if self.ui_state.active_modal != UiModalKind::FileNavigator
-            || self.thumbnail_poll_generation != poll_generation
+            || self.media_jobs.thumbnail_poll_generation != poll_generation
         {
             return false;
         }
-        let Some(pool) = self.thumbnail_pool.clone() else {
+        let Some(pool) = self.media.thumbnail_pool.clone() else {
             return false;
         };
         let snap = self.session.snapshot();
@@ -187,7 +192,7 @@ impl ViewerShell {
             if matches!(outcome, ThumbnailOutcome::Pending)
                 && self.ui_state.thumbnail_failures.contains(path)
             {
-                pool.request_window(self.thumbnail_generation, vec![path.clone()]);
+                pool.request_window(self.media_jobs.thumbnail_generation, vec![path.clone()]);
             }
             if apply_thumbnail_outcome(
                 &mut self.ui_state.thumbnail_frames,
@@ -210,8 +215,9 @@ impl ViewerShell {
 
     /// Drop cached frames and render handles, and invalidate any in-flight strip request.
     pub(super) fn clear_thumbnail_strip(&mut self, window: &mut Window) {
-        self.thumbnail_generation = self.thumbnail_generation.wrapping_add(1);
-        self.thumbnail_poll_generation = self.thumbnail_poll_generation.wrapping_add(1);
+        self.media_jobs.thumbnail_generation = self.media_jobs.thumbnail_generation.wrapping_add(1);
+        self.media_jobs.thumbnail_poll_generation =
+            self.media_jobs.thumbnail_poll_generation.wrapping_add(1);
         self.ui_state.thumbnail_frames.clear();
         self.ui_state.thumbnail_failures.clear();
         self.thumbnail_render_cache.borrow_mut().clear_with(|old| {

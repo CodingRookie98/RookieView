@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#![forbid(unsafe_code)]
 //! rv-ui — GPUI adapter layer isolating GPUI 0.3.0 from core domain logic.
 
 pub mod chrome;
@@ -31,10 +32,9 @@ pub use presenter::{
 };
 pub use rv_core::{ImageTransform, MAX_ZOOM, MIN_ZOOM, ViewMode, ViewportState, WHEEL_ZOOM_STEP};
 pub use shell::{
-    CopyFileFn, DeleteFileFn, FindSiblingFolderFn, MoveFileFailure, MoveFileFn, NoopTelemetry,
-    OpenDirectoryFn, OpenExternalTargetFn, OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn,
-    PixelTransformFn, PlatformOps, PrefetchedDecode, RevealInFileManagerFn, SetAlwaysOnTopFn,
-    ShellConfig, ShellTelemetry, ToggleMaximizeFn, UpdateCheckerFn, ViewerShell, open_map_url,
+    HostPlatform, MediaPipelinePorts, MoveFileFailure, NoopHostPlatform, NoopTelemetry,
+    PixelTransformFn, PrefetchedDecode, ShellConfig, ShellTelemetry, UpdateService, ViewerShell,
+    WhatsNewConfig, open_map_url,
 };
 pub use title::{format_window_title, format_window_title_localized};
 pub use ui_actions::{FileNavViewMode, ShellUiState, TopPanelKind, UiAction, UiModalKind};

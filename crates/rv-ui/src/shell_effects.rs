@@ -3,33 +3,27 @@
 //! extracted from `shell.rs` to keep the GPUI view module focused and concise.
 
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::OnceLock;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use gpui::{App, AsyncApp, Context, PathPromptOptions, WeakEntity, Window};
-use rv_core::ports::{AnimatedImageStream, AnimationOpener, MetadataExtractor};
+use gpui::{AsyncApp, Context, PathPromptOptions, WeakEntity};
 use rv_core::{
-    AppConfig, BookmarkEntry, Command, DecodedImage, DeleteFileError, DeleteMode, DocumentList,
-    Effect, FormatKind, ImageDecoder, ImageError, ImageTransform, LoadId, LoadState, ReadingMode,
-    ResampleFilterKind, UpdateCheckOutcome, UpdateDownloadProgress, UpdateInfo, UpdateState,
-    ViewerSession, WhatsNewPresentation,
+    Command, DecodedImage, DocumentList, Effect, FormatKind, ImageError, LoadId, LoadState,
+    UpdateCheckOutcome, UpdateDownloadProgress, UpdateInfo, UpdateState, ViewerSession,
 };
 
 use super::ViewerShell;
-use crate::presenter::ViewportSurfaceProvider;
 
 mod shell_effects_types;
 pub(crate) use shell_effects_types::{ActiveAnimation, SurfaceRenderKey};
 pub use shell_effects_types::{
-    ApplyUpdateFn, DeleteFileFn, ExitAutoApplyGate, NeighborPrefetcher, NoopTelemetry,
-    OpenLogsDirFn, PersistBookmarksFn, PersistConfigFn, PixelTransformFn, PrefetchedDecode,
-    RestartAppFn, SetAlwaysOnTopFn, ShellConfig, ShellTelemetry, SpawnWindowFn,
-    StartUpdateDownloadFn, SurfaceProviderInit, SurfaceProviderPoller, ThumbnailFrame,
-    ThumbnailOutcome, ThumbnailProvider, ToggleMaximizeFn, UpdateCheckerFn, UpdateDownloadEvent,
-    UpdateDownloadHandle, attempt_exit_auto_apply,
+    HostPlatform, MediaPipelinePorts, NeighborPrefetcher, NoopHostPlatform, NoopTelemetry,
+    PixelTransformFn, PrefetchedDecode, ShellConfig, ShellTelemetry, SurfaceProviderInit,
+    SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider,
+    UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig,
 };
 
 #[cfg(test)]
@@ -123,7 +117,7 @@ pub(crate) fn format_image_error_for_log(err: &ImageError, debug_log: bool) -> S
 
 impl ViewerShell {
     pub(super) fn start_gpu_poll_task(&mut self, cx: &mut Context<Self>) {
-        self.gpu_poll_task = Some(cx.spawn(
+        self.render.gpu_poll_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 for _ in 0..200 {
                     cx.background_executor()
@@ -135,7 +129,7 @@ impl ViewerShell {
                                 cx.notify();
                                 true
                             } else {
-                                view.surface_poller.is_none()
+                                view.render.surface_poller.is_none()
                             }
                         })
                         .unwrap_or(true);
@@ -152,7 +146,7 @@ impl ViewerShell {
         rx: Receiver<UpdateCheckOutcome>,
         cx: &mut Context<Self>,
     ) {
-        self.initial_update_task = Some(cx.spawn(
+        self.update.initial_update_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let state = cx
                     .background_executor()
@@ -168,17 +162,17 @@ impl ViewerShell {
     }
 
     pub(super) fn begin_interaction_settle(&mut self, cx: &mut Context<Self>) {
-        self.is_interacting = true;
-        self.settle_generation = self.settle_generation.wrapping_add(1);
-        let generation = self.settle_generation;
-        self.settle_task = Some(cx.spawn(
+        self.render.is_interacting = true;
+        self.render.settle_generation = self.render.settle_generation.wrapping_add(1);
+        let generation = self.render.settle_generation;
+        self.render.settle_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 cx.background_executor()
                     .timer(Duration::from_millis(80))
                     .await;
                 let _ = this.update(cx, |view, cx| {
-                    if view.settle_generation == generation && view.is_interacting {
-                        view.is_interacting = false;
+                    if view.render.settle_generation == generation && view.render.is_interacting {
+                        view.render.is_interacting = false;
                         cx.notify();
                     }
                 });
@@ -220,7 +214,7 @@ impl ViewerShell {
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let Some(extractor) = &self.metadata_extractor else {
+        let Some(extractor) = &self.media.metadata_extractor else {
             return;
         };
         let is_secondary = matches!(
@@ -242,16 +236,16 @@ impl ViewerShell {
             }
         });
         if is_secondary {
-            self.active_secondary_metadata_task = Some(task);
+            self.media_jobs.active_secondary_metadata_task = Some(task);
         } else {
-            self.active_primary_metadata_task = Some(task);
+            self.media_jobs.active_primary_metadata_task = Some(task);
         }
     }
 
     pub(super) fn schedule_anim_tick(&mut self, id: LoadId, delay_ms: u32, cx: &mut Context<Self>) {
         let generation = self.session.snapshot().animation.generation;
         let delay = u64::from(delay_ms.max(10));
-        self.anim_tick_task = Some(cx.spawn(
+        self.media_jobs.anim_tick_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 cx.background_executor()
                     .timer(Duration::from_millis(delay))
@@ -259,11 +253,11 @@ impl ViewerShell {
                 let _ = this.update(cx, |view, cx| {
                     let snap = view.session.snapshot();
                     if snap.animation.playing && snap.animation.generation == generation {
-                        if let Some(anim) = &mut view.active_animation
+                        if let Some(anim) = &mut view.media_jobs.active_animation
                             && anim.load_id == id
                             && anim.advance_next().is_some()
                         {
-                            view.presenter.evict_image(id);
+                            view.render.presenter.evict_image(id);
                         }
                         let follow_up = view.session.on_anim_tick(id);
                         view.apply_effects_opt(follow_up, None, cx);
@@ -277,7 +271,7 @@ impl ViewerShell {
     pub(super) fn schedule_slideshow_tick(&mut self, interval_ms: u32, cx: &mut Context<Self>) {
         let generation = self.session.snapshot().slideshow.generation;
         let delay = u64::from(interval_ms.max(100));
-        self.slideshow_tick_task = Some(cx.spawn(
+        self.media_jobs.slideshow_tick_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 cx.background_executor()
                     .timer(Duration::from_millis(delay))
@@ -295,16 +289,15 @@ impl ViewerShell {
     }
 
     pub(super) fn spawn_update_check(&mut self, manual: bool, cx: &mut Context<Self>) {
-        let Some(checker) = &self.update_checker else {
+        let Some(service) = self.update_service.clone() else {
             return;
         };
-        let checker = Arc::clone(checker);
         let cfg = self.session.config().clone();
-        self.update_task = Some(cx.spawn(
+        self.update.update_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let state = cx
                     .background_executor()
-                    .spawn(async move { checker(&cfg, manual) })
+                    .spawn(async move { service.check_updates(&cfg, manual) })
                     .await;
                 let _ = this.update(cx, |view, cx| {
                     view.handle_update_check_result(state, cx);
@@ -324,9 +317,7 @@ impl ViewerShell {
             next_cfg.update_fail_count = outcome.next_fail_count;
             next_cfg.update_backoff_until_unix_secs = outcome.next_backoff_until_unix_secs;
             self.session.apply_config(next_cfg);
-            if let Some(persist) = &self.persist_config {
-                persist(self.session.config());
-            }
+            self.host.persist_config(self.session.config());
         }
         let current_state = self.session.snapshot().update_state.clone();
         if matches!(
@@ -341,10 +332,13 @@ impl ViewerShell {
         if let UpdateState::Available(info) = &outcome.state {
             self.ui_state.update_info = Some(info.clone());
         }
-        self.set_ready_update(None);
+        self.set_verified_update(None);
         self.session.on_update_state(outcome.state);
         if self.session.config().update_mode.auto_download()
-            && self.start_update_download.is_some()
+            && self
+                .update_service
+                .as_ref()
+                .is_some_and(|service| service.can_start_download())
             && matches!(
                 self.session.snapshot().update_state,
                 UpdateState::Available(_)
@@ -356,7 +350,7 @@ impl ViewerShell {
     }
 
     pub(super) fn spawn_update_download(&mut self, cx: &mut Context<Self>) {
-        if self.update_cancel.is_some() {
+        if self.update.update_cancel.is_some() {
             return;
         }
         if !matches!(
@@ -368,15 +362,22 @@ impl ViewerShell {
         let Some(info) = self.ui_state.update_info.clone() else {
             return;
         };
-        let Some(starter) = self.start_update_download.clone() else {
+        let Some(service) = self.update_service.clone() else {
             self.session.on_update_state(UpdateState::Failed(
                 "Update downloader is not available.".to_owned(),
             ));
             cx.notify();
             return;
         };
+        if !service.can_start_download() {
+            self.session.on_update_state(UpdateState::Failed(
+                "Update downloader is not available.".to_owned(),
+            ));
+            cx.notify();
+            return;
+        }
         let cfg = self.session.config().clone();
-        let handle = match starter(&cfg, &info) {
+        let handle = match service.start_download(&cfg, &info) {
             Ok(handle) => handle,
             Err(err) => {
                 self.session.on_update_state(UpdateState::Failed(err));
@@ -385,8 +386,8 @@ impl ViewerShell {
             }
         };
         let UpdateDownloadHandle { events, cancel } = handle;
-        self.update_cancel = Some(Arc::clone(&cancel));
-        self.set_ready_update(None);
+        self.update.update_cancel = Some(Arc::clone(&cancel));
+        self.set_verified_update(None);
         self.session
             .on_update_state(UpdateState::Downloading(UpdateDownloadProgress {
                 version: info.version,
@@ -394,7 +395,7 @@ impl ViewerShell {
                 total_bytes: 0,
             }));
         cx.notify();
-        self.update_download_task = Some(cx.spawn(
+        self.update.update_download_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 loop {
                     cx.background_executor()
@@ -451,7 +452,7 @@ impl ViewerShell {
     }
 
     pub(super) fn cancel_update_download(&mut self, cx: &mut Context<Self>) {
-        if let Some(cancel) = &self.update_cancel {
+        if let Some(cancel) = &self.update.update_cancel {
             cancel.store(true, Ordering::SeqCst);
             cx.notify();
         }
@@ -476,26 +477,26 @@ impl ViewerShell {
                     }));
             }
             UpdateDownloadEvent::Verified { version } => {
-                self.update_cancel = None;
+                self.update.update_cancel = None;
                 if let Some(info) = self
                     .ui_state
                     .update_info
                     .clone()
                     .filter(|info| info.version == version)
                 {
-                    self.set_ready_update(Some(info.clone()));
+                    self.set_verified_update(Some(info.clone()));
                     self.session
                         .on_update_state(UpdateState::ReadyToInstall(info));
                 }
             }
             UpdateDownloadEvent::Failed(err) => {
-                self.update_cancel = None;
-                self.set_ready_update(None);
+                self.update.update_cancel = None;
+                self.set_verified_update(None);
                 self.session.on_update_state(UpdateState::Failed(err));
             }
             UpdateDownloadEvent::Cancelled => {
-                self.update_cancel = None;
-                self.set_ready_update(None);
+                self.update.update_cancel = None;
+                self.set_verified_update(None);
                 if let Some(info) = self.ui_state.update_info.clone() {
                     self.session.on_update_state(UpdateState::Available(info));
                 } else {
@@ -518,11 +519,9 @@ impl ViewerShell {
             })
     }
 
-    pub(super) fn set_ready_update(&self, info: Option<UpdateInfo>) {
-        if let Some(slot) = &self.ready_update
-            && let Ok(mut guard) = slot.lock()
-        {
-            *guard = info;
+    pub(super) fn set_verified_update(&self, info: Option<UpdateInfo>) {
+        if let Some(service) = &self.update_service {
+            service.set_verified_update(info);
         }
     }
 
@@ -530,7 +529,7 @@ impl ViewerShell {
         let Some(info) = self.current_update_info() else {
             return;
         };
-        let Some(apply) = self.apply_update.clone() else {
+        let Some(service) = self.update_service.clone() else {
             self.session.on_update_state(UpdateState::Failed(
                 "Update installer is not available.".to_owned(),
             ));
@@ -538,16 +537,16 @@ impl ViewerShell {
             return;
         };
         let cfg = self.session.config().clone();
-        match apply(&cfg, &info) {
+        match service.apply_update(&cfg, &info) {
             Ok(true) => {
-                self.skip_next_exit_auto_apply = true;
-                self.update_cancel = None;
-                self.set_ready_update(None);
+                self.update.skip_next_exit_auto_apply = true;
+                self.update.update_cancel = None;
+                self.set_verified_update(None);
                 cx.quit();
             }
             Ok(false) => cx.notify(),
             Err(err) => {
-                self.set_ready_update(None);
+                self.set_verified_update(None);
                 self.session.on_update_state(UpdateState::Failed(err));
                 cx.notify();
             }
@@ -555,15 +554,15 @@ impl ViewerShell {
     }
 
     pub(super) fn restart_app_now(&mut self, cx: &mut Context<Self>) {
-        let Some(restart) = self.restart_app.clone() else {
+        let Some(service) = self.update_service.clone() else {
             return;
         };
         let cfg = self.session.config().clone();
-        match restart(&cfg) {
+        match service.restart_app(&cfg) {
             Ok(true) => {
-                self.skip_next_exit_auto_apply = true;
-                self.update_cancel = None;
-                self.set_ready_update(None);
+                self.update.skip_next_exit_auto_apply = true;
+                self.update.update_cancel = None;
+                self.set_verified_update(None);
                 cx.quit();
             }
             Ok(false) => cx.notify(),
@@ -574,26 +573,19 @@ impl ViewerShell {
     }
 
     pub(super) fn try_auto_apply_on_exit(&mut self) -> bool {
-        if std::mem::take(&mut self.skip_next_exit_auto_apply) {
+        if std::mem::take(&mut self.update.skip_next_exit_auto_apply) {
             return false;
         }
-        if !self.auto_apply_on_exit_allowed
+        let Some(service) = self.update_service.clone() else {
+            return false;
+        };
+        if !service.can_auto_apply_on_exit()
             || !self.session.config().update_mode.auto_apply_on_exit()
         {
             return false;
         }
-        let Some(apply) = self.apply_update.clone() else {
-            return false;
-        };
-        let Some(ready_update) = self.ready_update.as_ref() else {
-            return false;
-        };
         let cfg = self.session.config().clone();
-        let Some((info, result)) =
-            attempt_exit_auto_apply(&self.exit_auto_apply_gate, ready_update, |info| {
-                apply(&cfg, info)
-            })
-        else {
+        let Some(result) = service.try_auto_apply_on_exit(&cfg) else {
             return false;
         };
         match result {
@@ -601,10 +593,7 @@ impl ViewerShell {
                 self.session.on_update_state(UpdateState::Idle);
                 true
             }
-            _ => {
-                self.set_ready_update(Some(info));
-                false
-            }
+            _ => false,
         }
     }
 
@@ -663,7 +652,7 @@ impl ViewerShell {
         path: &Path,
         cx: &mut Context<Self>,
     ) {
-        let Some(opener) = &self.animation_opener else {
+        let Some(opener) = &self.media.animation_opener else {
             return;
         };
         let Some(format) = FormatKind::from_path(path) else {
@@ -674,7 +663,7 @@ impl ViewerShell {
         }
         let opener = Arc::clone(opener);
         let path_owned = path.to_path_buf();
-        self.active_anim_probe_task = Some(cx.spawn(
+        self.media_jobs.active_anim_probe_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let opened = cx
                     .background_executor()
@@ -698,7 +687,7 @@ impl ViewerShell {
                         }
                         let delay_ms = first.delay_ms.max(10);
                         let frame_count = hint_count.unwrap_or(2).max(2);
-                        view.active_animation =
+                        view.media_jobs.active_animation =
                             Some(ActiveAnimation::new(id, stream, format, first));
                         let effects = view.session.set_animation_info(id, frame_count, delay_ms);
                         view.apply_effects_opt(effects, None, cx);
@@ -722,7 +711,7 @@ impl ViewerShell {
                 self.finish_decode(slot, id, &path, decoded, decode_ms, cx);
             }
             Err(TryRecvError::Empty) => {
-                let decoder = Arc::clone(&self.decoder);
+                let decoder = Arc::clone(&self.media.decoder);
                 let path_for_bg = path.clone();
                 let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                     let result = cx
@@ -757,7 +746,7 @@ impl ViewerShell {
         path: PathBuf,
         cx: &mut Context<Self>,
     ) {
-        let decoder = Arc::clone(&self.decoder);
+        let decoder = Arc::clone(&self.media.decoder);
         let path_for_bg = path.clone();
         // Latest-wins per slot: assigning a new Task cancels only the stale task for that slot.
         let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
