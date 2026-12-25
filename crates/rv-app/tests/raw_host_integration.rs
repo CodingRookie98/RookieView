@@ -655,8 +655,12 @@ fn real_synthetic_bayer_dng_decodes_end_to_end_and_extracts_metadata() {
     };
     assert_eq!(decoded.format, FormatKind::Raw);
     assert_eq!((decoded.width, decoded.height), (64, 64));
-    assert_eq!(decoded.rgba8.len(), 64 * 64 * 4);
-    assert!(decoded.rgba8.iter().any(|&b| b > 0));
+    assert_eq!(decoded.byte_len(), 64 * 64 * 4);
+    assert!(
+        decoded
+            .as_rgba8()
+            .is_some_and(|pixels| pixels.iter().any(|&b| b > 0))
+    );
 
     let decoded_from_bytes = match decoder.decode_bytes(&dng_bytes, Some(FormatKind::Raw)) {
         Ok(img) => img,
@@ -722,6 +726,6 @@ fn real_synthetic_bayer_dng_decodes_end_to_end_and_extracts_metadata() {
         "real_synthetic_bayer_dng: decoded {}x{} RGBA8 ({} bytes) ok",
         decoded.width,
         decoded.height,
-        decoded.rgba8.len()
+        decoded.byte_len()
     );
 }

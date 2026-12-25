@@ -96,26 +96,56 @@ fn active_animation_streams_and_loops_even_when_frame_count_hint_is_none() {
         .expect("frame 0 present");
     let mut anim = ActiveAnimation::new(LoadId::new(1), stream, FormatKind::Gif, first);
     assert_eq!(anim.frame_seq, 1);
-    assert_eq!(anim.current_frame.as_ref().expect("f0").rgba8[0], 10);
+    assert_eq!(
+        anim.current_frame
+            .as_ref()
+            .and_then(|frame| frame.as_rgba8())
+            .map(|pixels| pixels[0]),
+        Some(10)
+    );
 
     assert_eq!(anim.advance_next(), Some(80));
     assert_eq!(anim.frame_seq, 2);
-    assert_eq!(anim.current_frame.as_ref().expect("f1").rgba8[0], 20);
+    assert_eq!(
+        anim.current_frame
+            .as_ref()
+            .and_then(|frame| frame.as_rgba8())
+            .map(|pixels| pixels[0]),
+        Some(20)
+    );
 
     // EOF loops back via reset() to frame 0
     assert_eq!(anim.advance_next(), Some(40));
     assert_eq!(anim.frame_seq, 3);
-    assert_eq!(anim.current_frame.as_ref().expect("loop f0").rgba8[0], 10);
+    assert_eq!(
+        anim.current_frame
+            .as_ref()
+            .and_then(|frame| frame.as_rgba8())
+            .map(|pixels| pixels[0]),
+        Some(10)
+    );
 
     // Reset restores frame 0
     assert_eq!(anim.reset_to_first(), Some(40));
     assert_eq!(anim.frame_seq, 4);
-    assert_eq!(anim.current_frame.as_ref().expect("reset f0").rgba8[0], 10);
+    assert_eq!(
+        anim.current_frame
+            .as_ref()
+            .and_then(|frame| frame.as_rgba8())
+            .map(|pixels| pixels[0]),
+        Some(10)
+    );
 
     // Seek directly to frame 1 (e.g. AnimPrevFrame / AnimLastFrame)
     assert_eq!(anim.seek_to_frame(1), Some(80));
     assert_eq!(anim.frame_seq, 5);
-    assert_eq!(anim.current_frame.as_ref().expect("seek f1").rgba8[0], 20);
+    assert_eq!(
+        anim.current_frame
+            .as_ref()
+            .and_then(|frame| frame.as_rgba8())
+            .map(|pixels| pixels[0]),
+        Some(20)
+    );
 }
 
 #[test]

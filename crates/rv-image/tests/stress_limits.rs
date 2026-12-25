@@ -52,7 +52,7 @@ fn every_truncation_prefix_is_contained_without_panicking() {
                     assert_eq!(image.format, format, "cut {cut}");
                     assert!(image.width > 0 && image.height > 0, "cut {cut}");
                     let expected_len = u64::from(image.width) * u64::from(image.height) * 4;
-                    assert_eq!(image.rgba8.len() as u64, expected_len, "cut {cut}");
+                    assert_eq!(image.byte_len() as u64, expected_len, "cut {cut}");
                 }
                 Err(ImageError::Decode(_)) | Err(ImageError::TooLarge(_)) => {}
                 Err(other) => panic!("{format:?} cut {cut}: unexpected error variant {other}"),

@@ -103,12 +103,12 @@ pub(crate) fn decode_with_decoder<D: image::ImageDecoder>(
             rgba.len()
         )));
     }
-    Ok(DecodedImage {
-        width: out_width,
-        height: out_height,
-        rgba8: rgba.into_raw(),
+    Ok(DecodedImage::from_rgba8(
+        out_width,
+        out_height,
+        rgba.into_raw(),
         format,
-    })
+    ))
 }
 
 pub(crate) fn validate_tga_header(bytes: &[u8]) -> Result<(), ImageError> {

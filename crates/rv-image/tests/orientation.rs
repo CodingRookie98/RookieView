@@ -39,7 +39,7 @@ fn assert_oriented_blocks(image: &rv_image::DecodedImage, orientation: u8, toler
     assert_eq!(image.width, cols * 16, "orientation {orientation}: width");
     assert_eq!(image.height, rows * 16, "orientation {orientation}: height");
     assert_eq!(
-        image.rgba8.len(),
+        image.byte_len(),
         (image.width as usize) * (image.height as usize) * 4,
         "orientation {orientation}: RGBA buffer length"
     );

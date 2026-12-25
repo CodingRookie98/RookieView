@@ -167,19 +167,25 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
             req.reading_mode,
             req.secondary.is_some(),
         );
+        // T-0b keeps the existing RGBA8 tile path: RGBA8 sources are borrowed zero-copy and
+        // linear RGBA16F sources use the SDR fallback until the linear GPU pipeline lands.
+        let primary_sdr = req.primary.to_rgba8_sdr();
         let primary_src = BorrowedRgbaTileSource {
             width: req.primary.width,
             height: req.primary.height,
-            rgba8: &req.primary.rgba8,
+            rgba8: primary_sdr.as_ref(),
         };
-        let secondary_src = req.secondary.map(|(sec_id, sec_img)| {
+        let secondary_sdr = req
+            .secondary
+            .map(|(sec_id, sec_img)| (sec_id, sec_img, sec_img.to_rgba8_sdr()));
+        let secondary_src = secondary_sdr.as_ref().map(|(sec_id, sec_img, sdr)| {
             (
-                sec_id,
-                sec_img,
+                *sec_id,
+                *sec_img,
                 BorrowedRgbaTileSource {
                     width: sec_img.width,
                     height: sec_img.height,
-                    rgba8: &sec_img.rgba8,
+                    rgba8: sdr.as_ref(),
                 },
             )
         });

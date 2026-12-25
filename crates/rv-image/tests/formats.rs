@@ -217,7 +217,7 @@ fn decoder_contract_suite_roundtrips_all_ten_formats() {
             .unwrap_or_else(|e| panic!("{:?} decode_path: {e}", contract.kind));
         assert_eq!(by_path.format, contract.kind);
         assert_eq!((by_path.width, by_path.height), (16, 16));
-        assert_eq!(by_path.rgba8.len(), 16 * 16 * 4);
+        assert_eq!(by_path.byte_len(), 16 * 16 * 4);
 
         let by_declared = decoder
             .decode_bytes(&encoded, Some(contract.kind))

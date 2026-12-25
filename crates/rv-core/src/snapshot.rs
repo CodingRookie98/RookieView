@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::effects::{ImageAdjustments, ZoomLockState};
 use crate::metadata::ImageMetadata;
 use crate::reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
 use crate::settings::AppConfig;
@@ -149,11 +150,22 @@ pub struct PlaybackSnapshot<'a> {
     pub slideshow: &'a SlideshowState,
 }
 
+/// Session-level visual effects and page-change zoom/scroll locks.
+///
+/// These values are transient session state: they never round-trip through [`AppConfig`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EffectsSnapshot {
+    /// Session-only image color adjustments (persist across page flips, reset by command).
+    pub adjustments: ImageAdjustments,
+    /// Zoom and scroll lock toggles applied when navigating to another image.
+    pub zoom_lock: ZoomLockState,
+}
+
 /// Borrowed read-only projection of [`crate::ViewerSession`] state for UI rendering.
 ///
 /// Persistent preferences are borrowed directly through [`Self::config`], while document,
-/// chrome, update, and playback state are grouped into domain sub-snapshots. The
-/// per-frame page-presentation fields (`state`, `secondary_state`, `display_dimensions`,
+/// chrome, update, playback, and session-effects state are grouped into domain sub-snapshots.
+/// The per-frame page-presentation fields (`state`, `secondary_state`, `display_dimensions`,
 /// `transform`, `viewport`, `fit_policy`, `stretch_small`, `startup_error`, `position`)
 /// remain top-level because both `rv-ui` and external `rv-image` tests read them directly.
 #[derive(Debug, Clone)]
@@ -186,6 +198,8 @@ pub struct ViewSnapshot<'a> {
     pub update: UpdateSnapshot<'a>,
     /// Animation and slideshow playback state.
     pub playback: PlaybackSnapshot<'a>,
+    /// Session-level image adjustments and zoom/scroll locks.
+    pub effects: EffectsSnapshot,
     /// Latest non-intrusive OSD hint, if any.
     pub osd_hint: Option<&'a OsdHint>,
     /// Saved bookmarks.

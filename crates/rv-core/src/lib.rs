@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! rv-core — UI-independent domain models, navigation, viewport math, transform state, and ports.
 
+pub mod color;
 pub mod command;
 pub mod delete;
+pub mod effects;
 pub mod grouping;
 pub mod metadata;
 pub mod natural_sort;
@@ -17,10 +19,15 @@ pub mod transform;
 pub mod update;
 pub mod viewport;
 
+pub use color::{
+    ColorInfo, ColorManagementMode, ColorPrimaries, HdrMetadata, MAX_ICC_PROFILE_BYTES,
+    PixelBuffer, ToneMapOperator, TransferFunction, half_to_f32, rgba16f_to_rgba8_sdr,
+};
 pub use command::{Command, Effect};
 pub use delete::{
     DeleteFileError, effective_delete_mode, plan_delete_effect, requires_delete_confirmation,
 };
+pub use effects::{ColorEffect, ImageAdjustments, ImageFilterKind, ZoomLockState};
 pub use grouping::{
     GroupingPreference, GroupingSettings, LinkedOperationImpact, PairedFormat, PairedGroup,
     PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, collapse_paired_files,
@@ -40,8 +47,8 @@ pub use settings::{
     normalize_photo_folders,
 };
 pub use snapshot::{
-    AnimationState, ChromeSnapshot, DocumentSnapshot, LoadState, OverlayState, PageSlot,
-    PlaybackSnapshot, SlideshowState, UpdateSnapshot, ViewSnapshot,
+    AnimationState, ChromeSnapshot, DocumentSnapshot, EffectsSnapshot, LoadState, OverlayState,
+    PageSlot, PlaybackSnapshot, SlideshowState, UpdateSnapshot, ViewSnapshot,
 };
 pub use transform::ImageTransform;
 pub use update::{
@@ -53,6 +60,7 @@ pub use update::{
 };
 pub use viewport::{MAX_ZOOM, MIN_ZOOM, ViewMode, ViewportState, WHEEL_ZOOM_STEP};
 
+use std::borrow::Cow;
 use std::fmt;
 use std::path::Path;
 
@@ -183,17 +191,75 @@ impl LoadId {
     }
 }
 
-/// Upright decoded image buffer in tightly packed RGBA8 format.
+/// Upright decoded image backed by a single [`PixelBuffer`] and its color interpretation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecodedImage {
     /// Width after EXIF orientation has been applied.
     pub width: u32,
     /// Height after EXIF orientation has been applied.
     pub height: u32,
-    /// Tightly packed, non-premultiplied RGBA8 pixels in row-major order.
-    pub rgba8: Vec<u8>,
+    /// Single owned pixel buffer (`Rgba8` or linear `Rgba16F`, never both).
+    pub pixels: PixelBuffer,
+    /// Color primaries, transfer function, HDR metadata, and embedded ICC profile.
+    pub color: ColorInfo,
     /// Format actually decoded (validated against the declared format).
     pub format: FormatKind,
+}
+
+impl DecodedImage {
+    /// Construct an upright RGBA8 image with default SDR sRGB [`ColorInfo`].
+    pub fn from_rgba8(width: u32, height: u32, rgba8: Vec<u8>, format: FormatKind) -> Self {
+        Self {
+            width,
+            height,
+            pixels: PixelBuffer::Rgba8(rgba8),
+            color: ColorInfo::srgb(),
+            format,
+        }
+    }
+
+    /// Construct an upright linear-light RGBA16F image with linear color metadata.
+    pub fn from_rgba16f(width: u32, height: u32, rgba16f: Vec<u16>, format: FormatKind) -> Self {
+        Self {
+            width,
+            height,
+            pixels: PixelBuffer::Rgba16F(rgba16f),
+            color: ColorInfo {
+                primaries: ColorPrimaries::Bt709,
+                transfer: TransferFunction::Linear,
+                is_hdr: true,
+                ..ColorInfo::srgb()
+            },
+            format,
+        }
+    }
+
+    /// Replace the color metadata attached to this image.
+    pub fn with_color(mut self, color: ColorInfo) -> Self {
+        self.color = color;
+        self
+    }
+
+    /// Borrow tightly packed RGBA8 pixels, or `None` for an `Rgba16F` image.
+    pub fn as_rgba8(&self) -> Option<&[u8]> {
+        self.pixels.as_rgba8()
+    }
+
+    /// Borrow linear RGBA16F words, or `None` for an `Rgba8` image.
+    pub fn as_rgba16f(&self) -> Option<&[u16]> {
+        self.pixels.as_rgba16f()
+    }
+
+    /// Exact byte length of the owned pixel buffer (4 bytes/pixel RGBA8, 8 bytes/pixel RGBA16F).
+    pub fn byte_len(&self) -> usize {
+        self.pixels.byte_len()
+    }
+
+    /// Borrow RGBA8 pixels directly, or derive an SDR RGBA8 fallback from RGBA16F (clamped
+    /// linear light with sRGB OETF) for thumbnails and non-GPU CPU presentation.
+    pub fn to_rgba8_sdr(&self) -> Cow<'_, [u8]> {
+        self.pixels.to_rgba8_sdr()
+    }
 }
 
 /// Structured machine-readable classification for [`ImageError`], enabling localized UI copy.

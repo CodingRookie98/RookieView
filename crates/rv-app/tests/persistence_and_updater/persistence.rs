@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use rv_app::persistence::ConfigStore;
 use rv_app::platform::resolve_app_paths;
 use rv_core::{
-    AppConfig, BookmarkEntry, DeleteMode, EscAction, GroupingPreference, InputProfile,
-    LanguagePreference, NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel,
-    UpdateMode,
+    AppConfig, BookmarkEntry, ColorManagementMode, DeleteMode, EscAction, GroupingPreference,
+    ImageFilterKind, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
+    ThemePreference, ToneMapOperator, UpdateChannel, UpdateMode,
 };
 
 use super::support::TempTestDir;
@@ -378,5 +378,57 @@ fn legacy_config_without_grouping_preference_defaults_jpeg_first_and_roundtrips(
     let saved_raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
     assert_eq!(saved_raw["grouping_preference"], "raw_first");
     assert_eq!(store.load_config(), raw_first);
+    Ok(())
+}
+
+#[test]
+fn legacy_config_without_color_filter_fields_defaults_and_new_fields_roundtrip()
+-> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("v030_color_filter_defaults")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    fs::write(&config_path, r#"{"update_mode":"check_only"}"#)?;
+
+    let store = ConfigStore::new(paths);
+    let loaded = store.load_config();
+    assert_eq!(loaded.color_management_mode, ColorManagementMode::Srgb);
+    assert_eq!(loaded.tone_map_operator, ToneMapOperator::Bt2408);
+    assert_eq!(loaded.image_filter, ImageFilterKind::None);
+
+    // Session-only image adjustments are intentionally absent from AppConfig and config.json.
+    store.save_config(&loaded)?;
+    let saved_default: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved_default["color_management_mode"], "srgb");
+    assert_eq!(saved_default["tone_map_operator"], "bt2408");
+    assert_eq!(saved_default["image_filter"], "none");
+    assert!(saved_default.get("image_adjustments").is_none());
+
+    let custom = AppConfig {
+        color_management_mode: ColorManagementMode::Monitor,
+        tone_map_operator: ToneMapOperator::Reinhard,
+        image_filter: ImageFilterKind::SoftenAndSharpen,
+        ..loaded
+    };
+    store.save_config(&custom)?;
+    let saved_custom: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved_custom["color_management_mode"], "monitor");
+    assert_eq!(saved_custom["tone_map_operator"], "reinhard");
+    assert_eq!(saved_custom["image_filter"], "soften_and_sharpen");
+    assert_eq!(store.load_config(), custom);
+
+    let clip_off = AppConfig {
+        color_management_mode: ColorManagementMode::Off,
+        tone_map_operator: ToneMapOperator::Clip,
+        image_filter: ImageFilterKind::Soften,
+        ..custom
+    };
+    store.save_config(&clip_off)?;
+    let saved_clip: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved_clip["color_management_mode"], "off");
+    assert_eq!(saved_clip["tone_map_operator"], "clip");
+    assert_eq!(saved_clip["image_filter"], "soften");
+    assert_eq!(store.load_config(), clip_off);
     Ok(())
 }

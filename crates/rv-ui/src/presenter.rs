@@ -342,12 +342,7 @@ mod tests {
     }
 
     fn sample_decoded() -> DecodedImage {
-        DecodedImage {
-            width: 2,
-            height: 2,
-            rgba8: vec![255; 16],
-            format: FormatKind::Png,
-        }
+        DecodedImage::from_rgba8(2, 2, vec![255; 16], FormatKind::Png)
     }
 
     #[test]

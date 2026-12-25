@@ -11,7 +11,7 @@
 //! * Formats are identified by magic bytes (with TGA footer/header validation) and must agree
 //!   with the declared format. `decode_path` derives the declared format from the file
 //!   extension; `decode_bytes` takes it as an argument (or sniffs it when `None`).
-//! * EXIF orientation is applied before returning, so `width`, `height`, and `rgba8`
+//! * EXIF orientation is applied before returning, so `width`, `height`, and `pixels`
 //!   describe the upright image.
 //! * Resource limits (see the `MAX_*` constants) are enforced before pixel decoding;
 //!   violations return [`ImageError::TooLarge`]. Decoder panics on malformed input are
@@ -38,7 +38,7 @@ pub use rv_core::{
     AnimatedImageStream, AnimationFrame, AnimationOpener, DecodedImage, FormatKind, ImageDecoder,
     ImageError, ImageMetadata, ImageTransform, MetadataExtractor,
 };
-pub use transform::{transform_decoded, transform_rgba8};
+pub use transform::{transform_decoded, transform_rgba8, transform_rgba16f};
 
 /// Default [`ImageDecoder`] implementation backed by the [`codecs::CodecRegistry`] pipeline.
 #[derive(Debug, Default, Clone, Copy)]
@@ -297,7 +297,10 @@ mod tests {
         let out = decode_bytes(buf.get_ref(), Some(FormatKind::Png)).unwrap();
         assert_eq!((out.width, out.height), (2, 1));
         assert_eq!(out.format, FormatKind::Png);
-        assert_eq!(&out.rgba8[..4], &[255, 0, 0, 255]);
+        assert_eq!(
+            out.as_rgba8().map(|pixels| &pixels[..4]),
+            Some(&[255, 0, 0, 255][..])
+        );
     }
 
     #[test]

@@ -4,6 +4,8 @@
 use std::path::PathBuf;
 
 use crate::LoadId;
+use crate::color::{ColorManagementMode, ToneMapOperator};
+use crate::effects::{ImageAdjustments, ImageFilterKind};
 use crate::grouping::GroupingPreference;
 use crate::reading::{FitPolicy, OsdHint, ReadingMode, SortOrder};
 use crate::settings::{
@@ -65,12 +67,28 @@ pub enum Command {
     SetFitPolicy(FitPolicy),
     /// Toggle stretching images smaller than the viewport in fit modes.
     ToggleStretchSmall,
+    /// Toggle preserving the current zoom level across page changes (`Ctrl+K`).
+    ToggleFixZoomLevel,
+    /// Toggle preserving the current pan offset (clamped) across page changes.
+    ToggleFixScrollPosition,
     /// Set the single/dual-page reading mode.
     SetReadingMode(ReadingMode),
     /// Toggle whether page 0 is shown alone as a cover in dual-page modes.
     ToggleCoverSeparate,
     /// Set the GPU resampling filter kind.
     SetResampleFilter(ResampleFilterKind),
+    /// Set and persist the spatial image filter kind.
+    SetImageFilter(ImageFilterKind),
+    /// Set and persist the ICC color management mode.
+    SetColorManagementMode(ColorManagementMode),
+    /// Cycle `Off -> Srgb -> Monitor -> Off` and persist the ICC color management mode.
+    CycleColorManagementMode,
+    /// Set and persist the HDR to SDR tone-mapping operator.
+    SetToneMapOperator(ToneMapOperator),
+    /// Replace the session-only image adjustments (clamped; never persisted to `AppConfig`).
+    SetImageAdjustments(ImageAdjustments),
+    /// Reset all session-only image adjustments back to identity.
+    ResetImageAdjustments,
     /// Rotate the image 90 degrees clockwise.
     RotateCw,
     /// Rotate the image 90 degrees counter-clockwise.

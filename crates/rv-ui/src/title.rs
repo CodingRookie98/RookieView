@@ -63,12 +63,12 @@ mod tests {
         let Effect::Decode { id, .. } = effects[0] else {
             panic!("expected decode effect");
         };
-        let image = Arc::new(DecodedImage {
-            width: 640,
-            height: 480,
-            rgba8: vec![0; 640 * 480 * 4],
-            format: FormatKind::Png,
-        });
+        let image = Arc::new(DecodedImage::from_rgba8(
+            640,
+            480,
+            vec![0; 640 * 480 * 4],
+            FormatKind::Png,
+        ));
         assert!(session.on_decoded(id, Ok(image)));
         session.dispatch(Command::ViewZoomTo(2.0));
 

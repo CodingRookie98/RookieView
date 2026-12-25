@@ -11,12 +11,12 @@ use rv_core::{
 
 fn make_image(width: u32, height: u32) -> Arc<DecodedImage> {
     let pixel_count = (width as usize) * (height as usize) * 4;
-    Arc::new(DecodedImage {
+    Arc::new(DecodedImage::from_rgba8(
         width,
         height,
-        rgba8: vec![0; pixel_count],
-        format: FormatKind::Png,
-    })
+        vec![0; pixel_count],
+        FormatKind::Png,
+    ))
 }
 
 fn make_list(names: &[&str], current: Option<usize>) -> DocumentList {

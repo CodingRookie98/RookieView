@@ -338,7 +338,7 @@ fn table_driven_new_formats_decode_all_positive_samples_consistently() {
                 "{label}: dimensions"
             );
             assert_eq!(
-                declared.rgba8.len(),
+                declared.byte_len(),
                 (sample.width as usize) * (sample.height as usize) * 4,
                 "{label}: RGBA buffer length"
             );
@@ -422,7 +422,7 @@ fn truncated_prefixes_across_new_formats_never_escape_as_panics() {
                 Ok(image) => {
                     assert_eq!(image.format, contract.kind);
                     assert_eq!(
-                        image.rgba8.len(),
+                        image.byte_len(),
                         (image.width as usize) * (image.height as usize) * 4
                     );
                 }
@@ -749,7 +749,15 @@ fn hdr_exr_jxl_jp2_pcx_avif_pixel_smoke() {
     );
     let pat_jp2 = decode_path(&fixture("good/jp2/pat32_32x24.jp2")).expect("jp2 pat");
     assert_eq!((pat_jp2.width, pat_jp2.height), (32, 24));
-    assert!(pat_jp2.rgba8.as_chunks::<4>().0.iter().any(|p| p[3] == 255));
+    assert!(
+        pat_jp2
+            .as_rgba8()
+            .expect("jp2 RGBA8")
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] == 255)
+    );
 
     // PCX: 8-bit 3-plane RGB decodes losslessly to RGB6.
     let pcx = decode_path(&fixture("good/pcx/rgb6_3x2.pcx")).expect("pcx");
@@ -773,13 +781,23 @@ fn hdr_exr_jxl_jp2_pcx_avif_pixel_smoke() {
     let avif = decode_path(&fixture("good/avif/pat32_32x24.avif")).expect("avif");
     assert_eq!((avif.width, avif.height), (32, 24));
     assert!(
-        avif.rgba8.as_chunks::<4>().0.iter().all(|p| p[3] == 255),
+        avif.as_rgba8()
+            .expect("avif RGBA8")
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| p[3] == 255),
         "avif alpha opaque"
     );
     let mut first = [0u8; 4];
-    first.copy_from_slice(&avif.rgba8[0..4]);
+    first.copy_from_slice(&avif.as_rgba8().expect("avif RGBA8")[0..4]);
     assert!(
-        avif.rgba8.as_chunks::<4>().0.iter().any(|p| *p != first),
+        avif.as_rgba8()
+            .expect("avif RGBA8")
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| *p != first),
         "avif lossy output should contain varied pixels"
     );
 }

@@ -98,10 +98,11 @@ fn make_thumbnail(
     }
     let source_pixels = u64::from(image.width).checked_mul(u64::from(image.height))?;
     let source_len = usize::try_from(source_pixels.checked_mul(4)?).ok()?;
-    if image.rgba8.len() != source_len {
+    let rgba8 = image.to_rgba8_sdr();
+    if rgba8.len() != source_len {
         return None;
     }
-    let rgba8 = downsample_rgba8(&image.rgba8, image.width, image.height, width, height);
+    let rgba8 = downsample_rgba8(&rgba8, image.width, image.height, width, height);
     Some(Arc::new(ThumbnailImage {
         width,
         height,
@@ -907,12 +908,12 @@ mod tests {
         let pool = ThumbnailPool::new(1024 * 1024).with_raw_thumbnail_decoder(Arc::new(
             move |_path, _limits| {
                 raw_calls_cb.fetch_add(1, Ordering::SeqCst);
-                Ok(DecodedImage {
-                    width: 4,
-                    height: 2,
-                    rgba8: [255, 0, 0, 255].repeat(8),
-                    format: FormatKind::Raw,
-                })
+                Ok(DecodedImage::from_rgba8(
+                    4,
+                    2,
+                    [255, 0, 0, 255].repeat(8),
+                    FormatKind::Raw,
+                ))
             },
         ));
 

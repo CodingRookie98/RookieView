@@ -423,12 +423,12 @@ impl ActiveAnimation {
         format: FormatKind,
         first_frame: rv_core::AnimationFrame,
     ) -> Self {
-        let decoded = Arc::new(DecodedImage {
-            width: first_frame.width,
-            height: first_frame.height,
-            rgba8: first_frame.rgba8.to_vec(),
+        let decoded = Arc::new(DecodedImage::from_rgba8(
+            first_frame.width,
+            first_frame.height,
+            first_frame.rgba8.to_vec(),
             format,
-        });
+        ));
         Self {
             load_id,
             stream,
@@ -451,12 +451,12 @@ impl ActiveAnimation {
             Err(_) => None,
         }?;
         let delay_ms = next.delay_ms.max(10);
-        self.current_frame = Some(Arc::new(DecodedImage {
-            width: next.width,
-            height: next.height,
-            rgba8: next.rgba8.to_vec(),
-            format: self.format,
-        }));
+        self.current_frame = Some(Arc::new(DecodedImage::from_rgba8(
+            next.width,
+            next.height,
+            next.rgba8.to_vec(),
+            self.format,
+        )));
         self.frame_seq = self.frame_seq.wrapping_add(1);
         Some(delay_ms)
     }
@@ -486,12 +486,12 @@ impl ActiveAnimation {
         }
         let frame = chosen?;
         let delay_ms = frame.delay_ms.max(10);
-        self.current_frame = Some(Arc::new(DecodedImage {
-            width: frame.width,
-            height: frame.height,
-            rgba8: frame.rgba8.to_vec(),
-            format: self.format,
-        }));
+        self.current_frame = Some(Arc::new(DecodedImage::from_rgba8(
+            frame.width,
+            frame.height,
+            frame.rgba8.to_vec(),
+            self.format,
+        )));
         self.frame_seq = self.frame_seq.wrapping_add(1);
         Some(delay_ms)
     }

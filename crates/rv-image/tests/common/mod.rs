@@ -46,14 +46,21 @@ pub fn rgba_at(image: &DecodedImage, x: u32, y: u32) -> [u8; 4] {
         image.height
     );
     let offset = ((y as usize) * (image.width as usize) + (x as usize)) * 4;
-    let pixel = &image.rgba8[offset..offset + 4];
+    let pixel = &rgba8_bytes(image)[offset..offset + 4];
     [pixel[0], pixel[1], pixel[2], pixel[3]]
 }
 
+fn rgba8_bytes(image: &DecodedImage) -> &[u8] {
+    image
+        .as_rgba8()
+        .unwrap_or_else(|| panic!("expected RGBA8 decoded image, got RGBA16F"))
+}
+
 pub fn assert_pixels_exact(image: &DecodedImage, expected: &[[u8; 4]]) {
-    assert_eq!(image.rgba8.len(), expected.len() * 4, "RGBA buffer length");
+    let pixels = rgba8_bytes(image);
+    assert_eq!(pixels.len(), expected.len() * 4, "RGBA buffer length");
     for (index, want) in expected.iter().enumerate() {
-        let got = &image.rgba8[index * 4..index * 4 + 4];
+        let got = &pixels[index * 4..index * 4 + 4];
         assert_eq!(got, want.as_slice(), "pixel {index} mismatch");
     }
 }

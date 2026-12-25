@@ -10,14 +10,15 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::command::{Command, Effect};
+use crate::effects::ImageAdjustments;
 use crate::metadata::ImageMetadata;
 use crate::navigation::NavOutcome;
 use crate::ports::DateTakenProvider;
 use crate::reading::{BookmarkEntry, OsdHint, ReadingMode, SortOrder};
 use crate::settings::{AppConfig, NavBoundaryPolicy, normalize_photo_folders};
 pub use crate::snapshot::{
-    AnimationState, ChromeSnapshot, DocumentSnapshot, LoadState, OverlayState, PageSlot,
-    PlaybackSnapshot, SlideshowState, UpdateSnapshot, ViewSnapshot,
+    AnimationState, ChromeSnapshot, DocumentSnapshot, EffectsSnapshot, LoadState, OverlayState,
+    PageSlot, PlaybackSnapshot, SlideshowState, UpdateSnapshot, ViewSnapshot,
 };
 use crate::update::UpdateState;
 use crate::{DecodedImage, DocumentList, ImageError, ImageTransform, LoadId, ViewportState};
@@ -70,6 +71,7 @@ pub struct ViewerSession {
     startup_error: Option<String>,
     transform: ImageTransform,
     viewport: ViewportState,
+    image_adjustments: ImageAdjustments,
     next_load_id: LoadId,
     config: AppConfig,
     emit_metadata_on_load: bool,
@@ -97,6 +99,7 @@ impl ViewerSession {
             startup_error: None,
             transform: ImageTransform::default(),
             viewport: ViewportState::default(),
+            image_adjustments: ImageAdjustments::default(),
             next_load_id: LoadId::new(1),
             config: AppConfig {
                 nav_boundary: NavBoundaryPolicy::Wrap,
@@ -165,6 +168,11 @@ impl ViewerSession {
     /// Borrow the active [`AppConfig`].
     pub fn config(&self) -> &AppConfig {
         &self.config
+    }
+
+    /// Return the session-only image adjustments (never persisted to [`AppConfig`]).
+    pub fn image_adjustments(&self) -> ImageAdjustments {
+        self.image_adjustments
     }
 
     /// Replace the in-memory bookmark list (for example after loading from disk).
@@ -266,6 +274,38 @@ impl ViewerSession {
             }
             Command::SetResampleFilter(filter) => {
                 self.config.resample_filter = filter;
+                Vec::new()
+            }
+            Command::SetImageFilter(filter) => {
+                self.config.image_filter = filter;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetColorManagementMode(mode) => {
+                self.config.color_management_mode = mode;
+                vec![Effect::PersistConfig]
+            }
+            Command::CycleColorManagementMode => {
+                self.config.color_management_mode = self.config.color_management_mode.next();
+                vec![Effect::PersistConfig]
+            }
+            Command::SetToneMapOperator(operator) => {
+                self.config.tone_map_operator = operator;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetImageAdjustments(adjustments) => {
+                self.image_adjustments = adjustments.clamped();
+                Vec::new()
+            }
+            Command::ResetImageAdjustments => {
+                self.image_adjustments = ImageAdjustments::default();
+                Vec::new()
+            }
+            Command::ToggleFixZoomLevel => {
+                self.viewport.toggle_fix_zoom_level();
+                Vec::new()
+            }
+            Command::ToggleFixScrollPosition => {
+                self.viewport.toggle_fix_scroll_position();
                 Vec::new()
             }
             Command::RotateCw
@@ -608,6 +648,10 @@ impl ViewerSession {
             playback: PlaybackSnapshot {
                 animation: &self.aux.animation,
                 slideshow: &self.aux.slideshow,
+            },
+            effects: EffectsSnapshot {
+                adjustments: self.image_adjustments,
+                zoom_lock: self.viewport.zoom_lock(),
             },
             osd_hint: self.aux.osd_hint.as_ref(),
             bookmarks: &self.aux.bookmarks,

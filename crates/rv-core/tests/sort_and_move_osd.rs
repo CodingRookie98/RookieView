@@ -79,12 +79,12 @@ fn make_list(names: &[&str], current: Option<usize>) -> DocumentList {
 }
 
 fn make_image(width: u32, height: u32) -> Arc<DecodedImage> {
-    Arc::new(DecodedImage {
+    Arc::new(DecodedImage::from_rgba8(
         width,
         height,
-        rgba8: vec![0; (width as usize) * (height as usize) * 4],
-        format: FormatKind::Png,
-    })
+        vec![0; (width as usize) * (height as usize) * 4],
+        FormatKind::Png,
+    ))
 }
 
 #[test]

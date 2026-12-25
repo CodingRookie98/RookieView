@@ -235,12 +235,12 @@ fn dual_page_session_and_presenter_keep_primary_and_secondary_distinct() {
         .collect();
     assert_eq!(ids.len(), 2);
 
-    let img = Arc::new(DecodedImage {
-        width: 4,
-        height: 4,
-        rgba8: vec![255; 64],
-        format: FormatKind::Png,
-    });
+    let img = Arc::new(DecodedImage::from_rgba8(
+        4,
+        4,
+        vec![255; 64],
+        FormatKind::Png,
+    ));
     assert!(session.on_decoded(ids[0], Ok(Arc::clone(&img))));
     assert!(session.on_secondary_decoded(ids[1], Ok(Arc::clone(&img))));
 

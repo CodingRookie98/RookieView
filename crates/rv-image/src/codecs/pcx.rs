@@ -98,12 +98,12 @@ pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage,
         }
     }
 
-    Ok(DecodedImage {
-        width: width_u32,
-        height: height_u32,
+    Ok(DecodedImage::from_rgba8(
+        width_u32,
+        height_u32,
         rgba8,
-        format: FormatKind::Pcx,
-    })
+        FormatKind::Pcx,
+    ))
 }
 
 pub(crate) fn probe_header(bytes: &[u8]) -> HeaderInfo {

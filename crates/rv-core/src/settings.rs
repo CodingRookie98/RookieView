@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use crate::color::{ColorManagementMode, ToneMapOperator};
+use crate::effects::ImageFilterKind;
 use crate::grouping::GroupingPreference;
 use crate::update::{UpdateChannel, UpdateMode};
 
@@ -95,6 +97,12 @@ pub struct AppConfig {
     pub esc_action: EscAction,
     pub nav_boundary: NavBoundaryPolicy,
     pub resample_filter: ResampleFilterKind,
+    /// Persisted spatial image filter preference (Soften / Soften+Sharpen).
+    pub image_filter: ImageFilterKind,
+    /// Persisted ICC color management mode.
+    pub color_management_mode: ColorManagementMode,
+    /// Persisted HDR to SDR tone-mapping operator.
+    pub tone_map_operator: ToneMapOperator,
     pub gpu_tile_budget_mib: u32,
     pub prefetch_budget_mib: u32,
     pub update_mode: UpdateMode,
@@ -124,6 +132,9 @@ impl Default for AppConfig {
             esc_action: EscAction::default(),
             nav_boundary: NavBoundaryPolicy::default(),
             resample_filter: ResampleFilterKind::default(),
+            image_filter: ImageFilterKind::default(),
+            color_management_mode: ColorManagementMode::default(),
+            tone_map_operator: ToneMapOperator::default(),
             gpu_tile_budget_mib: 256,
             prefetch_budget_mib: 192,
             update_mode: UpdateMode::default(),

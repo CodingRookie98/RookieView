@@ -18,8 +18,9 @@ pub fn rgba_to_bgra_in_place(bytes: &mut [u8]) {
 
 /// Build a GPUI [`RenderImage`] from a [`DecodedImage`] and [`ImageTransform`].
 ///
-/// When `transform.is_identity()` is true, `transformer` is skipped and the pixel slice is
-/// cloned once before swapping RGBA -> BGRA in-place.
+/// RGBA8 pixels are used zero-copy (cloned once); linear RGBA16F images are converted through the
+/// SDR fallback first. When `transform.is_identity()` is true, `transformer` is skipped and the
+/// pixel slice is cloned once before swapping RGBA -> BGRA in-place.
 ///
 /// # Errors
 ///
@@ -44,19 +45,21 @@ where
             ))
         })?;
 
-    if image.rgba8.len() != expected {
+    let sdr = image.to_rgba8_sdr();
+    let source = sdr.as_ref();
+    if source.len() != expected {
         return Err(ImageError::Decode(format!(
             "invalid RGBA buffer length for {}x{}: expected {expected} bytes, got {}",
             image.width,
             image.height,
-            image.rgba8.len()
+            source.len()
         )));
     }
 
     let (out_w, out_h, mut bytes) = if transform.is_identity() {
-        (image.width, image.height, image.rgba8.clone())
+        (image.width, image.height, source.to_vec())
     } else {
-        transformer(transform, image.width, image.height, &image.rgba8)?
+        transformer(transform, image.width, image.height, source)?
     };
 
     rgba_to_bgra_in_place(&mut bytes);
@@ -120,12 +123,8 @@ mod tests {
 
     #[test]
     fn build_render_image_applies_non_identity_transform_via_callback() {
-        let decoded = DecodedImage {
-            width: 2,
-            height: 1,
-            rgba8: vec![255, 0, 0, 255, 0, 255, 0, 255],
-            format: FormatKind::Png,
-        };
+        let decoded =
+            DecodedImage::from_rgba8(2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255], FormatKind::Png);
         let mut transform = ImageTransform::new();
         transform.rotate_cw();
         let mut called = false;
@@ -147,12 +146,7 @@ mod tests {
 
     #[test]
     fn render_image_cache_reuses_same_id_and_transform_and_invalidates_on_change() {
-        let decoded = DecodedImage {
-            width: 1,
-            height: 1,
-            rgba8: vec![1, 2, 3, 255],
-            format: FormatKind::Png,
-        };
+        let decoded = DecodedImage::from_rgba8(1, 1, vec![1, 2, 3, 255], FormatKind::Png);
         let mut cache = RenderImageCache::default();
         let id1 = LoadId::new(1);
         let id2 = LoadId::new(2);
@@ -183,16 +177,25 @@ mod tests {
 
     #[test]
     fn build_render_image_rejects_invalid_buffer_length() {
-        let bad = DecodedImage {
-            width: 2,
-            height: 2,
-            rgba8: vec![0; 4],
-            format: FormatKind::Png,
-        };
+        let bad = DecodedImage::from_rgba8(2, 2, vec![0; 4], FormatKind::Png);
         let err = build_render_image(&bad, ImageTransform::new(), |_, w, h, b| {
             Ok((w, h, b.to_vec()))
         })
         .expect_err("short buffer should fail");
         assert!(matches!(err, ImageError::Decode(_)));
+    }
+
+    #[test]
+    fn build_render_image_uses_sdr_fallback_for_rgba16f() {
+        let decoded =
+            DecodedImage::from_rgba16f(1, 1, vec![0x3c00, 0x0000, 0x0000, 0x3c00], FormatKind::Hdr);
+        let render = build_render_image(&decoded, ImageTransform::new(), |_, _, _, _| {
+            panic!("identity transform must not invoke the transformer")
+        })
+        .expect("RGBA16F fallback should build a RenderImage");
+        assert_eq!(
+            render.size(0),
+            gpui::size(gpui::DevicePixels(1), gpui::DevicePixels(1))
+        );
     }
 }

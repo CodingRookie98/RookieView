@@ -5,6 +5,7 @@
 //! logical-pixel offset of the displayed image's top-left corner relative to the viewport's
 //! top-left corner; `zoom` is the absolute scale relative to original image pixels (`1.0 = 1:1`).
 
+use crate::effects::ZoomLockState;
 use crate::reading::FitPolicy;
 
 /// Lower bound for manual zoom (absolute scale, 5%).
@@ -34,6 +35,9 @@ pub struct ViewportState {
     mode: ViewMode,
     fit_policy: FitPolicy,
     stretch_small: bool,
+    zoom_lock: ZoomLockState,
+    pending_fix_zoom: Option<f32>,
+    pending_fix_offset: Option<(f32, f32)>,
 }
 
 impl Default for ViewportState {
@@ -56,6 +60,9 @@ impl ViewportState {
             mode: ViewMode::Fit,
             fit_policy: FitPolicy::FitWindow,
             stretch_small: true,
+            zoom_lock: ZoomLockState::default(),
+            pending_fix_zoom: None,
+            pending_fix_offset: None,
         }
     }
 
@@ -77,8 +84,29 @@ impl ViewportState {
         self.stretch_small
     }
 
+    /// Return the active page-change zoom/scroll lock toggles.
+    pub fn zoom_lock(&self) -> ZoomLockState {
+        self.zoom_lock
+    }
+
+    /// Replace the page-change zoom/scroll lock toggles.
+    pub fn set_zoom_lock(&mut self, zoom_lock: ZoomLockState) {
+        self.zoom_lock = zoom_lock;
+    }
+
+    /// Toggle preserving the current zoom level across page changes (`Ctrl+K`).
+    pub fn toggle_fix_zoom_level(&mut self) {
+        self.zoom_lock.fix_zoom_level = !self.zoom_lock.fix_zoom_level;
+    }
+
+    /// Toggle preserving the current pan offset (clamped) across page changes.
+    pub fn toggle_fix_scroll_position(&mut self) {
+        self.zoom_lock.fix_scroll_position = !self.zoom_lock.fix_scroll_position;
+    }
+
     /// Update [`FitPolicy`] and immediately apply it to the current image.
     pub fn set_fit_policy(&mut self, policy: FitPolicy) {
+        self.clear_pending_restore();
         self.fit_policy = policy;
         match policy {
             FitPolicy::FitWindow | FitPolicy::FitWidth | FitPolicy::FitHeight => {
@@ -138,13 +166,37 @@ impl ViewportState {
         self.view_w.is_finite() && self.view_h.is_finite() && self.view_w > 0.0 && self.view_h > 0.0
     }
 
-    /// Reset to [`ViewMode::Fit`] for a newly loaded image, discarding any prior `Free` zoom/pan.
+    /// Clear any not-yet-applied page-change zoom or scroll restoration.
+    fn clear_pending_restore(&mut self) {
+        self.pending_fix_zoom = None;
+        self.pending_fix_offset = None;
+    }
+
+    /// Reset viewport presentation for a newly loaded image.
+    ///
+    /// Without locks this returns to [`ViewMode::Fit`] and discards prior `Free` zoom/pan. With
+    /// [`ZoomLockState::fix_zoom_level`] the previous zoom is preserved (centered on the new
+    /// image); with [`ZoomLockState::fix_scroll_position`] the previous offset is restored and
+    /// clamped to the new image's bounds when [`Self::set_image`] receives its dimensions.
     pub fn reset_for_new_image(&mut self, image_w: u32, image_h: u32) {
-        if matches!(self.fit_policy, FitPolicy::Free | FitPolicy::ActualSize) {
-            self.fit_policy = FitPolicy::FitWindow;
+        let had_image = self.valid_image();
+        let prev_zoom = self.zoom;
+        let prev_offset = (self.offset_x, self.offset_y);
+        let preserve_zoom =
+            self.zoom_lock.fix_zoom_level && had_image && prev_zoom.is_finite() && prev_zoom > 0.0;
+        let preserve_scroll = self.zoom_lock.fix_scroll_position && had_image && self.valid_view();
+        self.pending_fix_zoom = preserve_zoom.then_some(prev_zoom);
+        self.pending_fix_offset = preserve_scroll.then_some(prev_offset);
+        if preserve_zoom {
+            self.mode = ViewMode::Free;
+            self.fit_policy = FitPolicy::Free;
+        } else {
+            if matches!(self.fit_policy, FitPolicy::Free | FitPolicy::ActualSize) {
+                self.fit_policy = FitPolicy::FitWindow;
+            }
+            self.mode = ViewMode::Fit;
+            self.zoom = 1.0;
         }
-        self.mode = ViewMode::Fit;
-        self.zoom = 1.0;
         self.offset_x = 0.0;
         self.offset_y = 0.0;
         self.set_image(image_w, image_h);
@@ -155,14 +207,33 @@ impl ViewportState {
         self.image_w = image_w;
         self.image_h = image_h;
         if !self.valid_image() {
-            self.zoom = 1.0;
-            self.offset_x = 0.0;
-            self.offset_y = 0.0;
+            if self.pending_fix_zoom.is_none() {
+                self.zoom = 1.0;
+            }
+            if self.pending_fix_offset.is_none() {
+                self.offset_x = 0.0;
+                self.offset_y = 0.0;
+            }
             return;
         }
         match self.mode {
-            ViewMode::Fit => self.apply_fit(),
-            ViewMode::Free => self.center(),
+            ViewMode::Fit => {
+                self.pending_fix_zoom = None;
+                self.apply_fit();
+            }
+            ViewMode::Free => {
+                if let Some(zoom) = self.pending_fix_zoom.take() {
+                    self.zoom = zoom;
+                }
+                self.center();
+            }
+        }
+        if let Some((offset_x, offset_y)) = self.pending_fix_offset.take()
+            && self.valid_view()
+        {
+            self.offset_x = offset_x;
+            self.offset_y = offset_y;
+            self.clamp_offsets();
         }
     }
 
@@ -286,6 +357,7 @@ impl ViewportState {
         if (new_zoom - self.zoom).abs() < 1e-6 {
             return false;
         }
+        self.clear_pending_restore();
         let img_x = (cursor_x - self.offset_x) / self.zoom;
         let img_y = (cursor_y - self.offset_y) / self.zoom;
         self.zoom = new_zoom;
@@ -518,5 +590,111 @@ mod tests {
         assert!(!v.zoom_at(0.0, 500.0, 400.0));
         assert!(!v.zoom_at(1.0, f32::NAN, 400.0));
         approx(v.zoom(), 2.5);
+    }
+
+    #[test]
+    fn zoom_fine_pct_steps_one_percent_keeps_anchor_and_clamps() {
+        let mut v = ViewportState::new();
+        v.set_viewport_size(1000.0, 800.0);
+        v.set_image(1000, 800);
+        v.actual_size();
+        let (cx, cy) = (640.0, 300.0);
+        let before = (
+            (cx - v.offset().0) / v.zoom(),
+            (cy - v.offset().1) / v.zoom(),
+        );
+        assert!(v.zoom_fine_pct(1, cx, cy));
+        assert!((v.zoom() - 1.01).abs() < 1e-5);
+        let after = (
+            (cx - v.offset().0) / v.zoom(),
+            (cy - v.offset().1) / v.zoom(),
+        );
+        approx(before.0, after.0);
+        approx(before.1, after.1);
+        assert!(v.zoom_fine_pct(-1, cx, cy));
+        assert!((v.zoom() - 1.0).abs() < 1e-5);
+        assert!(v.zoom_to(0.05, cx, cy));
+        assert!(!v.zoom_fine_pct(-1, cx, cy));
+        assert!(v.zoom_to(120.0, cx, cy));
+        assert!(!v.zoom_fine_pct(1, cx, cy));
+        assert_eq!(v.mode(), ViewMode::Free);
+        assert!((v.zoom() - MAX_ZOOM).abs() < 1e-4);
+    }
+
+    #[test]
+    fn fix_zoom_level_preserves_zoom_across_page_change_and_centers_new_image() {
+        let mut v = ViewportState::new();
+        v.set_viewport_size(1000.0, 800.0);
+        v.set_image(4000, 3000);
+        v.actual_size();
+        assert!(v.zoom_to(2.0, 500.0, 400.0));
+        approx(v.zoom(), 2.0);
+        assert_eq!(v.mode(), ViewMode::Free);
+
+        v.toggle_fix_zoom_level();
+        assert!(v.zoom_lock().fix_zoom_level);
+        v.reset_for_new_image(0, 0);
+        approx(v.zoom(), 2.0);
+        assert_eq!(v.mode(), ViewMode::Free);
+        v.set_image(2000, 1600);
+        approx(v.zoom(), 2.0);
+        assert_eq!(v.mode(), ViewMode::Free);
+        assert_eq!(v.fit_policy(), FitPolicy::Free);
+        // 2000x1600 at 200% is 4000x3200, centered inside the 1000x800 viewport.
+        approx(v.offset().0, -1500.0);
+        approx(v.offset().1, -1200.0);
+
+        // Turning the lock off restores the legacy fit-on-page-change behavior.
+        v.toggle_fix_zoom_level();
+        assert!(!v.zoom_lock().fix_zoom_level);
+        v.reset_for_new_image(0, 0);
+        v.set_image(2000, 1600);
+        assert_eq!(v.mode(), ViewMode::Fit);
+        approx(v.zoom(), 0.5);
+        approx(v.offset().0, 0.0);
+        approx(v.offset().1, 0.0);
+    }
+
+    #[test]
+    fn fix_scroll_position_preserves_offset_and_clamps_to_new_image_bounds() {
+        let mut v = ViewportState::new();
+        v.set_viewport_size(1000.0, 800.0);
+        v.set_image(4000, 3000);
+        v.actual_size();
+        v.set_zoom_lock(ZoomLockState {
+            fix_zoom_level: true,
+            fix_scroll_position: true,
+        });
+        assert!(v.zoom_lock().fix_scroll_position);
+        // Zoom 2x inside a 2000x1600 page: display is 4000x3200, pan to (-1100, -800).
+        v.reset_for_new_image(0, 0);
+        v.set_image(2000, 1600);
+        v.actual_size();
+        v.toggle_fix_scroll_position();
+        assert!(!v.zoom_lock().fix_scroll_position);
+        v.toggle_fix_scroll_position();
+        assert!(v.zoom_lock().fix_scroll_position);
+        assert!(v.zoom_to(2.0, 500.0, 400.0));
+        assert!(v.pan_by(400.0, 400.0));
+        let saved = v.offset();
+        approx(saved.0, -1100.0);
+        approx(saved.1, -800.0);
+
+        // Next page at 200% (2000x1600) keeps the saved offset inside legal bounds.
+        v.reset_for_new_image(0, 0);
+        v.set_image(2000, 1600);
+        approx(v.zoom(), 2.0);
+        approx(v.offset().0, -1100.0);
+        approx(v.offset().1, -800.0);
+
+        // Push to the far corner, then page to a smaller image: offset clamps to the new bounds.
+        assert!(v.pan_by(-10_000.0, -10_000.0));
+        approx(v.offset().0, -3000.0);
+        approx(v.offset().1, -2400.0);
+        v.reset_for_new_image(0, 0);
+        v.set_image(1000, 800);
+        approx(v.zoom(), 2.0);
+        approx(v.offset().0, -1000.0);
+        approx(v.offset().1, -800.0);
     }
 }
