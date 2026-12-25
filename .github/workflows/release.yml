@@ -179,7 +179,7 @@ jobs:
           rustflags: ""
 
       - name: Build bundled LibRaw 0.22.3 (libraw_r.so)
-        run: ./scripts/native/build-libraw.sh
+        run: bash scripts/native/build-libraw.sh
 
       - name: Check formatting
         run: cargo fmt --all -- --check

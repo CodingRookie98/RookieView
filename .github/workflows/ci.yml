@@ -183,7 +183,7 @@ jobs:
           LIBRAW_CACHE_HIT: ${{ steps.cache-libraw.outputs.cache-hit }}
         run: |
           if [ "${LIBRAW_CACHE_HIT:-}" != "true" ] || [ ! -f target/native-libraw/libraw_r.so ]; then
-            ./scripts/native/build-libraw.sh
+            bash scripts/native/build-libraw.sh
           fi
 
       - name: Check formatting
