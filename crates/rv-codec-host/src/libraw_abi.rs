@@ -99,6 +99,8 @@ pub struct LibRawLibrary {
     libraw_adjust_sizes_info_only: FnAdjustSizesInfoOnly,
     libraw_get_iwidth: FnGetDim,
     libraw_get_iheight: FnGetDim,
+    libraw_get_raw_width: FnGetDim,
+    libraw_get_raw_height: FnGetDim,
     libraw_set_output_bps: FnSetInt,
     libraw_set_output_color: FnSetInt,
     libraw_unpack: FnProcess,
@@ -165,6 +167,8 @@ impl LibRawLibrary {
                 .load_symbol(b"libraw_adjust_sizes_info_only\0")?,
             libraw_get_iwidth: module.load_symbol(b"libraw_get_iwidth\0")?,
             libraw_get_iheight: module.load_symbol(b"libraw_get_iheight\0")?,
+            libraw_get_raw_width: module.load_symbol(b"libraw_get_raw_width\0")?,
+            libraw_get_raw_height: module.load_symbol(b"libraw_get_raw_height\0")?,
             libraw_set_output_bps: module.load_symbol(b"libraw_set_output_bps\0")?,
             libraw_set_output_color: module.load_symbol(b"libraw_set_output_color\0")?,
             libraw_unpack: module.load_symbol(b"libraw_unpack\0")?,
@@ -265,11 +269,14 @@ impl LibRawLibrary {
         max_pixels: u64,
         max_alloc_bytes: u64,
     ) -> HostResponse {
-        let session = match self.open_and_adjust(payload) {
+        // Do NOT call `libraw_adjust_sizes_info_only` before `libraw_unpack`: it sets
+        // `LIBRAW_PROGRESS_FUJI_ROTATE`, causing `libraw_unpack` to fail with `LIBRAW_OUT_OF_ORDER_CALL`.
+        let session = match self.open_buffer_only(payload) {
             Ok(session) => session,
             Err(resp) => return resp,
         };
-        if let Err(resp) = self.checked_i_dimensions(&session, max_dim, max_pixels, max_alloc_bytes)
+        if let Err(resp) =
+            self.checked_pre_unpack_dimensions(&session, max_dim, max_pixels, max_alloc_bytes)
         {
             return resp;
         }
@@ -314,7 +321,7 @@ impl LibRawLibrary {
         max_pixels: u64,
         max_alloc_bytes: u64,
     ) -> HostResponse {
-        let session = match self.open_and_adjust(payload) {
+        let session = match self.open_buffer_only(payload) {
             Ok(session) => session,
             Err(resp) => return resp,
         };
@@ -388,7 +395,7 @@ impl LibRawLibrary {
         self.decode_full(payload, max_dim, max_pixels, max_alloc_bytes)
     }
 
-    fn open_and_adjust(&self, payload: &[u8]) -> Result<LibRawSession<'_>, HostResponse> {
+    fn open_buffer_only(&self, payload: &[u8]) -> Result<LibRawSession<'_>, HostResponse> {
         if payload.is_empty() {
             return Err(error_response(
                 ResponseStatus::ErrDecode,
@@ -413,7 +420,13 @@ impl LibRawLibrary {
             return Err(self.map_libraw_error("libraw_open_buffer", open_rc));
         }
 
-        // SAFETY: `open_buffer` succeeded.
+        Ok(session)
+    }
+
+    fn open_and_adjust(&self, payload: &[u8]) -> Result<LibRawSession<'_>, HostResponse> {
+        let session = self.open_buffer_only(payload)?;
+
+        // SAFETY: `open_buffer` succeeded; info-only size adjustment is used only by `probe_header`.
         let adjust_rc = unsafe { (self.libraw_adjust_sizes_info_only)(session.raw) };
         if adjust_rc != LIBRAW_SUCCESS {
             return Err(self.map_libraw_error("libraw_adjust_sizes_info_only", adjust_rc));
@@ -430,19 +443,39 @@ impl LibRawLibrary {
         max_alloc_bytes: u64,
     ) -> Result<(u32, u32), HostResponse> {
         // SAFETY: `session.raw` has passed `open_buffer` and `adjust_sizes_info_only`.
-        let raw_w = unsafe { (self.libraw_get_iwidth)(session.raw) };
+        let i_w = unsafe { (self.libraw_get_iwidth)(session.raw) };
         // SAFETY: same as above.
-        let raw_h = unsafe { (self.libraw_get_iheight)(session.raw) };
-        if raw_w <= 0 || raw_h <= 0 {
+        let i_h = unsafe { (self.libraw_get_iheight)(session.raw) };
+        if i_w <= 0 || i_h <= 0 {
             return Err(error_response(
                 ResponseStatus::ErrDecode,
-                format!("LibRaw reported invalid dimensions {raw_w}x{raw_h}"),
+                format!("LibRaw reported invalid dimensions {i_w}x{i_h}"),
             ));
         }
-        let width = raw_w as u32;
-        let height = raw_h as u32;
+        let width = i_w as u32;
+        let height = i_h as u32;
         check_dimension_limits(width, height, max_dim, max_pixels, max_alloc_bytes)?;
         Ok((width, height))
+    }
+
+    fn checked_pre_unpack_dimensions(
+        &self,
+        session: &LibRawSession<'_>,
+        max_dim: u32,
+        max_pixels: u64,
+        max_alloc_bytes: u64,
+    ) -> Result<(u32, u32), HostResponse> {
+        // SAFETY: `session.raw` has passed `open_buffer`.
+        let i_w = unsafe { (self.libraw_get_iwidth)(session.raw) };
+        // SAFETY: same as above.
+        let i_h = unsafe { (self.libraw_get_iheight)(session.raw) };
+        // SAFETY: same as above.
+        let raw_w = unsafe { (self.libraw_get_raw_width)(session.raw) };
+        // SAFETY: same as above.
+        let raw_h = unsafe { (self.libraw_get_raw_height)(session.raw) };
+        let (check_w, check_h) = combine_pre_unpack_dimensions(i_w, i_h, raw_w, raw_h)?;
+        check_dimension_limits(check_w, check_h, max_dim, max_pixels, max_alloc_bytes)?;
+        Ok((check_w, check_h))
     }
 
     fn processed_bitmap_to_rgba(
@@ -610,6 +643,23 @@ unsafe fn processed_image_bytes<'a>(ptr: *const LibRawProcessedImage, byte_len: 
     let data_ptr = unsafe { (ptr.cast::<u8>()).add(size_of::<LibRawProcessedImage>()) };
     // SAFETY: caller verified `header.data_size >= byte_len`.
     unsafe { std::slice::from_raw_parts(data_ptr, byte_len) }
+}
+
+fn combine_pre_unpack_dimensions(
+    i_w: c_int,
+    i_h: c_int,
+    raw_w: c_int,
+    raw_h: c_int,
+) -> Result<(u32, u32), HostResponse> {
+    if i_w <= 0 || i_h <= 0 {
+        return Err(error_response(
+            ResponseStatus::ErrDecode,
+            format!("LibRaw reported invalid dimensions {i_w}x{i_h}"),
+        ));
+    }
+    let width = (i_w as u32).max(u32::try_from(raw_w).unwrap_or(0));
+    let height = (i_h as u32).max(u32::try_from(raw_h).unwrap_or(0));
+    Ok((width, height))
 }
 
 fn check_dimension_limits(
@@ -843,5 +893,28 @@ mod tests {
         assert!(check_dimension_limits(4000, 4000, 0, 0, 16 * 1024 * 1024).is_err());
         assert!(check_dimension_limits(u32::MAX, u32::MAX, 0, 0, 0).is_err());
         assert!(check_dimension_limits(100, 100, 1024, 1_000_000, 1_000_000).is_ok());
+    }
+
+    #[test]
+    fn pre_unpack_dimensions_take_max_of_i_and_raw_sizes_for_limit_checks() {
+        assert!(combine_pre_unpack_dimensions(0, 100, 100, 100).is_err());
+        assert!(combine_pre_unpack_dimensions(100, -1, 100, 100).is_err());
+        assert_eq!(
+            combine_pre_unpack_dimensions(4000, 3000, 4128, 3096),
+            Ok((4128, 3096))
+        );
+        assert_eq!(
+            combine_pre_unpack_dimensions(6000, 4000, 0, 0),
+            Ok((6000, 4000))
+        );
+        let (w, h) = match combine_pre_unpack_dimensions(4000, 3000, 17_000, 3096) {
+            Ok(dims) => dims,
+            Err(err) => panic!("unexpected error: {err:?}"),
+        };
+        assert_eq!(
+            check_dimension_limits(w, h, 16_384, 50_000_000, 512 * 1024 * 1024)
+                .map_err(|r| r.status),
+            Err(ResponseStatus::ErrTooLarge)
+        );
     }
 }

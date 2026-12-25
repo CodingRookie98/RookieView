@@ -523,4 +523,69 @@ mod tests {
         );
         assert!(unknown.is_err());
     }
+
+    #[test]
+    fn swaps_and_rolls_back_raw_codec_host_and_libraw_dll() {
+        let root = temp_root("raw_swap");
+        let (install, staged) = seed_install(&root);
+        fs::write(install.join("rv-codec-host.exe"), b"old-host").unwrap();
+        fs::write(install.join("raw_r.dll"), b"old-dll").unwrap();
+        fs::write(staged.join("rv-codec-host.exe"), b"new-host").unwrap();
+        fs::write(staged.join("raw_r.dll"), b"new-dll").unwrap();
+
+        let report = apply_staged_update(&install, &staged).expect("swap should succeed");
+        assert!(report.replaced.iter().any(|n| n == "rv-codec-host.exe"));
+        assert!(report.replaced.iter().any(|n| n == "raw_r.dll"));
+        assert_eq!(
+            fs::read(install.join("rv-codec-host.exe")).unwrap(),
+            b"new-host"
+        );
+        assert_eq!(fs::read(install.join("raw_r.dll")).unwrap(), b"new-dll");
+        assert_eq!(
+            fs::read(install.join("rv-codec-host.exe.old")).unwrap(),
+            b"old-host"
+        );
+        assert_eq!(fs::read(install.join("raw_r.dll.old")).unwrap(), b"old-dll");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn locked_raw_dll_mid_swap_rolls_back_earlier_files_including_codec_host() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let root = temp_root("raw_locked");
+        let (install, staged) = seed_install(&root);
+        fs::write(install.join("rv-codec-host.exe"), b"old-host").unwrap();
+        fs::write(install.join("raw_r.dll"), b"old-dll").unwrap();
+        fs::write(staged.join("rv-codec-host.exe"), b"new-host").unwrap();
+        fs::write(staged.join("raw_r.dll"), b"new-dll").unwrap();
+
+        let target = install.join("raw_r.dll");
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&target)
+            .unwrap();
+
+        let result = apply_staged_update(&install, &staged);
+        assert!(result.is_err(), "locked raw_r.dll must trigger rollback");
+        assert_eq!(
+            fs::read(install.join("rookieview.exe")).unwrap(),
+            b"old-main"
+        );
+        assert_eq!(
+            fs::read(install.join("rv-codec-host.exe")).unwrap(),
+            b"old-host"
+        );
+        assert_eq!(
+            fs::read(staged.join("rv-codec-host.exe")).unwrap(),
+            b"new-host"
+        );
+        assert_eq!(fs::read(staged.join("raw_r.dll")).unwrap(), b"new-dll");
+        assert!(!install.join("rv-codec-host.exe.old").exists());
+
+        drop(lock);
+        assert_eq!(fs::read(&target).unwrap(), b"old-dll");
+        let _ = fs::remove_dir_all(&root);
+    }
 }

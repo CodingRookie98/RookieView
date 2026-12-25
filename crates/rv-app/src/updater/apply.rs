@@ -754,4 +754,25 @@ mod tests {
             Some(InstallKind::WinPerUser)
         );
     }
+
+    #[test]
+    fn cleanup_after_update_removes_raw_codec_host_and_libraw_old_backups() {
+        let root = temp_root("cleanup_raw");
+        let updates = root.join(".update");
+        let staged = updates.join("staged");
+        fs::create_dir_all(&staged).unwrap();
+        fs::write(root.join("portable.flag"), b"flag").unwrap();
+        fs::write(root.join("rv-codec-host.exe.old"), b"old-host").unwrap();
+        fs::write(root.join("raw_r.dll.old"), b"old-dll").unwrap();
+        fs::write(staged.join("rv-codec-host.exe"), b"staged-host").unwrap();
+        fs::write(staged.join("raw_r.dll"), b"staged-dll").unwrap();
+
+        cleanup_after_update(InstallKind::Portable, &root.join("rookieview.exe"), true);
+        assert!(!root.join("rv-codec-host.exe.old").exists());
+        assert!(!root.join("raw_r.dll.old").exists());
+        assert!(!staged.join("rv-codec-host.exe").exists());
+        assert!(!staged.join("raw_r.dll").exists());
+        assert_eq!(fs::read(root.join("portable.flag")).unwrap(), b"flag");
+        let _ = fs::remove_dir_all(&root);
+    }
 }

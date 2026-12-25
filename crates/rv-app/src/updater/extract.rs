@@ -14,6 +14,8 @@ pub const PORTABLE_UPDATE_WHITELIST: &[&str] = &[
     "rookieview.exe",
     "rookieview-cli.exe",
     "rookieview-updater.exe",
+    "rv-codec-host.exe",
+    "raw_r.dll",
     "LICENSE",
     "NOTICE",
     "THIRD_PARTY_NOTICES.md",
@@ -399,6 +401,56 @@ mod tests {
             err,
             ExtractError::MissingRequiredFile("rookieview-updater.exe")
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn extracts_raw_codec_host_and_libraw_dll_while_rejecting_nested_paths() {
+        let root = temp_root("raw_bundle");
+        let zip = write_zip(
+            &root,
+            &build_zip(&[
+                ("rookieview.exe", b"new-main"),
+                ("rookieview-updater.exe", b"new-helper"),
+                ("rv-codec-host.exe", b"new-codec-host"),
+                ("raw_r.dll", b"new-raw-dll"),
+            ]),
+        );
+        let staged = root.join("install\\.update\\staged");
+        let extracted = extract_portable_update_zip(&zip, &staged).expect("extract");
+        assert_eq!(
+            extracted,
+            vec![
+                "rookieview.exe".to_owned(),
+                "rookieview-updater.exe".to_owned(),
+                "rv-codec-host.exe".to_owned(),
+                "raw_r.dll".to_owned(),
+            ]
+        );
+        assert_eq!(
+            fs::read(staged.join("rv-codec-host.exe")).unwrap(),
+            b"new-codec-host"
+        );
+        assert_eq!(fs::read(staged.join("raw_r.dll")).unwrap(), b"new-raw-dll");
+
+        for bad in ["sub/raw_r.dll", "sub\\rv-codec-host.exe", "other.dll"] {
+            let bad_zip = write_zip(
+                &root,
+                &build_zip(&[
+                    ("rookieview.exe", b"m"),
+                    ("rookieview-updater.exe", b"h"),
+                    (bad, b"x"),
+                ]),
+            );
+            let err = extract_portable_update_zip(&bad_zip, &root.join("bad_staged")).unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    ExtractError::UnsafeEntry(_) | ExtractError::UnexpectedEntry(_)
+                ),
+                "unexpected error for {bad}: {err:?}"
+            );
+        }
         let _ = fs::remove_dir_all(&root);
     }
 }

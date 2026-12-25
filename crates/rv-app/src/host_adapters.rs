@@ -8,6 +8,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use gpui::{App, Window};
+use rv_codec_host::CodecHostClient;
 use rv_core::ports::{AnimationOpener, ImageDecoder, MetadataExtractor};
 use rv_core::{
     AppConfig, BookmarkEntry, DeleteFileError, DeleteMode, LocalizedReleaseNotes,
@@ -254,6 +255,9 @@ pub struct AppHostPlatform {
     persist_config: ConfigPersister,
     persist_bookmarks: BookmarksPersister,
     open_logs_dir: LogsDirOpener,
+    logs_dir: PathBuf,
+    is_portable: bool,
+    raw_client: CodecHostClient,
     spawn_window: OnceLock<WindowSpawner>,
 }
 
@@ -263,13 +267,26 @@ impl AppHostPlatform {
         persist_config: ConfigPersister,
         persist_bookmarks: BookmarksPersister,
         open_logs_dir: LogsDirOpener,
+        logs_dir: PathBuf,
+        is_portable: bool,
     ) -> Self {
         Self {
             persist_config,
             persist_bookmarks,
             open_logs_dir,
+            logs_dir,
+            is_portable,
+            raw_client: CodecHostClient::default(),
             spawn_window: OnceLock::new(),
         }
+    }
+
+    /// Override the [`CodecHostClient`] used when probing LibRaw status for diagnostics.
+    #[cfg(test)]
+    #[must_use]
+    pub fn with_raw_client(mut self, raw_client: CodecHostClient) -> Self {
+        self.raw_client = raw_client;
+        self
     }
 
     /// Register the window-spawning callback once the runtime exists.
@@ -344,6 +361,29 @@ impl HostPlatform for AppHostPlatform {
         if let Some(spawn) = self.spawn_window.get() {
             spawn(path, cx);
         }
+    }
+
+    fn export_diagnostics_bundle(
+        &self,
+        config: &AppConfig,
+        gpu_backend: &str,
+    ) -> Result<PathBuf, String> {
+        let libraw_status = rv_app::platform::raw_host::probe_libraw_status(&self.raw_client);
+        let backend = if gpu_backend.trim().is_empty() {
+            "unknown".to_owned()
+        } else {
+            gpu_backend.to_owned()
+        };
+        let req = rv_app::logging::diagnostics::DiagnosticsExportRequest {
+            logs_dir: self.logs_dir.clone(),
+            app_version: env!("CARGO_PKG_VERSION").to_owned(),
+            os_arch: format!("{}/{}", std::env::consts::OS, std::env::consts::ARCH),
+            is_portable: self.is_portable,
+            gpu_backend: backend,
+            libraw_status,
+            config: config.clone(),
+        };
+        rv_app::logging::diagnostics::export_sanitized_diagnostics_zip(&req)
     }
 }
 
@@ -640,5 +680,56 @@ mod tests {
         assert!(outcome.attempted);
         assert_eq!(outcome.checked_at_unix_secs, 7);
         assert_eq!(seen_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn host_platform_export_diagnostics_bundle_writes_sanitized_zip() {
+        use std::io::Read;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        use zip::ZipArchive;
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let logs_dir =
+            std::env::temp_dir().join(format!("rv_host_diag_test_{}_{nanos}", std::process::id()));
+        let host = AppHostPlatform::new(
+            Arc::new(|_| {}),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+            logs_dir.clone(),
+            true,
+        )
+        .with_raw_client(CodecHostClient::new(rv_codec_host::CodecHostConfig {
+            host_binary: Some(logs_dir.join("missing-host.exe")),
+            ..rv_codec_host::CodecHostConfig::default()
+        }));
+
+        let cfg = AppConfig {
+            photo_folders: vec![PathBuf::from("C:\\SecretAlbum\\Private")],
+            ..AppConfig::default()
+        };
+        let zip_path = match host.export_diagnostics_bundle(&cfg, "Vulkan") {
+            Ok(path) => path,
+            Err(err) => panic!("export_diagnostics_bundle failed: {err}"),
+        };
+        assert!(zip_path.is_file());
+
+        let Ok(file) = std::fs::File::open(&zip_path) else {
+            panic!("failed to open generated diagnostics zip");
+        };
+        let Ok(mut archive) = ZipArchive::new(file) else {
+            panic!("generated diagnostics zip is invalid");
+        };
+        let mut summary = String::new();
+        if let Ok(mut entry) = archive.by_name("summary.txt") {
+            let _ = entry.read_to_string(&mut summary);
+        }
+        assert!(summary.contains("Vulkan"), "{summary}");
+        assert!(summary.contains("LibRaw Status: unavailable"), "{summary}");
+        assert!(summary.contains("Mode: portable"), "{summary}");
+        assert!(!summary.contains("SecretAlbum"), "{summary}");
+
+        let _ = std::fs::remove_dir_all(&logs_dir);
     }
 }

@@ -2,8 +2,13 @@
 //! Lazy [`ThumbnailPool`] adapter injected into the viewer shell.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
+use rv_app::platform::raw_host::{
+    MAX_RAW_FILE_BYTES, map_host_error, read_bounded_raw_file, rgba_response_to_decoded_image,
+};
+use rv_codec_host::{CodecHostClient, HostRequest, RequestKind, ResponseStatus};
+use rv_core::{DecodedImage, FormatKind, ImageError};
 use rv_image::DecodeLimits;
 use rv_image::thumbnail::{
     DEFAULT_THUMBNAIL_BUDGET_BYTES, DEFAULT_THUMBNAIL_SLOT_HEIGHT, DEFAULT_THUMBNAIL_SLOT_WIDTH,
@@ -11,33 +16,82 @@ use rv_image::thumbnail::{
 };
 use rv_ui::shell::{ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider};
 
+/// Serializes out-of-process RAW thumbnail extraction so concurrent thumbnail worker threads
+/// never spawn competing `rv-codec-host` processes.
+static RAW_THUMB_MUTEX: Mutex<()> = Mutex::new(());
+
 /// Lazily constructs the bounded thumbnail pool on the first filmstrip request.
 pub(crate) struct LazyAppThumbnailPool {
     pool: OnceLock<Arc<ThumbnailPool>>,
+    raw_client: CodecHostClient,
 }
 
 impl LazyAppThumbnailPool {
     pub(crate) fn new() -> Self {
+        Self::with_raw_client(CodecHostClient::default())
+    }
+
+    pub(crate) fn with_raw_client(raw_client: CodecHostClient) -> Self {
         Self {
             pool: OnceLock::new(),
+            raw_client,
         }
     }
 
     fn get_or_init(&self) -> &Arc<ThumbnailPool> {
         self.pool.get_or_init(|| {
-            Arc::new(ThumbnailPool::with_options(
-                DEFAULT_THUMBNAIL_BUDGET_BYTES,
-                DEFAULT_THUMBNAIL_SLOT_WIDTH,
-                DEFAULT_THUMBNAIL_SLOT_HEIGHT,
-                DecodeLimits::THUMBNAIL,
-                Some(Arc::new(lower_current_thread_priority)),
-            ))
+            let client = self.raw_client.clone();
+            Arc::new(
+                ThumbnailPool::with_options(
+                    DEFAULT_THUMBNAIL_BUDGET_BYTES,
+                    DEFAULT_THUMBNAIL_SLOT_WIDTH,
+                    DEFAULT_THUMBNAIL_SLOT_HEIGHT,
+                    DecodeLimits::THUMBNAIL,
+                    Some(Arc::new(lower_current_thread_priority)),
+                )
+                .with_raw_thumbnail_decoder(Arc::new(move |path, limits| {
+                    decode_raw_thumbnail(&client, path, limits)
+                })),
+            )
         })
     }
 
     #[cfg(test)]
     fn is_initialized(&self) -> bool {
         self.pool.get().is_some()
+    }
+}
+
+fn decode_raw_thumbnail(
+    client: &CodecHostClient,
+    path: &Path,
+    limits: DecodeLimits,
+) -> Result<DecodedImage, ImageError> {
+    let bytes = read_bounded_raw_file(path, MAX_RAW_FILE_BYTES)?;
+    if bytes.is_empty() {
+        return Err(ImageError::Decode("empty image data".to_owned()));
+    }
+    let req = HostRequest {
+        kind: RequestKind::DecodeThumb,
+        max_dim: limits.max_dimension,
+        max_pixels: limits.max_pixels,
+        max_alloc_bytes: limits.max_decode_alloc,
+        payload: bytes,
+    };
+    let resp = {
+        let _guard = RAW_THUMB_MUTEX
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        client.execute(&req).map_err(map_host_error)?
+    };
+    match resp.status {
+        ResponseStatus::OkJpegThumb => {
+            rv_image::decode_bytes_with_limits(&resp.data, Some(FormatKind::Jpeg), limits)
+        }
+        ResponseStatus::OkRgba => rgba_response_to_decoded_image(resp),
+        other => Err(ImageError::Decode(format!(
+            "unexpected RAW thumbnail response status: {other:?}"
+        ))),
     }
 }
 
@@ -248,5 +302,34 @@ mod tests {
         assert_eq!(pool.cached_bytes(), 0);
         assert_eq!(pool.cached_count(), 0);
         assert!(provider.get_if_ready(&fixture).is_none());
+    }
+
+    #[test]
+    fn raw_thumbnail_decoder_rejects_missing_host_without_panicking() {
+        let dir = std::env::temp_dir().join(format!(
+            "rv_app_raw_thumb_missing_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        ));
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            panic!("create temp dir: {err}");
+        }
+        let dng = dir.join("missing_host.dng");
+        if let Err(err) = std::fs::write(&dng, b"II*\x00\x08\x00\x00\x00") {
+            panic!("write temp dng: {err}");
+        }
+
+        let client = CodecHostClient::new(rv_codec_host::CodecHostConfig {
+            host_binary: Some(dir.join("nonexistent-rv-codec-host.exe")),
+            ..rv_codec_host::CodecHostConfig::default()
+        });
+        let err = decode_raw_thumbnail(&client, &dng, DecodeLimits::THUMBNAIL).err();
+        assert_eq!(
+            err.as_ref().map(ImageError::kind),
+            Some(rv_core::ImageErrorKind::RawPluginMissing)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

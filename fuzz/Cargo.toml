@@ -13,6 +13,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+rv-codec-host = { path = "../crates/rv-codec-host" }
 rv-image = { path = "../crates/rv-image" }
 
 [patch.crates-io]
@@ -28,6 +29,13 @@ bench = false
 [[bin]]
 name = "probe_header"
 path = "fuzz_targets/probe_header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_codec_host_protocol"
+path = "fuzz_targets/fuzz_codec_host_protocol.rs"
 test = false
 doc = false
 bench = false

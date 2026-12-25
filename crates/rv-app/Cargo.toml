@@ -26,6 +26,7 @@ embed-resource = "=3.0.12"
 
 [dependencies]
 rv-core = { path = "../rv-core" }
+rv-codec-host = { path = "../rv-codec-host" }
 rv-image = { path = "../rv-image" }
 rv-render = { path = "../rv-render" }
 rv-ui = { path = "../rv-ui" }

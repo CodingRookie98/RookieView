@@ -10,13 +10,17 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::{self, JoinHandle};
 
-use rv_core::DecodedImage;
+use rv_core::{DecodedImage, FormatKind, ImageError};
 
 use crate::DecodeLimits;
 use crate::prefetch::FileStamp;
+
+/// Optional external thumbnail decoder callback (for container formats not decoded in `rv-image`, e.g. RAW).
+pub type RawThumbnailDecoder =
+    Arc<dyn Fn(&Path, DecodeLimits) -> Result<DecodedImage, ImageError> + Send + Sync>;
 
 /// Default memory budget for [`ThumbnailPool`]: 64 MiB of cached RGBA8 thumbnail pixels.
 pub const DEFAULT_THUMBNAIL_BUDGET_BYTES: usize = 64 * 1024 * 1024;
@@ -292,12 +296,31 @@ impl PoolState {
     }
 }
 
-#[derive(Debug)]
 struct PoolInner {
     state: Mutex<PoolState>,
     cv: Condvar,
     slot_width: u32,
     slot_height: u32,
+    raw_decoder: OnceLock<RawThumbnailDecoder>,
+}
+
+impl std::fmt::Debug for PoolInner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PoolInner")
+            .field("slot_width", &self.slot_width)
+            .field("slot_height", &self.slot_height)
+            .field("has_raw_decoder", &self.raw_decoder.get().is_some())
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for ThumbnailPool {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ThumbnailPool")
+            .field("slot_width", &self.inner.slot_width)
+            .field("slot_height", &self.inner.slot_height)
+            .finish()
+    }
 }
 
 fn lock_state(state: &Mutex<PoolState>) -> MutexGuard<'_, PoolState> {
@@ -355,6 +378,7 @@ impl ThumbnailPool {
             cv: Condvar::new(),
             slot_width,
             slot_height,
+            raw_decoder: OnceLock::new(),
         });
         let mut workers = Vec::with_capacity(WORKER_COUNT);
         for idx in 0..WORKER_COUNT {
@@ -373,6 +397,12 @@ impl ThumbnailPool {
             }
         }
         Self { inner, workers }
+    }
+
+    /// Attach an optional out-of-process or external decoder callback for [`FormatKind::Raw`] files.
+    pub fn with_raw_thumbnail_decoder(self, decoder: RawThumbnailDecoder) -> Self {
+        let _ = self.inner.raw_decoder.set(decoder);
+        self
     }
 
     /// Target slot dimensions `(width, height)` used for fitted thumbnails.
@@ -648,7 +678,13 @@ fn worker_loop(inner: Arc<PoolInner>) {
         let initial_stamp = FileStamp::from_path(&job.path);
         let stamp = initial_stamp.filter(|stamp| stamp.is_trusted());
         let result = stamp.and_then(|stamp| {
-            let image = crate::decode_path_with_limits(&job.path, decode_limits).ok()?;
+            let image = if FormatKind::from_path(&job.path) == Some(FormatKind::Raw)
+                && let Some(raw_decoder) = inner.raw_decoder.get()
+            {
+                raw_decoder(&job.path, decode_limits).ok()?
+            } else {
+                crate::decode_path_with_limits(&job.path, decode_limits).ok()?
+            };
             let thumbnail = make_thumbnail(&image, inner.slot_width, inner.slot_height)?;
             Some((thumbnail, stamp))
         });
@@ -840,6 +876,7 @@ mod tests {
             cv: Condvar::new(),
             slot_width: DEFAULT_THUMBNAIL_SLOT_WIDTH,
             slot_height: DEFAULT_THUMBNAIL_SLOT_HEIGHT,
+            raw_decoder: OnceLock::new(),
         };
         {
             let mut state = lock_state(&inner.state);
@@ -854,5 +891,36 @@ mod tests {
         finish_job(&inner, job, None, None, None);
         let state = lock_state(&inner.state);
         assert!(state.failed.is_empty());
+    }
+
+    #[test]
+    fn raw_thumbnail_decoder_hook_serves_raw_files_and_leaves_png_untouched() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let dir = TempDir::new("raw_hook");
+        let raw_path = dir.path("sample.dng");
+        let png_path = dir.path("sample.png");
+        fs::write(&raw_path, b"synthetic-raw-bytes").expect("write dummy dng");
+        write_png(&png_path, 40, 30, [10, 20, 30, 255]);
+
+        let raw_calls = Arc::new(AtomicUsize::new(0));
+        let raw_calls_cb = Arc::clone(&raw_calls);
+        let pool = ThumbnailPool::new(1024 * 1024).with_raw_thumbnail_decoder(Arc::new(
+            move |_path, _limits| {
+                raw_calls_cb.fetch_add(1, Ordering::SeqCst);
+                Ok(DecodedImage {
+                    width: 4,
+                    height: 2,
+                    rgba8: [255, 0, 0, 255].repeat(8),
+                    format: FormatKind::Raw,
+                })
+            },
+        ));
+
+        pool.request_window(1, vec![raw_path.clone(), png_path.clone()]);
+        let raw_thumb = wait_for_ready(&pool, &raw_path);
+        let png_thumb = wait_for_ready(&pool, &png_path);
+        assert_eq!((raw_thumb.width, raw_thumb.height), (4, 2));
+        assert_eq!((png_thumb.width, png_thumb.height), (40, 30));
+        assert_eq!(raw_calls.load(Ordering::SeqCst), 1);
     }
 }

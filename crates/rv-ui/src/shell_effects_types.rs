@@ -115,6 +115,14 @@ pub trait HostPlatform: Send + Sync {
     fn toggle_maximize(&self, window: &mut Window);
     /// Spawn a new viewer window, optionally focused on `path`.
     fn spawn_window(&self, path: Option<PathBuf>, cx: &mut App);
+    /// Export a sanitized local diagnostics `.zip` archive and return its path.
+    fn export_diagnostics_bundle(
+        &self,
+        _config: &AppConfig,
+        _gpu_backend: &str,
+    ) -> Result<PathBuf, String> {
+        Err("diagnostics export unavailable".to_owned())
+    }
 }
 
 /// Default headless host platform used by tests and minimal configurations.
@@ -165,6 +173,14 @@ impl HostPlatform for NoopHostPlatform {
     }
 
     fn spawn_window(&self, _path: Option<PathBuf>, _cx: &mut App) {}
+
+    fn export_diagnostics_bundle(
+        &self,
+        _config: &AppConfig,
+        _gpu_backend: &str,
+    ) -> Result<PathBuf, String> {
+        Err("diagnostics export unavailable".to_owned())
+    }
 }
 
 /// Media decoding/rendering dependency bundle injected by `rv-app`.

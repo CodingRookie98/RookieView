@@ -437,12 +437,14 @@ fn main() {
     } else {
         None
     };
-    let decoder: Arc<dyn ImageDecoder> = Arc::new(
+    let wic_decoder: Arc<dyn ImageDecoder> = Arc::new(
         rv_app::platform::wic_heif::WicHeifDecoder::with_availability(
             Arc::new(DefaultDecoder),
             heif_availability,
         ),
     );
+    let decoder: Arc<dyn ImageDecoder> =
+        Arc::new(rv_app::platform::raw_host::RawHostDecoder::new(wic_decoder));
     let (session, initial_effects) =
         build_session_for_path(cli.target_path.as_deref(), &cfg, effective_debug);
     timing.mark("after_session_build");
@@ -455,7 +457,9 @@ fn main() {
         Arc::new(LazyAppPrefetcher::new(prefetch_bytes));
     let thumbnail_pool: Arc<dyn ThumbnailProvider> =
         Arc::new(thumbnail_provider::LazyAppThumbnailPool::new());
-    let metadata_extractor: Arc<dyn MetadataExtractor> = Arc::new(ExifMetadataExtractor);
+    let metadata_extractor: Arc<dyn MetadataExtractor> = Arc::new(
+        rv_app::platform::raw_host::RawMetadataExtractor::new(Arc::new(ExifMetadataExtractor)),
+    );
     let animation_opener: Arc<dyn AnimationOpener> = Arc::new(DefaultAnimationOpener);
 
     let update_checker: UpdateCheck = build_update_checker();
@@ -506,7 +510,7 @@ fn main() {
         }
     });
 
-    let logs_dir = app_paths.logs_dir;
+    let logs_dir = app_paths.logs_dir.clone();
     let open_logs_dir: LogsDirOpener = Arc::new(move || {
         if let Err(err) = std::fs::create_dir_all(&logs_dir) {
             log::warn!("failed to create logs directory: {err}");
@@ -537,6 +541,8 @@ fn main() {
         persist_config,
         persist_bookmarks,
         open_logs_dir,
+        app_paths.logs_dir,
+        app_paths.is_portable,
     ));
     let update_service_bg = Arc::clone(&update_service);
 

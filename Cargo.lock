@@ -4643,6 +4643,7 @@ dependencies = [
  "gpui_platform",
  "log",
  "ring",
+ "rv-codec-host",
  "rv-core",
  "rv-image",
  "rv-render",

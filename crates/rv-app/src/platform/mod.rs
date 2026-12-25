@@ -4,6 +4,7 @@
 pub mod console;
 pub mod delete;
 pub mod paths;
+pub mod raw_host;
 pub mod shell_ops;
 pub mod wic_heif;
 
