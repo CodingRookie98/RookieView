@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! The ten original `image`-crate formats plus shared `image` decoder glue.
+//! The ten original image-crate formats plus shared image decoder glue.
 
 use std::io::Cursor;
 
-use image::{DynamicImage, ImageFormat, ImageReader, Limits};
-use rv_core::{DecodedImage, FormatKind, ImageError};
+use image::{ColorType, DynamicImage, ImageFormat, ImageReader, Limits};
+use rv_core::{ColorInfo, DecodedImage, FormatKind, ImageError, TransferFunction};
 
 use crate::DecodeLimits;
+use crate::color::{
+    self, PngColorMetadata, f32_to_f16, linearize_sample, parse_png_color_metadata,
+};
+use crate::jpeg_guard::inspect_jpeg_integrity;
 
 use super::HeaderInfo;
 use super::header_info_from_decoder;
@@ -51,6 +55,20 @@ pub(crate) fn decode(
             "no built-in decoder for {format:?}"
         )));
     };
+    if format == FormatKind::Jpeg {
+        match inspect_jpeg_integrity(bytes) {
+            integrity if integrity.is_fatal() => {
+                return Err(ImageError::Decode(
+                    "truncated JPEG: no complete MCU row could be decoded".into(),
+                ));
+            }
+            integrity => {
+                if let Some(warning) = integrity.warning() {
+                    log::warn!("{warning}");
+                }
+            }
+        }
+    }
     decode_with_image_format(bytes, format, image_format, limits)
 }
 
@@ -64,19 +82,80 @@ pub(crate) fn decode_with_image_format(
     let mut reader = ImageReader::with_format(Cursor::new(bytes), image_format);
     reader.limits(decode_limits_for(limits));
     let decoder = reader.into_decoder().map_err(crate::map_image_error)?;
-    decode_with_decoder(decoder, format, limits)
+    decode_with_decoder_meta(decoder, format, limits, Some(bytes))
 }
 
-/// Shared post-header pipeline for any `image::ImageDecoder`:
-/// precheck dimensions/memory, read pixels, apply EXIF orientation, and validate RGBA length.
+/// Shared post-header pipeline for any image::ImageDecoder.
 pub(crate) fn decode_with_decoder<D: image::ImageDecoder>(
-    mut decoder: D,
+    decoder: D,
     format: FormatKind,
     limits: DecodeLimits,
 ) -> Result<DecodedImage, ImageError> {
+    decode_with_decoder_meta(decoder, format, limits, None)
+}
+
+fn is_high_precision_color_type(color_type: ColorType) -> bool {
+    matches!(
+        color_type,
+        ColorType::L16
+            | ColorType::La16
+            | ColorType::Rgb16
+            | ColorType::Rgba16
+            | ColorType::Rgb32F
+            | ColorType::Rgba32F
+    )
+}
+
+fn decoder_color_info(
+    format: FormatKind,
+    decoder_icc: Option<&[u8]>,
+    png: &PngColorMetadata,
+) -> ColorInfo {
+    if format == FormatKind::Png {
+        color::png_color_info(decoder_icc, png)
+    } else if let Some(icc) = decoder_icc {
+        color::color_info_from_icc_bytes(icc)
+    } else {
+        ColorInfo::srgb()
+    }
+}
+
+fn decode_with_decoder_meta<D: image::ImageDecoder>(
+    mut decoder: D,
+    format: FormatKind,
+    limits: DecodeLimits,
+    source_bytes: Option<&[u8]>,
+) -> Result<DecodedImage, ImageError> {
     let (width, height) = decoder.dimensions();
     crate::check_dimensions_with(width, height, limits)?;
-    crate::check_memory_with(width, height, decoder.total_bytes(), limits)?;
+    let color_type = decoder.color_type();
+    let mut decoder_icc = match decoder.icc_profile() {
+        Ok(profile) => profile,
+        Err(error) => {
+            log::warn!("failed to read embedded ICC profile: {error}");
+            None
+        }
+    };
+    if decoder_icc.is_none() && format == FormatKind::Tiff {
+        decoder_icc = source_bytes.and_then(color::tiff_icc_profile);
+    }
+    let png_metadata = if format == FormatKind::Png {
+        source_bytes
+            .map(parse_png_color_metadata)
+            .unwrap_or_default()
+    } else {
+        PngColorMetadata::default()
+    };
+    let source_color = decoder_color_info(format, decoder_icc.as_deref(), &png_metadata);
+    let source_is_float = matches!(color_type, ColorType::Rgb32F | ColorType::Rgba32F);
+    let high_precision = is_high_precision_color_type(color_type)
+        || source_is_float
+        || matches!(
+            source_color.transfer,
+            TransferFunction::Pq | TransferFunction::Hlg
+        );
+    let output_bpp = if high_precision { 8 } else { 4 };
+    crate::check_memory_with_output(width, height, decoder.total_bytes(), output_bpp, limits)?;
 
     let orientation = decoder.orientation().map_err(crate::map_image_error)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(crate::map_image_error)?;
@@ -88,27 +167,63 @@ pub(crate) fn decode_with_decoder<D: image::ImageDecoder>(
         )));
     }
     image.apply_orientation(orientation);
+    let (out_width, out_height) = (image.width(), image.height());
+    let pixel_count =
+        usize::try_from(u64::from(out_width).saturating_mul(u64::from(out_height)))
+            .map_err(|_| ImageError::TooLarge("output buffer does not fit in memory".into()))?;
+
+    if high_precision {
+        let rgba32 = image.to_rgba32f();
+        if rgba32.as_raw().len() != pixel_count.saturating_mul(4) {
+            return Err(ImageError::Decode(
+                "decoder produced an unexpected float RGBA buffer length".into(),
+            ));
+        }
+        let word_count = pixel_count
+            .checked_mul(4)
+            .ok_or_else(|| ImageError::TooLarge("RGBA16F buffer does not fit in memory".into()))?;
+        let mut words: Vec<u16> = Vec::new();
+        words
+            .try_reserve_exact(word_count)
+            .map_err(|_| ImageError::TooLarge("cannot allocate RGBA16F output buffer".into()))?;
+        let transfer = source_color.transfer;
+        for pixel in rgba32.pixels() {
+            words.push(f32_to_f16(linearize_sample(pixel[0], transfer)));
+            words.push(f32_to_f16(linearize_sample(pixel[1], transfer)));
+            words.push(f32_to_f16(linearize_sample(pixel[2], transfer)));
+            words.push(f32_to_f16(alpha_linear(pixel[3])));
+        }
+        let is_hdr = source_color.is_hdr || source_is_float;
+        let out_color = color::linear_color_info(source_color, is_hdr);
+        return Ok(
+            DecodedImage::from_rgba16f(out_width, out_height, words, format).with_color(out_color),
+        );
+    }
 
     let rgba = image.into_rgba8();
-    let (out_width, out_height) = rgba.dimensions();
-    let expected_len = usize::try_from(
-        u64::from(out_width)
-            .saturating_mul(u64::from(out_height))
-            .saturating_mul(4),
-    )
-    .map_err(|_| ImageError::TooLarge("output buffer does not fit in memory".into()))?;
+    let expected_len = pixel_count
+        .checked_mul(4)
+        .ok_or_else(|| ImageError::TooLarge("output buffer does not fit in memory".into()))?;
     if rgba.len() != expected_len {
         return Err(ImageError::Decode(format!(
             "decoded RGBA buffer has {} bytes, expected {expected_len}",
             rgba.len()
         )));
     }
-    Ok(DecodedImage::from_rgba8(
-        out_width,
-        out_height,
-        rgba.into_raw(),
-        format,
-    ))
+    Ok(
+        DecodedImage::from_rgba8(out_width, out_height, rgba.into_raw(), format)
+            .with_color(source_color),
+    )
+}
+
+fn alpha_linear(alpha: f32) -> f32 {
+    if alpha.is_finite() {
+        alpha.clamp(0.0, 1.0)
+    } else if alpha > 0.0 {
+        1.0
+    } else {
+        0.0
+    }
 }
 
 pub(crate) fn validate_tga_header(bytes: &[u8]) -> Result<(), ImageError> {
@@ -161,7 +276,7 @@ pub(crate) fn probe_header(bytes: &[u8], format: FormatKind) -> HeaderInfo {
     }
 }
 
-/// Header-only probe through `image::ImageReader`; never reads pixel data.
+/// Header-only probe through image::ImageReader; never reads pixel data.
 pub(crate) fn image_probe_header(bytes: &[u8], image_format: ImageFormat) -> HeaderInfo {
     let mut reader = ImageReader::with_format(Cursor::new(bytes), image_format);
     reader.limits(decode_limits_for(DecodeLimits::DEFAULT));

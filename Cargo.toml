@@ -38,6 +38,8 @@ hayro-jpeg2000 = { version = "=0.6.0", default-features = false, features = ["st
 pcx = "=0.2.5"
 avif-decode = "=3.0.0"
 avif-parse = "=2.1.0"
+moxcms = "=0.8.2"
+zune-jpeg = "=0.5.17"
 
 [profile.dev.package."*"]
 # Strip debuginfo from third-party dependencies (gpui, wgpu, image decoders, etc.)

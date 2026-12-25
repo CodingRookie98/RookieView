@@ -1,44 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Radiance HDR (`.hdr`) decoder with SDR preview tone mapping.
+//! Radiance HDR (.hdr) decoder preserving scene-linear radiance as RGBA16F.
 //!
-//! True HDR10/PQ output is deferred to v0.3.0; this path maps linear RGBE radiance with a
-//! soft highlight shoulder so standard SDR content renders faithfully without clipping.
+//! v0.3.0 removes the old 8-bit soft-shoulder SDR preview: tone mapping now belongs to
+//! the GPU linear pipeline, so decode keeps linear highlights for BT.2408/Reinhard/Clip.
 
 use std::io::Cursor;
 
 use image::{DynamicImage, ImageDecoder as _, ImageFormat, ImageReader};
-use rv_core::{DecodedImage, FormatKind, ImageError};
+use rv_core::{ColorInfo, ColorPrimaries, DecodedImage, FormatKind, ImageError, TransferFunction};
 
 use super::HeaderInfo;
 use super::builtin::{decode_limits_for, image_probe_header};
 use crate::DecodeLimits;
-
-/// Soft shoulder start: values at or below this are passed through unchanged.
-const TONE_SHOULDER: f32 = 0.75;
-
-fn tone_map_sdr(value: f32) -> u8 {
-    if value.is_nan() {
-        return 0;
-    }
-    let linear = value.max(0.0);
-    let mapped = if linear <= TONE_SHOULDER {
-        linear
-    } else if linear.is_infinite() {
-        1.0
-    } else {
-        TONE_SHOULDER
-            + (1.0 - TONE_SHOULDER)
-                * (1.0 - (-(linear - TONE_SHOULDER) / (1.0 - TONE_SHOULDER)).exp())
-    };
-    (mapped.clamp(0.0, 1.0) * 255.0).round() as u8
-}
+use crate::color::{f32_to_f16, linear_color_info};
 
 fn map_hdr_error(error: image::ImageError) -> ImageError {
     match error {
         image::ImageError::Limits(limit) => ImageError::TooLarge(limit.to_string()),
-        // Malformed/truncated HDR headers can surface as `Unsupported` from the image
-        // crate (e.g. a truncated FORMAT line); report them as Decode at this boundary.
         other => ImageError::Decode(format!("HDR decode error: {other}")),
+    }
+}
+
+fn sanitize_radiance(value: f32) -> f32 {
+    if value.is_nan() {
+        0.0
+    } else if value.is_infinite() {
+        if value.is_sign_positive() {
+            65_504.0
+        } else {
+            0.0
+        }
+    } else {
+        value.clamp(0.0, 65_504.0)
     }
 }
 
@@ -48,7 +41,7 @@ pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage,
     let decoder = reader.into_decoder().map_err(map_hdr_error)?;
     let (width, height) = decoder.dimensions();
     crate::check_dimensions_with(width, height, limits)?;
-    crate::check_memory_with(width, height, decoder.total_bytes(), limits)?;
+    crate::check_memory_with_output(width, height, decoder.total_bytes(), 8, limits)?;
 
     let image = DynamicImage::from_decoder(decoder).map_err(map_hdr_error)?;
     if image.width() != width || image.height() != height {
@@ -62,26 +55,31 @@ pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage,
     let rgb32 = image.to_rgb32f();
     let pixel_count = usize::try_from(u64::from(width) * u64::from(height))
         .map_err(|_| ImageError::TooLarge("HDR output does not fit in memory".into()))?;
-    if rgb32.as_raw().len() != pixel_count * 3 {
+    if rgb32.as_raw().len() != pixel_count.saturating_mul(3) {
         return Err(ImageError::Decode(
             "HDR decoder produced an unexpected float buffer length".into(),
         ));
     }
-
-    let mut rgba8 = Vec::with_capacity(pixel_count * 4);
+    let mut words: Vec<u16> = Vec::new();
+    words
+        .try_reserve_exact(pixel_count.saturating_mul(4))
+        .map_err(|_| ImageError::TooLarge("cannot allocate HDR RGBA16F output buffer".into()))?;
     for pixel in rgb32.pixels() {
-        rgba8.push(tone_map_sdr(pixel[0]));
-        rgba8.push(tone_map_sdr(pixel[1]));
-        rgba8.push(tone_map_sdr(pixel[2]));
-        rgba8.push(255);
+        words.push(f32_to_f16(sanitize_radiance(pixel[0])));
+        words.push(f32_to_f16(sanitize_radiance(pixel[1])));
+        words.push(f32_to_f16(sanitize_radiance(pixel[2])));
+        words.push(f32_to_f16(1.0));
     }
-
-    Ok(DecodedImage::from_rgba8(
-        width,
-        height,
-        rgba8,
-        FormatKind::Hdr,
-    ))
+    let color = linear_color_info(
+        ColorInfo {
+            primaries: ColorPrimaries::Bt709,
+            transfer: TransferFunction::Linear,
+            is_hdr: true,
+            ..ColorInfo::srgb()
+        },
+        true,
+    );
+    Ok(DecodedImage::from_rgba16f(width, height, words, FormatKind::Hdr).with_color(color))
 }
 
 pub(crate) fn probe_header(bytes: &[u8]) -> HeaderInfo {

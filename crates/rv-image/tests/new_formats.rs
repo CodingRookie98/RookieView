@@ -337,10 +337,11 @@ fn table_driven_new_formats_decode_all_positive_samples_consistently() {
                 (sample.width, sample.height),
                 "{label}: dimensions"
             );
+            let bytes_per_pixel = if declared.as_rgba8().is_some() { 4 } else { 8 };
             assert_eq!(
                 declared.byte_len(),
-                (sample.width as usize) * (sample.height as usize) * 4,
-                "{label}: RGBA buffer length"
+                (sample.width as usize) * (sample.height as usize) * bytes_per_pixel,
+                "{label}: pixel buffer byte length must match RGBA8 (4 B/px) or RGBA16F (8 B/px)"
             );
 
             let sniffed = decode_bytes(&bytes, None)

@@ -4681,10 +4681,13 @@ dependencies = [
  "image",
  "jxl-oxide",
  "kamadak-exif",
+ "log",
+ "moxcms",
  "pcx",
  "psd",
  "resvg 0.51.0",
  "rv-core",
+ "zune-jpeg",
 ]
 
 [[package]]

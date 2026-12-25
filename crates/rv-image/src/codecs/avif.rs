@@ -10,6 +10,9 @@ use rv_core::{DecodedImage, FormatKind, ImageError};
 
 use super::HeaderInfo;
 use crate::DecodeLimits;
+use crate::color::{
+    avif_color_info, f32_to_f16, linear_color_info, linearize_sample, parse_avif_color_metadata,
+};
 
 static THUMB_AVIF_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -201,6 +204,10 @@ pub(crate) fn avif_native_bytes_per_pixel(
     yuv_bpp + out_bpp + aligned_copy_extra
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "AVIF precheck forwards label, dimensions, stream metadata, alpha flags, output bpp, and limits"
+)]
 fn validate_meta_dimensions(
     label: &str,
     width: u32,
@@ -208,6 +215,7 @@ fn validate_meta_dimensions(
     meta: &avif_parse::AV1Metadata,
     is_alpha_plane: bool,
     has_alpha: bool,
+    output_bytes_per_pixel: u64,
     limits: DecodeLimits,
 ) -> Result<(), ImageError> {
     crate::check_dimensions_with(width, height, limits).map_err(|err| match err {
@@ -218,10 +226,11 @@ fn validate_meta_dimensions(
     let native_bytes = u64::from(width)
         .saturating_mul(u64::from(height))
         .saturating_mul(native_bpp);
-    crate::check_memory_with(width, height, native_bytes, limits).map_err(|err| match err {
-        ImageError::TooLarge(msg) => ImageError::TooLarge(format!("AVIF {label}: {msg}")),
-        other => other,
-    })
+    crate::check_memory_with_output(width, height, native_bytes, output_bytes_per_pixel, limits)
+        .map_err(|err| match err {
+            ImageError::TooLarge(msg) => ImageError::TooLarge(format!("AVIF {label}: {msg}")),
+            other => other,
+        })
 }
 
 fn read_uleb128(bytes: &[u8]) -> Option<(usize, usize)> {
@@ -321,7 +330,11 @@ fn validate_av1_still_item(label: &str, bytes: &[u8]) -> Result<(), ImageError> 
 
 /// Validate AV1 sequence-header dimensions and single reduced still-picture framing inside
 /// the primary (and optional alpha) item before invoking `avif-decode` / `rav1d`.
-fn validate_bitstream_dimensions(bytes: &[u8], limits: DecodeLimits) -> Result<(), ImageError> {
+fn validate_bitstream_dimensions(
+    bytes: &[u8],
+    limits: DecodeLimits,
+    hdr_rgba16f_output: bool,
+) -> Result<(), ImageError> {
     let mut cursor = std::io::Cursor::new(bytes);
     let avif = avif_parse::read_avif(&mut cursor)
         .map_err(|error| ImageError::Decode(format!("invalid AVIF container: {error}")))?;
@@ -330,6 +343,11 @@ fn validate_bitstream_dimensions(bytes: &[u8], limits: DecodeLimits) -> Result<(
         .primary_item_metadata()
         .map_err(|error| ImageError::Decode(format!("invalid AVIF primary stream: {error}")))?;
     let has_alpha = avif.alpha_item.is_some();
+    let primary_output_bpp = if primary.bit_depth > 8 || hdr_rgba16f_output {
+        8
+    } else {
+        4
+    };
     validate_meta_dimensions(
         "primary AV1 stream",
         primary.max_frame_width.get(),
@@ -337,6 +355,7 @@ fn validate_bitstream_dimensions(bytes: &[u8], limits: DecodeLimits) -> Result<(
         &primary,
         false,
         has_alpha,
+        primary_output_bpp,
         limits,
     )?;
     if let Some(alpha_bytes) = avif.alpha_item.as_deref() {
@@ -353,6 +372,7 @@ fn validate_bitstream_dimensions(bytes: &[u8], limits: DecodeLimits) -> Result<(
             &alpha,
             true,
             has_alpha,
+            0,
             limits,
         )?;
     }
@@ -385,13 +405,54 @@ fn alloc_rgba_checked(
     Ok((width_u32, height_u32, out))
 }
 
-fn u16_to_u8(value: u16) -> u8 {
-    ((u32::from(value) * 255 + 32_767) / 65_535) as u8
+enum AvifOutput {
+    Rgba8(Vec<u8>),
+    Rgba16F(Vec<u16>),
+}
+
+fn alloc_rgba16_checked(
+    width: usize,
+    height: usize,
+    pixel_count: usize,
+    native_bytes_per_pixel: u64,
+    limits: DecodeLimits,
+) -> Result<(u32, u32, Vec<u16>), ImageError> {
+    let width_u32 = u32::try_from(width)
+        .map_err(|_| ImageError::TooLarge("AVIF width exceeds u32 range".into()))?;
+    let height_u32 = u32::try_from(height)
+        .map_err(|_| ImageError::TooLarge("AVIF height exceeds u32 range".into()))?;
+    crate::check_dimensions_with(width_u32, height_u32, limits)?;
+    let expected_words = usize::try_from(
+        u64::from(width_u32)
+            .saturating_mul(u64::from(height_u32))
+            .saturating_mul(4),
+    )
+    .map_err(|_| ImageError::TooLarge("AVIF output does not fit in memory".into()))?;
+    let native_bytes = (pixel_count as u64).saturating_mul(native_bytes_per_pixel);
+    crate::check_memory_with_output(width_u32, height_u32, native_bytes, 8, limits)?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(expected_words)
+        .map_err(|_| ImageError::TooLarge("cannot allocate AVIF RGBA16F output buffer".into()))?;
+    Ok((width_u32, height_u32, out))
+}
+
+fn push_linear_f16(words: &mut Vec<u16>, r: f32, g: f32, b: f32, alpha: f32) {
+    words.push(f32_to_f16(r));
+    words.push(f32_to_f16(g));
+    words.push(f32_to_f16(b));
+    words.push(f32_to_f16(if alpha.is_finite() {
+        alpha.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }));
 }
 
 pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
     let _expected_dims = ispe_dimensions(bytes, limits)?;
-    validate_bitstream_dimensions(bytes, limits)?;
+    let color_metadata = parse_avif_color_metadata(bytes);
+    let source_color = avif_color_info(&color_metadata);
+    validate_bitstream_dimensions(bytes, limits, source_color.is_hdr)?;
+    let source_transfer = source_color.transfer;
     let image = if limits.serialize_avif {
         let _guard = match THUMB_AVIF_GATE.lock() {
             Ok(guard) => guard,
@@ -406,87 +467,134 @@ pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage,
             .map_err(map_avif_error)?
     };
 
-    let (width, height, rgba8) = match image {
+    let (width, height, output) = match image {
         AvifImage::Rgb8(img) => {
-            let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 4, limits)?;
-            for pixel in img.pixels() {
-                out.extend_from_slice(&[pixel.r, pixel.g, pixel.b, 255]);
+            if source_color.is_hdr {
+                let (width, height, mut out) =
+                    alloc_rgba16_checked(img.width(), img.height(), img.pixels().len(), 3, limits)?;
+                for pixel in img.pixels() {
+                    let r = linearize_sample(f32::from(pixel.r) / 255.0, source_transfer);
+                    let g = linearize_sample(f32::from(pixel.g) / 255.0, source_transfer);
+                    let b = linearize_sample(f32::from(pixel.b) / 255.0, source_transfer);
+                    push_linear_f16(&mut out, r, g, b, 1.0);
+                }
+                (width, height, AvifOutput::Rgba16F(out))
+            } else {
+                let (width, height, mut out) =
+                    alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 3, limits)?;
+                for pixel in img.pixels() {
+                    out.extend_from_slice(&[pixel.r, pixel.g, pixel.b, 255]);
+                }
+                (width, height, AvifOutput::Rgba8(out))
             }
-            (width, height, out)
         }
         AvifImage::Rgba8(img) => {
-            let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 4, limits)?;
-            for pixel in img.pixels() {
-                out.extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
+            if source_color.is_hdr {
+                let (width, height, mut out) =
+                    alloc_rgba16_checked(img.width(), img.height(), img.pixels().len(), 4, limits)?;
+                for pixel in img.pixels() {
+                    let r = linearize_sample(f32::from(pixel.r) / 255.0, source_transfer);
+                    let g = linearize_sample(f32::from(pixel.g) / 255.0, source_transfer);
+                    let b = linearize_sample(f32::from(pixel.b) / 255.0, source_transfer);
+                    push_linear_f16(&mut out, r, g, b, f32::from(pixel.a) / 255.0);
+                }
+                (width, height, AvifOutput::Rgba16F(out))
+            } else {
+                let (width, height, mut out) =
+                    alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 4, limits)?;
+                for pixel in img.pixels() {
+                    out.extend_from_slice(&[pixel.r, pixel.g, pixel.b, pixel.a]);
+                }
+                (width, height, AvifOutput::Rgba8(out))
             }
-            (width, height, out)
         }
         AvifImage::Gray8(img) => {
-            let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 1, limits)?;
-            for pixel in img.pixels() {
-                let gray = pixel.value();
-                out.extend_from_slice(&[gray, gray, gray, 255]);
+            if source_color.is_hdr {
+                let (width, height, mut out) =
+                    alloc_rgba16_checked(img.width(), img.height(), img.pixels().len(), 1, limits)?;
+                for pixel in img.pixels() {
+                    let gray = linearize_sample(f32::from(pixel.value()) / 255.0, source_transfer);
+                    push_linear_f16(&mut out, gray, gray, gray, 1.0);
+                }
+                (width, height, AvifOutput::Rgba16F(out))
+            } else {
+                let (width, height, mut out) =
+                    alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 1, limits)?;
+                for pixel in img.pixels() {
+                    let gray = pixel.value();
+                    out.extend_from_slice(&[gray, gray, gray, 255]);
+                }
+                (width, height, AvifOutput::Rgba8(out))
             }
-            (width, height, out)
         }
         AvifImage::Rgb16(img) => {
             let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 6, limits)?;
+                alloc_rgba16_checked(img.width(), img.height(), img.pixels().len(), 6, limits)?;
             for pixel in img.pixels() {
-                out.extend_from_slice(&[
-                    u16_to_u8(pixel.r),
-                    u16_to_u8(pixel.g),
-                    u16_to_u8(pixel.b),
-                    255,
-                ]);
+                let r = linearize_sample(f32::from(pixel.r) / 65_535.0, source_transfer);
+                let g = linearize_sample(f32::from(pixel.g) / 65_535.0, source_transfer);
+                let b = linearize_sample(f32::from(pixel.b) / 65_535.0, source_transfer);
+                push_linear_f16(&mut out, r, g, b, 1.0);
             }
-            (width, height, out)
+            (width, height, AvifOutput::Rgba16F(out))
         }
         AvifImage::Rgba16(img) => {
             let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 8, limits)?;
+                alloc_rgba16_checked(img.width(), img.height(), img.pixels().len(), 8, limits)?;
             for pixel in img.pixels() {
-                out.extend_from_slice(&[
-                    u16_to_u8(pixel.r),
-                    u16_to_u8(pixel.g),
-                    u16_to_u8(pixel.b),
-                    u16_to_u8(pixel.a),
-                ]);
+                let r = linearize_sample(f32::from(pixel.r) / 65_535.0, source_transfer);
+                let g = linearize_sample(f32::from(pixel.g) / 65_535.0, source_transfer);
+                let b = linearize_sample(f32::from(pixel.b) / 65_535.0, source_transfer);
+                push_linear_f16(&mut out, r, g, b, f32::from(pixel.a) / 65_535.0);
             }
-            (width, height, out)
+            (width, height, AvifOutput::Rgba16F(out))
         }
         AvifImage::Gray16(img) => {
             let (width, height, mut out) =
-                alloc_rgba_checked(img.width(), img.height(), img.pixels().len(), 2, limits)?;
+                alloc_rgba16_checked(img.width(), img.height(), img.pixels().len(), 2, limits)?;
             for pixel in img.pixels() {
-                let gray = u16_to_u8(pixel.value());
-                out.extend_from_slice(&[gray, gray, gray, 255]);
+                let gray = linearize_sample(f32::from(pixel.value()) / 65_535.0, source_transfer);
+                push_linear_f16(&mut out, gray, gray, gray, 1.0);
             }
-            (width, height, out)
+            (width, height, AvifOutput::Rgba16F(out))
         }
     };
 
-    let expected_len = usize::try_from(
-        u64::from(width)
-            .saturating_mul(u64::from(height))
-            .saturating_mul(4),
-    )
-    .map_err(|_| ImageError::TooLarge("AVIF output does not fit in memory".into()))?;
-    if rgba8.len() != expected_len {
-        return Err(ImageError::Decode(format!(
-            "AVIF decoder produced {} RGBA bytes, expected {expected_len}",
-            rgba8.len()
-        )));
+    let pixel_count = usize::try_from(u64::from(width).saturating_mul(u64::from(height)))
+        .map_err(|_| ImageError::TooLarge("AVIF output does not fit in memory".into()))?;
+    match output {
+        AvifOutput::Rgba8(rgba8) => {
+            let expected_len = pixel_count
+                .checked_mul(4)
+                .ok_or_else(|| ImageError::TooLarge("AVIF output does not fit in memory".into()))?;
+            if rgba8.len() != expected_len {
+                return Err(ImageError::Decode(format!(
+                    "AVIF decoder produced {} RGBA bytes, expected {expected_len}",
+                    rgba8.len()
+                )));
+            }
+            Ok(
+                DecodedImage::from_rgba8(width, height, rgba8, FormatKind::Avif)
+                    .with_color(source_color),
+            )
+        }
+        AvifOutput::Rgba16F(words) => {
+            let expected_words = pixel_count
+                .checked_mul(4)
+                .ok_or_else(|| ImageError::TooLarge("AVIF output does not fit in memory".into()))?;
+            if words.len() != expected_words {
+                return Err(ImageError::Decode(format!(
+                    "AVIF decoder produced {} RGBA16F words, expected {expected_words}",
+                    words.len()
+                )));
+            }
+            let out_color = linear_color_info(source_color, true);
+            Ok(
+                DecodedImage::from_rgba16f(width, height, words, FormatKind::Avif)
+                    .with_color(out_color),
+            )
+        }
     }
-    Ok(DecodedImage::from_rgba8(
-        width,
-        height,
-        rgba8,
-        FormatKind::Avif,
-    ))
 }
 
 pub(crate) fn probe_header(bytes: &[u8]) -> HeaderInfo {
