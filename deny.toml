@@ -35,6 +35,7 @@ exceptions = [
     # RookieView's own workspace crates are GPL-3.0-only (ADR-0008).
     # Global `allow` stays strictly permissive so external GPL/LGPL/AGPL crates remain rejected.
     { allow = ["GPL-3.0-only"], name = "rv-app" },
+    { allow = ["GPL-3.0-only"], name = "rv-codec-host" },
     { allow = ["GPL-3.0-only"], name = "rv-core" },
     { allow = ["GPL-3.0-only"], name = "rv-image" },
     { allow = ["GPL-3.0-only"], name = "rv-render" },

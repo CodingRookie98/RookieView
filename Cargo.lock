@@ -4659,6 +4659,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rv-codec-host"
+version = "0.2.2"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rv-core"
 version = "0.2.2"
 

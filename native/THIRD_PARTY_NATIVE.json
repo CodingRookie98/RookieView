@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "components": [
+    {
+      "name": "LibRaw",
+      "version": "0.22.3",
+      "spdx": "LGPL-2.1-only",
+      "upstream_license": "(LGPL-2.1-only OR CDDL-1.0) AND BSD-3-Clause",
+      "elected_license": "LGPL-2.1-only",
+      "linkage": "dynamic-runtime-dlopen",
+      "replaceable": true,
+      "source_url": "https://github.com/LibRaw/LibRaw/archive/refs/tags/0.22.3.tar.gz",
+      "source_sha256": "7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c",
+      "cmake_url": "https://github.com/LibRaw/LibRaw-cmake/archive/eb98e4325aef2ce85d2eb031c2ff18640ca616d3.tar.gz",
+      "cmake_commit": "eb98e4325aef2ce85d2eb031c2ff18640ca616d3",
+      "cmake_sha256": "3cd218bf6d1254de86e27269541277fbfc5bae57a9002ce0b46fbe2a97088b43",
+      "disabled_gpl_packs": [
+        "Demosaic-Pack-GPL2",
+        "Demosaic-Pack-GPL3",
+        "RawSpeed",
+        "OpenMP",
+        "LCMS2",
+        "JasPer",
+        "DNGSDK",
+        "ZLIB",
+        "JPEG"
+      ],
+      "license_files": [
+        "native/licenses/LibRaw-0.22.3-LICENSE.LGPL",
+        "native/licenses/LibRaw-0.22.3-COPYRIGHT"
+      ],
+      "windows_artifact": "raw_r.dll",
+      "linux_artifact": "libraw_r.so"
+    }
+  ]
+}
