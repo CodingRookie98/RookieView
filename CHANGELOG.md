@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-26
+
+Minor feature release (Option A): linear RGBA16F color pipeline with moxcms 0.8.2 ICC/cICP and SDR tone mapping, new Image/Zoom panels and color shortcuts, MetaInfo color fields, architecture/UI lifecycle convergence, and the BL-065 truncated JPEG guard. Zero new third-party crates (`moxcms 0.8.2` and `zune-jpeg 0.5.17` were already locked and are now explicit workspace dependencies; `deny.toml` unchanged). Native HDR10 display output and the HDR Settings panel remain deferred to `v0.3.1`.
+
+### Added
+
+- **Linear RGBA16F color pipeline (`rv-core`, `rv-image`, `rv-render`)**: `DecodedImage` now owns a single `PixelBuffer::{Rgba8, Rgba16F}` with `ColorInfo` (primaries, transfer function, HDR metadata, embedded ICC). HDR/EXR, 10-bit HDR AVIF, high-bit-depth/float JPEG XL and cICP HDR PNG decode to linear RGBA16F (8 B/px exact cache/limit accounting); the WGSL pipeline supports Bicubic/Lanczos3 without highlight clipping, Soften/Soften+Sharpen filters, Invert, Normal/Grayscale/Sepia, linear brightness/contrast/saturation/gamma, Exposure EV, exact sRGB EOTF/OETF and BT.2408/Reinhard/Clip HDR-to-SDR tone mapping with an identity SDR fast path. ICC and cICP/cLLI/mDCV metadata is extracted from PNG, JPEG, WebP, TIFF, GIF, JPEG XL and AVIF.
+- **ICC color management (`rv-image`, `rv-app`)**: Off/sRGB/Monitor transforms via moxcms 0.8.2 with a 4 MiB ICC cap, panic-isolated profile parsing and fail-closed sRGB fallback for missing, oversized or corrupt profiles. Windows discovers the active monitor ICC profile through `GetICMProfileW` (existing `windows-sys` GDI/ColorSystem features; zero new crates) and caches it with path-redacted diagnostics; non-Windows degrades safely to sRGB. The app's `WgpuSurfaceProvider` uploads RGBA16F tiles directly without 8-bit downsampling and forwards filter/color/tone-map effects; `PrefetchPool` and `LazyAppThumbnailPool` preserve RGBA16F and apply Monitor ICC to thumbnails.
+- **BL-028 Image & Zoom panels, shortcuts and MetaInfo color fields (`rv-ui`, `rv-core`)**: Image panel adds persisted Filter (None/Soften/Soften+Sharpen), session-only Color Effects & Adjustments (Invert, Normal/Grayscale/Sepia, Brightness/Contrast/Saturation/Gamma ± step controls with clickable progress tracks, Reset Adjustments and a top-bar non-default indicator dot), persisted ICC Mode (Off/sRGB/Monitor with localized safe-fallback note), HDR→SDR Tone Map (BT.2408/Reinhard/Clip) and Exposure EV; the Zoom panel adds −1%/+1% fine steps, 25/50/100/150/200/400% presets, quick Fit/FitWidth/FitHeight and Fix zoom level (`Ctrl+K`)/Fix scroll position toggles. `Ctrl+Shift+I` cycles ICC mode and `Ctrl+K` toggles Fix zoom level, each with a localized OSD. MetaInfo reports actual decoded pixel format (RGBA8 / RGBA16F Linear), color-space/ICC summary, active ICC mode and MaxCLL/MaxFALL when present, including clipboard copy. All new panel/OSD/dialog strings ship in `en` and `zh-CN` Fluent (71 entries per locale).
+- **Architecture and UI lifecycle convergence (BL-061 Wave C, BL-062, R4)**: `ViewSnapshot` converged into a compact grouped projection; `navigation.rs` split into natural-sort/spread modules; File Navigator uses `gpui::uniform_list` virtual scrolling; FileNavigator/Settings/MetaInfo/Update modals are lazily created child entities that release caches on close and repaint locally; shell modules split under the 700-line budget (`shell.rs`, `shell_actions.rs`, `shell_effects.rs`, `chrome/menubar.rs` all ≤700 lines).
+- **Headless regression coverage**: offscreen GPU linear-pipeline tests, ICC/cICP parsing and fuzz seeds, v0.2.3 config compatibility/unknown-key preservation, diagnostics redaction, bilingual i18n AST gate, and new Image/Zoom/shortcut/MetaInfo headless UI suites.
+
+### Changed
+
+- Workspace and Windows installer versions bumped from `0.2.3` to `0.3.0`; embedded bilingual What's New notes switched to `release-notes/v0.3.0.json`; refreshed READMEs, changelog and third-party notices.
+- `AppConfig` adds `image_filter`, `color_management_mode` and `tone_map_operator` with backward-compatible defaults (None/sRGB/Bt2408); legacy v0.2.3 config files load losslessly and unknown JSON keys are preserved. Session-only `ImageAdjustments` and zoom/scroll locks are never persisted to `config.json`.
+- Diagnostics `summary.txt` and `config-sanitized.json` report active color mode, image filter, tone-map operator and monitor ICC availability with redacted profile paths.
+
+### Fixed
+
+- **BL-065 truncated JPEG guard (`rv-image`)**: added an EOI fast path and strict iMCU-row validation around zune-jpeg. Complete frames missing EOI and partially truncated frames with at least one complete iMCU row still decode (with a warning for truncated rows), while zero complete rows or malformed truncated streams return structured `Decode`/`DecodeCorrupt` errors instead of a corrupted or mis-rendered image.
+- Missing, oversized or malformed ICC profiles degrade safely to sRGB and never leak raw filesystem paths into logs or diagnostics.
+- ±1% fine zoom steps clamp to the shared 5%–12000% range; page-change zoom/scroll locks preserve previous zoom/offset while clamping pan to the new image bounds.
+
 ## [0.2.3] - 2026-12-25
 
 Minor feature release: bundled replaceable `LibRaw 0.22.3` (`LGPL-2.1-only`) out-of-process RAW decoding, daily + 5 MiB log rotation, one-click sanitized diagnostics export, structured bilingual error localization, and delete-flow test/classification hardening. Zero new or upgraded third-party Rust crates (`deny.toml` unchanged).
