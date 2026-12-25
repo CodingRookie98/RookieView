@@ -3,7 +3,10 @@
 
 use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb, rgba};
-use rv_core::{Command, LoadState, OsdHint, ReadingMode, UpdateChannel, UpdateState, ViewSnapshot};
+use rv_core::{
+    ColorManagementMode, Command, LoadState, OsdHint, ReadingMode, UpdateChannel, UpdateState,
+    ViewSnapshot,
+};
 
 use super::{action_button, top_chrome_height};
 use crate::error_format::format_image_error;
@@ -436,7 +439,8 @@ pub(super) fn render_whats_new_banner(
     )
 }
 
-fn format_osd_hint(hint: &OsdHint, tr: &Translator) -> String {
+/// Format an [`OsdHint`] into the active locale for the non-intrusive canvas OSD.
+pub fn format_osd_hint(hint: &OsdHint, tr: &Translator) -> String {
     match hint {
         OsdHint::BoundaryFirst => tr.t("osd-boundary-first"),
         OsdHint::BoundaryLast => tr.t("osd-boundary-last"),
@@ -460,5 +464,12 @@ fn format_osd_hint(hint: &OsdHint, tr: &Translator) -> String {
                 .unwrap_or_else(|| dir.display().to_string());
             tr.t_args("osd-copied-to-folder", &[("name", FluentValue::from(name))])
         }
+        OsdHint::ColorManagementModeChanged(mode) => match mode {
+            ColorManagementMode::Off => tr.t("osd-color-mode-off"),
+            ColorManagementMode::Srgb => tr.t("osd-color-mode-srgb"),
+            ColorManagementMode::Monitor => tr.t("osd-color-mode-monitor"),
+        },
+        OsdHint::FixZoomLevelChanged(true) => tr.t("osd-fix-zoom-on"),
+        OsdHint::FixZoomLevelChanged(false) => tr.t("osd-fix-zoom-off"),
     }
 }

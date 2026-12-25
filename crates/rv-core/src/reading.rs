@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::color::ColorManagementMode;
 use crate::navigation::natural_cmp;
 use crate::ports::DateTakenProvider;
 
@@ -61,6 +62,10 @@ pub enum OsdHint {
     SlideshowStarted(u8),
     SlideshowStopped,
     CopiedToFolder(PathBuf),
+    /// Active ICC color-management mode after a `Ctrl+Shift+I` cycle.
+    ColorManagementModeChanged(ColorManagementMode),
+    /// Whether `Ctrl+K` page-change zoom-level locking is now enabled.
+    FixZoomLevelChanged(bool),
 }
 
 /// User-saved bookmark entry pointing to an image file.

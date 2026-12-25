@@ -50,9 +50,10 @@ pub use group_labels::{
 };
 pub use meta_info::{
     META_SECTION_EXIF, META_SECTION_FILE, META_SECTION_IMAGE, META_SECTION_NOTES, MetaRow,
-    MetaSection, build_meta_information, format_file_size_human,
-    format_meta_information_clipboard_text, format_unix_utc, map_coordinates, meta_modal_size,
-    meta_path_for_log, render_meta_info_modal,
+    MetaSection, build_meta_information, format_file_size_human, format_meta_color_summary,
+    format_meta_icc_mode, format_meta_information_clipboard_text, format_meta_nits,
+    format_meta_pixel_format, format_unix_utc, map_coordinates, meta_modal_size, meta_path_for_log,
+    render_meta_info_modal,
 };
 pub use meta_info_view::MetaInfoModalView;
 pub use modal_controls::DialogActionHost;

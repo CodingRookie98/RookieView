@@ -4,8 +4,10 @@
 
 use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb};
-use rv_core::{Command, FitPolicy, OverlayState, ResampleFilterKind, SortOrder, ViewSnapshot};
+use rv_core::{Command, OverlayState, SortOrder, ViewSnapshot};
 
+use super::panel_image;
+use super::panel_zoom;
 use super::titlebar::TITLEBAR_HEIGHT;
 use super::{ChromeFrameParams, action_button, icon_action_button};
 use crate::i18n::Translator;
@@ -133,7 +135,7 @@ pub(super) fn render_menubar(
         ));
     }
     if vis.zoom {
-        right = right.child(action_button(
+        let mut zoom_button = div().relative().flex().items_center().child(action_button(
             "rv-menu-zoom",
             tr.t("menu-zoom"),
             ui.active_top_panel == Some(TopPanelKind::Zoom),
@@ -141,6 +143,19 @@ pub(super) fn render_menubar(
             UiAction::ToggleTopPanel(TopPanelKind::Zoom),
             cx,
         ));
+        if panel_zoom::zoom_lock_indicator_visible(snap.effects.zoom_lock) {
+            zoom_button = zoom_button.child(
+                div()
+                    .id("rv-menu-zoom-active-dot")
+                    .absolute()
+                    .top(px(3.0))
+                    .right(px(3.0))
+                    .size(px(6.0))
+                    .rounded_full()
+                    .bg(rgb(palette.progress_fill_bg)),
+            );
+        }
+        right = right.child(zoom_button);
     }
     if vis.hdr {
         let hdr_label = if ui.hdr_preview_checked {
@@ -158,7 +173,7 @@ pub(super) fn render_menubar(
         ));
     }
     if vis.image {
-        right = right.child(action_button(
+        let mut image_button = div().relative().flex().items_center().child(action_button(
             "rv-menu-image",
             tr.t("menu-image"),
             ui.active_top_panel == Some(TopPanelKind::Image),
@@ -166,6 +181,19 @@ pub(super) fn render_menubar(
             UiAction::ToggleTopPanel(TopPanelKind::Image),
             cx,
         ));
+        if panel_image::image_adjustments_indicator_visible(snap.effects.adjustments) {
+            image_button = image_button.child(
+                div()
+                    .id("rv-menu-image-active-dot")
+                    .absolute()
+                    .top(px(3.0))
+                    .right(px(3.0))
+                    .size(px(6.0))
+                    .rounded_full()
+                    .bg(rgb(palette.progress_fill_bg)),
+            );
+        }
+        right = right.child(image_button);
     }
     if vis.slideshow {
         right = right.child(action_button(
@@ -278,11 +306,11 @@ pub(super) fn render_active_top_panel(
         ),
         TopPanelKind::Image => (
             tr.t("panel-title-image"),
-            render_image_panel(snap, tr, palette, cx),
+            panel_image::render_image_panel(snap, tr, palette, cx),
         ),
         TopPanelKind::Zoom => (
             tr.t("panel-title-zoom"),
-            render_zoom_panel(snap, tr, palette, cx),
+            panel_zoom::render_zoom_panel(snap, tr, palette, cx),
         ),
         TopPanelKind::GroupSort => (
             tr.t("panel-title-sort"),
@@ -337,262 +365,6 @@ pub(super) fn render_active_top_panel(
             .child(body)
             .into_any_element(),
     )
-}
-
-fn render_image_panel(
-    snap: &ViewSnapshot<'_>,
-    tr: &Translator,
-    palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(
-            div()
-                .text_color(rgb(palette.text_muted))
-                .child(tr.t("panel-section-fit")),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_1()
-                .child(action_button(
-                    "rv-fit-win",
-                    tr.t("panel-fit-window"),
-                    snap.fit_policy == FitPolicy::FitWindow,
-                    palette,
-                    UiAction::Dispatch(Command::SetFitPolicy(FitPolicy::FitWindow)),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-fit-w",
-                    tr.t("panel-fit-width"),
-                    snap.fit_policy == FitPolicy::FitWidth,
-                    palette,
-                    UiAction::Dispatch(Command::SetFitPolicy(FitPolicy::FitWidth)),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-fit-h",
-                    tr.t("panel-fit-height"),
-                    snap.fit_policy == FitPolicy::FitHeight,
-                    palette,
-                    UiAction::Dispatch(Command::SetFitPolicy(FitPolicy::FitHeight)),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-fit-100",
-                    tr.t("panel-fit-actual"),
-                    snap.fit_policy == FitPolicy::ActualSize,
-                    palette,
-                    UiAction::Dispatch(Command::SetFitPolicy(FitPolicy::ActualSize)),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-fit-stretch",
-                    tr.t("panel-fit-stretch"),
-                    snap.stretch_small,
-                    palette,
-                    UiAction::Dispatch(Command::ToggleStretchSmall),
-                    cx,
-                )),
-        )
-        .child(
-            div()
-                .text_color(rgb(palette.text_muted))
-                .child(tr.t("panel-section-reading-window")),
-        )
-        .child(crate::modes::render_mode_controls(snap, tr, palette, cx))
-        .child(
-            div()
-                .text_color(rgb(palette.text_muted))
-                .child(tr.t("panel-section-resample")),
-        )
-        .child(
-            div()
-                .flex()
-                .gap_1()
-                .child(action_button(
-                    "rv-res-bil",
-                    tr.t("panel-resample-bilinear"),
-                    snap.config.resample_filter == ResampleFilterKind::Bilinear,
-                    palette,
-                    UiAction::Dispatch(Command::SetResampleFilter(ResampleFilterKind::Bilinear)),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-res-bic",
-                    tr.t("panel-resample-bicubic"),
-                    snap.config.resample_filter == ResampleFilterKind::Bicubic,
-                    palette,
-                    UiAction::Dispatch(Command::SetResampleFilter(ResampleFilterKind::Bicubic)),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-res-lan",
-                    tr.t("panel-resample-lanczos3"),
-                    snap.config.resample_filter == ResampleFilterKind::Lanczos3,
-                    palette,
-                    UiAction::Dispatch(Command::SetResampleFilter(ResampleFilterKind::Lanczos3)),
-                    cx,
-                )),
-        )
-        .child(
-            div()
-                .text_color(rgb(palette.text_muted))
-                .child(tr.t("panel-section-transform")),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_1()
-                .child(action_button(
-                    "rv-img-ccw",
-                    tr.t("panel-transform-ccw"),
-                    false,
-                    palette,
-                    UiAction::Dispatch(Command::RotateCcw),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-img-cw",
-                    tr.t("panel-transform-cw"),
-                    false,
-                    palette,
-                    UiAction::Dispatch(Command::RotateCw),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-img-180",
-                    tr.t("panel-transform-180"),
-                    false,
-                    palette,
-                    UiAction::Rotate180,
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-img-fliph",
-                    tr.t("panel-transform-flip-h"),
-                    snap.transform.is_flip_horizontal(),
-                    palette,
-                    UiAction::Dispatch(Command::FlipHorizontal),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-img-flipv",
-                    tr.t("panel-transform-flip-v"),
-                    snap.transform.is_flip_vertical(),
-                    palette,
-                    UiAction::Dispatch(Command::FlipVertical),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-img-reset",
-                    tr.t("panel-transform-reset"),
-                    false,
-                    palette,
-                    UiAction::Dispatch(Command::ResetTransform),
-                    cx,
-                )),
-        )
-        .child(
-            div()
-                .text_color(rgb(palette.text_muted))
-                .child(tr.t("settings-theme-label")),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_1()
-                .child(action_button(
-                    "rv-img-theme-sys",
-                    tr.t("settings-theme-system"),
-                    snap.config.theme == rv_core::ThemePreference::System,
-                    palette,
-                    UiAction::Dispatch(Command::SetTheme(rv_core::ThemePreference::System)),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-img-theme-dark",
-                    tr.t("settings-theme-dark"),
-                    snap.config.theme == rv_core::ThemePreference::Dark,
-                    palette,
-                    UiAction::Dispatch(Command::SetTheme(rv_core::ThemePreference::Dark)),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-img-theme-light",
-                    tr.t("settings-theme-light"),
-                    snap.config.theme == rv_core::ThemePreference::Light,
-                    palette,
-                    UiAction::Dispatch(Command::SetTheme(rv_core::ThemePreference::Light)),
-                    cx,
-                )),
-        )
-        .into_any_element()
-}
-
-fn render_zoom_panel(
-    snap: &ViewSnapshot<'_>,
-    tr: &Translator,
-    palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let zoom = snap.viewport.zoom();
-    let pct = (zoom * 100.0).round() as u32;
-    let zoom_label = tr.t_args(
-        "panel-zoom-current",
-        &[("pct", FluentValue::from(pct.to_string()))],
-    );
-    div()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(zoom_label)
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_1()
-                .child(action_button(
-                    "rv-zoom-50",
-                    "50%",
-                    (zoom - 0.5).abs() < 0.01,
-                    palette,
-                    UiAction::Dispatch(Command::ViewZoomTo(0.5)),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-zoom-100",
-                    "100%",
-                    (zoom - 1.0).abs() < 0.01,
-                    palette,
-                    UiAction::Dispatch(Command::ViewActualSize),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-zoom-200",
-                    "200%",
-                    (zoom - 2.0).abs() < 0.01,
-                    palette,
-                    UiAction::Dispatch(Command::ViewZoomTo(2.0)),
-                    cx,
-                ))
-                .child(action_button(
-                    "rv-zoom-fit",
-                    tr.t("panel-zoom-fit"),
-                    snap.fit_policy == FitPolicy::FitWindow,
-                    palette,
-                    UiAction::Dispatch(Command::ViewFit),
-                    cx,
-                )),
-        )
-        .into_any_element()
 }
 
 fn render_sort_panel(

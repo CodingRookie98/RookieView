@@ -285,8 +285,11 @@ impl ViewerSession {
                 vec![Effect::PersistConfig]
             }
             Command::CycleColorManagementMode => {
-                self.config.color_management_mode = self.config.color_management_mode.next();
-                vec![Effect::PersistConfig]
+                let mode = self.config.color_management_mode.next();
+                self.config.color_management_mode = mode;
+                let mut effects = self.emit_osd(OsdHint::ColorManagementModeChanged(mode));
+                effects.push(Effect::PersistConfig);
+                effects
             }
             Command::SetToneMapOperator(operator) => {
                 self.config.tone_map_operator = operator;
@@ -302,7 +305,8 @@ impl ViewerSession {
             }
             Command::ToggleFixZoomLevel => {
                 self.viewport.toggle_fix_zoom_level();
-                Vec::new()
+                let enabled = self.viewport.zoom_lock().fix_zoom_level;
+                self.emit_osd(OsdHint::FixZoomLevelChanged(enabled))
             }
             Command::ToggleFixScrollPosition => {
                 self.viewport.toggle_fix_scroll_position();

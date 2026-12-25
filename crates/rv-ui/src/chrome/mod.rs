@@ -7,6 +7,9 @@ mod exif_overlay;
 mod hover_bar;
 mod menubar;
 mod osd_and_status;
+mod panel_controls;
+mod panel_image;
+mod panel_zoom;
 mod titlebar;
 
 use fluent_bundle::FluentValue;
@@ -30,9 +33,18 @@ pub use hover_bar::{
 };
 pub use menubar::{MenuVisibility, visible_menu_items};
 pub use osd_and_status::{
-    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, osd_toast_right_inset,
+    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, format_osd_hint, osd_toast_right_inset,
     top_banner_exif_clearance, update_notice_exif_clearance, update_notice_reserved_height,
     update_notice_visible, whats_new_banner_visible,
+};
+pub use panel_image::{
+    ADJUST_TRACK_SEGMENTS, AdjustmentField, IMAGE_COLOR_EFFECT_OPTIONS, IMAGE_FILTER_OPTIONS,
+    IMAGE_ICC_MODE_OPTIONS, IMAGE_TONE_MAP_OPTIONS, icc_monitor_fallback_note_visible,
+    image_adjustments_indicator_visible, with_color_effect, with_invert_toggled,
+};
+pub use panel_zoom::{
+    ZOOM_PRESETS, ZoomPreset, zoom_fine_command, zoom_lock_indicator_visible, zoom_percent_label,
+    zoom_preset_command, zoom_preset_is_active,
 };
 
 /// Whether a top-bar dropdown/panel should be rendered (independent of chrome visibility).

@@ -3,7 +3,10 @@
 
 use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px, rgb};
-use rv_core::{ImageMetadata, ViewSnapshot};
+use rv_core::{
+    ColorInfo, ColorManagementMode, ColorPrimaries, ImageMetadata, LoadState, PixelBuffer,
+    TransferFunction, ViewSnapshot,
+};
 
 use super::modal_controls::{
     ButtonLayout, ButtonVariant, DialogActionHost, DialogActions, backdrop, card, text_button,
@@ -92,6 +95,94 @@ fn or_missing(value: Option<String>, fallback: &str) -> String {
     value.unwrap_or_else(|| fallback.to_owned())
 }
 
+/// Localized display name for the actual decoded pixel buffer format.
+pub fn format_meta_pixel_format(buffer: &PixelBuffer, tr: &Translator) -> String {
+    match buffer {
+        PixelBuffer::Rgba8(_) => tr.t("meta-value-pixel-format-rgba8"),
+        PixelBuffer::Rgba16F(_) => tr.t("meta-value-pixel-format-rgba16f"),
+    }
+}
+
+fn format_meta_primaries(primaries: ColorPrimaries, tr: &Translator) -> String {
+    tr.t(match primaries {
+        ColorPrimaries::Bt709 => "meta-color-primaries-bt709",
+        ColorPrimaries::DisplayP3 => "meta-color-primaries-display-p3",
+        ColorPrimaries::AdobeRgb => "meta-color-primaries-adobe-rgb",
+        ColorPrimaries::DciP3 => "meta-color-primaries-dci-p3",
+        ColorPrimaries::Bt2020 => "meta-color-primaries-bt2020",
+        ColorPrimaries::Unknown => "meta-color-primaries-unknown",
+    })
+}
+
+fn format_meta_transfer(transfer: TransferFunction, tr: &Translator) -> String {
+    tr.t(match transfer {
+        TransferFunction::Pq => "meta-color-transfer-pq",
+        TransferFunction::Hlg => "meta-color-transfer-hlg",
+        TransferFunction::Srgb | TransferFunction::Linear | TransferFunction::Unknown => {
+            "meta-value-color-srgb"
+        }
+    })
+}
+
+/// Localized color-space/ICC summary for an actual decoded image's [`ColorInfo`].
+pub fn format_meta_color_summary(color: &ColorInfo, tr: &Translator) -> String {
+    if color.has_icc_profile() {
+        if let Some(name) = color
+            .icc_description
+            .as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+        {
+            return tr.t_args("meta-value-color-icc", &[("name", FluentValue::from(name))]);
+        }
+        return tr.t("meta-value-color-embedded-icc");
+    }
+    let primaries = format_meta_primaries(color.primaries, tr);
+    if color.primaries == ColorPrimaries::Bt709 && color.transfer == TransferFunction::Srgb {
+        return tr.t("meta-value-color-srgb");
+    }
+    if color.transfer == TransferFunction::Linear {
+        return tr.t_args(
+            "meta-value-color-linear-hdr",
+            &[("primaries", FluentValue::from(primaries))],
+        );
+    }
+    if matches!(color.transfer, TransferFunction::Pq | TransferFunction::Hlg) {
+        let transfer = format_meta_transfer(color.transfer, tr);
+        return tr.t_args(
+            "meta-value-color-hdr-cicp",
+            &[
+                ("primaries", FluentValue::from(primaries)),
+                ("transfer", FluentValue::from(transfer)),
+            ],
+        );
+    }
+    if color.is_hdr {
+        return tr.t_args(
+            "meta-value-color-hdr",
+            &[("primaries", FluentValue::from(primaries))],
+        );
+    }
+    primaries
+}
+
+/// Localized name of the currently active ICC color-management mode.
+pub fn format_meta_icc_mode(mode: ColorManagementMode, tr: &Translator) -> String {
+    tr.t(match mode {
+        ColorManagementMode::Off => "meta-value-icc-mode-off",
+        ColorManagementMode::Srgb => "meta-value-icc-mode-srgb",
+        ColorManagementMode::Monitor => "meta-value-icc-mode-monitor",
+    })
+}
+
+/// Localized luminance value (cd/m²) for HDR MaxCLL/MaxFALL rows.
+pub fn format_meta_nits(value: u32, tr: &Translator) -> String {
+    tr.t_args(
+        "meta-value-nits",
+        &[("value", FluentValue::from(value.to_string()))],
+    )
+}
+
 /// Build the four grouped read-only sections for the current snapshot.
 pub fn build_meta_information(snap: &ViewSnapshot<'_>, tr: &Translator) -> Vec<MetaSection> {
     let fallback = missing(tr);
@@ -157,25 +248,44 @@ pub fn build_meta_information(snap: &ViewSnapshot<'_>, tr: &Translator) -> Vec<M
             )
         })
         .unwrap_or_else(|| fallback.clone());
-    let image_rows = vec![
+    let ready_image = match snap.state {
+        LoadState::Ready { image, .. } => Some(image.as_ref()),
+        _ => None,
+    };
+    let pixel_format_value = ready_image
+        .map(|image| format_meta_pixel_format(&image.pixels, tr))
+        .unwrap_or_else(|| or_missing(meta.and_then(|m| m.pixel_format.clone()), &fallback));
+    let color_space_value = ready_image
+        .map(|image| format_meta_color_summary(&image.color, tr))
+        .unwrap_or_else(|| or_missing(meta.and_then(|m| m.color_space.clone()), &fallback));
+    let mut image_rows = vec![
         row("meta-label-dimensions", dimensions),
         row("meta-label-format", format_value),
         row("meta-label-bit-depth", bit_depth),
-        row(
-            "meta-label-pixel-format",
-            or_missing(meta.and_then(|m| m.pixel_format.clone()), &fallback),
-        ),
-        row(
-            "meta-label-color-space",
-            or_missing(meta.and_then(|m| m.color_space.clone()), &fallback),
-        ),
-        row(
-            "meta-label-orientation",
-            meta.and_then(|m| m.orientation)
-                .map(|value| value.to_string())
-                .unwrap_or_else(|| fallback.clone()),
-        ),
+        row("meta-label-pixel-format", pixel_format_value),
+        row("meta-label-color-space", color_space_value),
     ];
+    // Color-pipeline rows are meaningful only once a decoded pixel buffer is present.
+    if ready_image.is_some() {
+        image_rows.push(row(
+            "meta-label-icc-mode",
+            format_meta_icc_mode(snap.config.color_management_mode, tr),
+        ));
+        if let Some(hdr) = ready_image.and_then(|image| image.color.hdr_metadata) {
+            if let Some(max_cll) = hdr.max_cll {
+                image_rows.push(row("meta-label-max-cll", format_meta_nits(max_cll, tr)));
+            }
+            if let Some(max_fall) = hdr.max_fall {
+                image_rows.push(row("meta-label-max-fall", format_meta_nits(max_fall, tr)));
+            }
+        }
+    }
+    image_rows.push(row(
+        "meta-label-orientation",
+        meta.and_then(|m| m.orientation)
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| fallback.clone()),
+    ));
 
     let exif_rows = vec![
         row(

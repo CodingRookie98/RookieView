@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use rv_core::{
     AppConfig, ColorEffect, ColorInfo, ColorManagementMode, ColorPrimaries, Command, DecodedImage,
-    DocumentList, Effect, FormatKind, HdrMetadata, ImageAdjustments, ImageFilterKind, PixelBuffer,
-    ToneMapOperator, TransferFunction, ViewMode, ViewerSession, ZoomLockState,
+    DocumentList, Effect, FormatKind, HdrMetadata, ImageAdjustments, ImageFilterKind, OsdHint,
+    PixelBuffer, ToneMapOperator, TransferFunction, ViewMode, ViewerSession, ZoomLockState,
 };
 
 fn make_list(names: &[&str]) -> DocumentList {
@@ -140,15 +140,31 @@ fn app_config_persists_color_management_tone_mapping_and_image_filter() {
     );
     assert_eq!(
         cycling.dispatch(Command::CycleColorManagementMode),
-        vec![Effect::PersistConfig]
+        vec![
+            Effect::ShowOsd(OsdHint::ColorManagementModeChanged(
+                ColorManagementMode::Monitor
+            )),
+            Effect::PersistConfig,
+        ]
     );
     assert_eq!(
         cycling.config().color_management_mode,
         ColorManagementMode::Monitor
     );
     assert_eq!(
+        cycling.snapshot().osd_hint,
+        Some(&OsdHint::ColorManagementModeChanged(
+            ColorManagementMode::Monitor
+        ))
+    );
+    assert_eq!(
         cycling.dispatch(Command::CycleColorManagementMode),
-        vec![Effect::PersistConfig]
+        vec![
+            Effect::ShowOsd(OsdHint::ColorManagementModeChanged(
+                ColorManagementMode::Off
+            )),
+            Effect::PersistConfig,
+        ]
     );
     assert_eq!(
         cycling.config().color_management_mode,
@@ -156,7 +172,12 @@ fn app_config_persists_color_management_tone_mapping_and_image_filter() {
     );
     assert_eq!(
         cycling.dispatch(Command::CycleColorManagementMode),
-        vec![Effect::PersistConfig]
+        vec![
+            Effect::ShowOsd(OsdHint::ColorManagementModeChanged(
+                ColorManagementMode::Srgb
+            )),
+            Effect::PersistConfig,
+        ]
     );
     assert_eq!(
         cycling.config().color_management_mode,
@@ -274,7 +295,14 @@ fn session_fix_zoom_and_fix_scroll_locks_preserve_and_clamp_across_page_changes(
         ZoomLockState::default()
     );
 
-    assert!(session.dispatch(Command::ToggleFixZoomLevel).is_empty());
+    assert_eq!(
+        session.dispatch(Command::ToggleFixZoomLevel),
+        vec![Effect::ShowOsd(OsdHint::FixZoomLevelChanged(true))]
+    );
+    assert_eq!(
+        session.snapshot().osd_hint,
+        Some(&OsdHint::FixZoomLevelChanged(true))
+    );
     assert!(
         session
             .dispatch(Command::ToggleFixScrollPosition)
@@ -312,7 +340,10 @@ fn session_fix_zoom_and_fix_scroll_locks_preserve_and_clamp_across_page_changes(
     approx(snap.viewport.offset().1, -800.0);
 
     // Turning both locks off restores fit-on-page-change behavior.
-    assert!(session.dispatch(Command::ToggleFixZoomLevel).is_empty());
+    assert_eq!(
+        session.dispatch(Command::ToggleFixZoomLevel),
+        vec![Effect::ShowOsd(OsdHint::FixZoomLevelChanged(false))]
+    );
     assert!(
         session
             .dispatch(Command::ToggleFixScrollPosition)
