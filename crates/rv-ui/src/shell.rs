@@ -407,6 +407,7 @@ impl ViewerShell {
         let prev_snap = self.session.snapshot();
         let prev_zoom = prev_snap.viewport.zoom();
         let prev_offset = prev_snap.viewport.offset();
+        let prev_files_len = prev_snap.files.len();
 
         let is_zoom_intent = matches!(
             cmd,
@@ -433,7 +434,10 @@ impl ViewerShell {
         let cmd_for_anim = cmd.clone();
         let is_language_change = matches!(cmd, Command::SetLanguage(_));
         let is_sort_change = matches!(cmd, Command::SetSortOrder(_));
-        let is_grouping_pref_change = matches!(cmd, Command::SetGroupingPreference(_));
+        let is_grouping_change = matches!(
+            cmd,
+            Command::SetGroupPairedFiles(_) | Command::SetGroupingPreference(_)
+        );
         let is_input_config_change =
             matches!(cmd, Command::SetInputProfile(_) | Command::SetEscAction(_));
         let effects = self.session.dispatch(cmd);
@@ -447,12 +451,22 @@ impl ViewerShell {
         let _anim_stepped = self.step_manual_animation_command(&cmd_for_anim, target_frame);
         self.sync_prefetch_cache_scope();
         self.apply_effects_opt(effects, Some(window), cx);
-        if is_grouping_pref_change {
+        if is_grouping_change {
             self.invalidate_paired_index(cx);
         } else {
             self.refresh_paired_candidates(cx);
         }
-        if is_sort_change && self.ui_state.active_modal == UiModalKind::FileNavigator {
+        let (next_files_len, next_current_index) = {
+            let snap = self.session.snapshot();
+            (snap.files.len(), snap.current_index)
+        };
+        let files_len_changed = next_files_len != prev_files_len;
+        if files_len_changed {
+            self.ui_state.file_nav_selected = next_current_index.unwrap_or(0);
+        }
+        if (is_sort_change || is_grouping_change || files_len_changed)
+            && self.ui_state.active_modal == UiModalKind::FileNavigator
+        {
             self.refresh_thumbnail_strip(window, cx);
         }
 

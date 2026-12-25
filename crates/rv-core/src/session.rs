@@ -62,6 +62,7 @@ struct SessionAux {
 /// Deep state-machine coordinator for an active RookieView viewer window.
 #[derive(Debug, Clone)]
 pub struct ViewerSession {
+    source_files: Option<Vec<PathBuf>>,
     list: Option<DocumentList>,
     state: LoadState,
     secondary_state: LoadState,
@@ -88,6 +89,7 @@ impl ViewerSession {
     /// Create a legacy-compatible empty session with [`NavBoundaryPolicy::Wrap`] and [`LoadState::Empty`].
     pub fn empty() -> Self {
         Self {
+            source_files: None,
             list: None,
             state: LoadState::Empty,
             secondary_state: LoadState::Empty,
@@ -149,8 +151,14 @@ impl ViewerSession {
 
     /// Replace the active [`AppConfig`] and enable v0.1.0 metadata extraction on load.
     pub fn apply_config(&mut self, config: AppConfig) {
+        let grouping_changed = self.config.group_paired_files != config.group_paired_files
+            || self.config.grouping_preference != config.grouping_preference;
         self.config = config;
         self.emit_metadata_on_load = true;
+        if grouping_changed && self.source_files.is_some() {
+            let anchor = self.current_path();
+            self.project_list_from_source(anchor.as_deref());
+        }
     }
 
     /// Borrow the active [`AppConfig`].
@@ -191,8 +199,10 @@ impl ViewerSession {
         if self.sort_order != SortOrder::NameAsc {
             list.sort_by_with_provider(self.sort_order, self.date_taken_provider.as_deref());
         }
-        let has_current = list.current().is_some();
-        self.list = Some(list);
+        let selected = list.current().map(Path::to_path_buf);
+        self.source_files = Some(list.files().to_vec());
+        self.project_list_from_source(selected.as_deref());
+        let has_current = self.list.as_ref().and_then(DocumentList::current).is_some();
         if has_current {
             self.begin_spread_load()
         } else {
@@ -404,11 +414,11 @@ impl ViewerSession {
             }
             Command::SetGroupPairedFiles(enabled) => {
                 self.config.group_paired_files = enabled;
-                vec![Effect::PersistConfig]
+                self.apply_grouping_config_change()
             }
             Command::SetGroupingPreference(preference) => {
                 self.config.grouping_preference = preference;
-                vec![Effect::PersistConfig]
+                self.apply_grouping_config_change()
             }
             Command::ExportDiagnostics => vec![Effect::ExportDiagnostics],
             Command::AddPhotoFolder(folder) => {

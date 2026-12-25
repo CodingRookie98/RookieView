@@ -10,7 +10,7 @@
 //! Camera RAW files are also recognized by [`crate::FormatKind::Raw`]; `.clip` is
 //! a sidecar companion that RookieView does not decode or preview.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf, is_separator};
 
 /// Non-destructive settings contract for paired-file grouping.
@@ -278,6 +278,55 @@ pub fn group_paired_files(paths: &[PathBuf]) -> Vec<PairedGroup> {
         }
     }
     groups
+}
+
+/// Collapse paired RAW+JPEG companion files from `paths`, keeping only each group's primary
+/// image in relative order and remapping `selected` if it referred to a hidden companion.
+///
+/// Only [`PairedGroupKind::RawAndJpeg`] groups participate in list collapsing (`.clip` is
+/// never a decodable [`crate::FormatKind`] and is left untouched). Isolated RAW/JPEG files and
+/// cross-directory same-stem files are never hidden. When `selected` is `None` or not found,
+/// returns `Some(0)` if the collapsed list is non-empty, or `None` if it is empty.
+pub fn collapse_paired_files(
+    paths: &[PathBuf],
+    selected: Option<&Path>,
+    preference: GroupingPreference,
+) -> (Vec<PathBuf>, Option<usize>) {
+    if paths.is_empty() {
+        return (Vec::new(), None);
+    }
+    let groups = group_paired_files(paths);
+    let mut hidden: HashSet<&Path> = HashSet::new();
+    let mut hidden_to_primary: HashMap<&Path, &Path> = HashMap::new();
+    for group in &groups {
+        if group.kind != PairedGroupKind::RawAndJpeg {
+            continue;
+        }
+        let Some(primary) = group.primary_path(preference) else {
+            continue;
+        };
+        for member in &group.files {
+            if member.as_path() != primary {
+                hidden.insert(member.as_path());
+                hidden_to_primary.insert(member.as_path(), primary);
+            }
+        }
+    }
+    let collapsed: Vec<PathBuf> = paths
+        .iter()
+        .filter(|path| !hidden.contains(path.as_path()))
+        .cloned()
+        .collect();
+    if collapsed.is_empty() {
+        return (collapsed, None);
+    }
+    let index = selected
+        .and_then(|sel| {
+            let target: &Path = hidden_to_primary.get(sel).copied().unwrap_or(sel);
+            collapsed.iter().position(|path| path.as_path() == target)
+        })
+        .unwrap_or(0);
+    (collapsed, Some(index))
 }
 
 /// Files affected by an operation (delete, rename, copy, or move) on a target path.

@@ -21,8 +21,8 @@ pub use delete::{
 };
 pub use grouping::{
     GroupingPreference, GroupingSettings, LinkedOperationImpact, PairedFormat, PairedGroup,
-    PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, group_paired_files,
-    linked_operation_impact,
+    PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, collapse_paired_files,
+    group_paired_files, linked_operation_impact,
 };
 pub use metadata::{AnimationFrame, ImageMetadata};
 pub use navigation::{DocumentList, NavOutcome, collect_images, natural_cmp};

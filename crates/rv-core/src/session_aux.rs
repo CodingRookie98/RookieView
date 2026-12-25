@@ -221,10 +221,44 @@ impl ViewerSession {
         }
     }
 
+    pub(super) fn project_list_from_source(&mut self, anchor: Option<&Path>) {
+        let Some(source) = self.source_files.as_deref() else {
+            return;
+        };
+        let (files, index) = if self.config.group_paired_files {
+            crate::grouping::collapse_paired_files(source, anchor, self.config.grouping_preference)
+        } else {
+            let idx = anchor
+                .and_then(|target| source.iter().position(|candidate| candidate == target))
+                .or_else(|| (!source.is_empty()).then_some(0));
+            (source.to_vec(), idx)
+        };
+        self.list = Some(DocumentList::from_paths(files, index));
+    }
+
+    pub(super) fn apply_grouping_config_change(&mut self) -> Vec<Effect> {
+        let mut effects = vec![Effect::PersistConfig];
+        if self.source_files.is_some() {
+            let prev_spread = self.resolve_spread_paths();
+            let anchor = self.current_path();
+            self.project_list_from_source(anchor.as_deref());
+            if self.resolve_spread_paths() != prev_spread {
+                effects.extend(self.begin_spread_load());
+            }
+        }
+        effects
+    }
+
     pub(super) fn set_sort_order(&mut self, order: SortOrder) -> Vec<Effect> {
         self.sort_order = order;
         let prev_spread = self.resolve_spread_paths();
-        if let Some(list) = self.list.as_mut() {
+        let anchor = self.current_path();
+        if let Some(source_files) = self.source_files.take() {
+            let mut full_list = DocumentList::from_paths(source_files, None);
+            full_list.sort_by_with_provider(order, self.date_taken_provider.as_deref());
+            self.source_files = Some(full_list.files().to_vec());
+            self.project_list_from_source(anchor.as_deref());
+        } else if let Some(list) = self.list.as_mut() {
             list.sort_by_with_provider(order, self.date_taken_provider.as_deref());
         }
         if self.reading_mode != ReadingMode::Single && prev_spread != self.resolve_spread_paths() {
@@ -448,11 +482,27 @@ impl ViewerSession {
                     return Vec::new();
                 };
                 self.stop_slideshow_silently();
-                if let Some(list) = self.list.as_mut()
-                    && let Some(pos) = list.files().iter().position(|p| p == &target)
-                {
-                    let _ = list.jump(pos);
-                    return self.begin_spread_load();
+                if let Some(list) = self.list.as_mut() {
+                    if let Some(pos) = list.files().iter().position(|p| p == &target) {
+                        let _ = list.jump(pos);
+                        return self.begin_spread_load();
+                    }
+                    if self.config.group_paired_files
+                        && let Some(source) = self.source_files.as_deref()
+                        && source.iter().any(|p| p == &target)
+                    {
+                        let (_, mapped_idx) = crate::grouping::collapse_paired_files(
+                            source,
+                            Some(target.as_path()),
+                            self.config.grouping_preference,
+                        );
+                        if let Some(pos) = mapped_idx
+                            && pos < list.len()
+                        {
+                            let _ = list.jump(pos);
+                            return self.begin_spread_load();
+                        }
+                    }
                 }
                 self.with_open_list(DocumentList::from_paths(vec![target], Some(0)))
             }

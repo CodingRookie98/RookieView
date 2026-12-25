@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use rv_core::{
     FormatKind, GroupingPreference, GroupingSettings, LinkedOperationImpact, PairedFormat,
-    PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, group_paired_files,
-    linked_operation_impact,
+    PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, collapse_paired_files,
+    group_paired_files, linked_operation_impact,
 };
 
 fn paths(items: &[&str]) -> Vec<PathBuf> {
@@ -475,4 +475,93 @@ fn grouping_module_is_public_and_core_symbols_are_reexported_at_crate_root() {
         rv_core::grouping::GroupingSettings::default(),
         GroupingSettings::default()
     );
+}
+
+#[test]
+fn collapse_paired_files_respects_preference_order_and_remaps_selection() {
+    let input = paths(&[
+        "album/a.jpg",
+        "album/pair.cr2",
+        "album/pair.jpg",
+        "album/z.png",
+    ]);
+
+    // JpegFirst collapses pair.cr2 and remaps selection on pair.cr2 -> pair.jpg (index 1).
+    let (collapsed_jpg, idx_from_raw) = collapse_paired_files(
+        &input,
+        Some(Path::new("album/pair.cr2")),
+        GroupingPreference::JpegFirst,
+    );
+    assert_eq!(
+        collapsed_jpg,
+        paths(&["album/a.jpg", "album/pair.jpg", "album/z.png"])
+    );
+    assert_eq!(idx_from_raw, Some(1));
+
+    // Visible selection preserves its index in the collapsed list.
+    let (_, idx_from_z) = collapse_paired_files(
+        &input,
+        Some(Path::new("album/z.png")),
+        GroupingPreference::JpegFirst,
+    );
+    assert_eq!(idx_from_z, Some(2));
+
+    // RawFirst collapses pair.jpg and remaps selection on pair.jpg -> pair.cr2 (index 1).
+    let (collapsed_raw, idx_from_jpg) = collapse_paired_files(
+        &input,
+        Some(Path::new("album/pair.jpg")),
+        GroupingPreference::RawFirst,
+    );
+    assert_eq!(
+        collapsed_raw,
+        paths(&["album/a.jpg", "album/pair.cr2", "album/z.png"])
+    );
+    assert_eq!(idx_from_jpg, Some(1));
+
+    // Multiple RAWs + JPEGs in the same group keep only the single preference primary.
+    let multi = paths(&[
+        "album/shot.dng",
+        "album/shot.cr2",
+        "album/shot.jpeg",
+        "album/shot.jpg",
+    ]);
+    let (multi_raw, multi_raw_idx) = collapse_paired_files(
+        &multi,
+        Some(Path::new("album/shot.jpg")),
+        GroupingPreference::RawFirst,
+    );
+    assert_eq!(multi_raw, paths(&["album/shot.cr2"]));
+    assert_eq!(multi_raw_idx, Some(0));
+
+    let (multi_jpg, multi_jpg_idx) = collapse_paired_files(
+        &multi,
+        Some(Path::new("album/shot.dng")),
+        GroupingPreference::JpegFirst,
+    );
+    assert_eq!(multi_jpg, paths(&["album/shot.jpeg"]));
+    assert_eq!(multi_jpg_idx, Some(0));
+}
+
+#[test]
+fn collapse_paired_files_keeps_isolated_cross_dir_and_psd_clip_and_handles_empty() {
+    let input = paths(&[
+        "a/solo.cr2",
+        "a/other.jpg",
+        "a/shared.jpg",
+        "b/shared.cr2",
+        "a/art.psd",
+        "a/art.clip",
+    ]);
+
+    let (collapsed, idx) = collapse_paired_files(&input, None, GroupingPreference::JpegFirst);
+    assert_eq!(collapsed, input);
+    assert_eq!(idx, Some(0));
+
+    let (empty, empty_idx) = collapse_paired_files(
+        &[],
+        Some(Path::new("a/solo.cr2")),
+        GroupingPreference::RawFirst,
+    );
+    assert!(empty.is_empty());
+    assert_eq!(empty_idx, None);
 }

@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rv_core::{Command, Effect, GroupingPreference, ImageError, ImageErrorKind, ViewerSession};
+use rv_core::{
+    AppConfig, Command, DocumentList, Effect, GroupingPreference, ImageError, ImageErrorKind,
+    ViewerSession,
+};
 use rv_ui::dialogs::group_labels::{
     PairedIndex, companions_with_fallback_with_preference,
     linked_companions_for_path_with_preference, linked_operation_file_names_with_preference,
@@ -313,7 +316,9 @@ fn bl047_settings_ui_and_wiring_sources_are_connected() {
 
     let shell_src = include_str!("../src/shell.rs");
     assert!(shell_src.contains("SetGroupingPreference"));
+    assert!(shell_src.contains("SetGroupPairedFiles"));
     assert!(shell_src.contains("invalidate_paired_index"));
+    assert!(shell_src.contains("file_nav_selected"));
 
     let file_nav_src = include_str!("../src/dialogs/file_navigator.rs");
     assert!(file_nav_src.contains("snap.grouping_preference"));
@@ -363,4 +368,58 @@ fn bl006_diagnostics_export_ui_toast_and_async_wiring_contracts() {
     assert!(effects_src.contains("export_diagnostics_bundle"));
     assert!(effects_src.contains("reveal_in_file_manager"));
     assert!(effects_src.contains("background_executor()"));
+}
+
+#[test]
+fn bl064_collapsed_raw_first_snapshot_retains_badge_and_linked_delete_companions() {
+    let en = Translator::new("en");
+    let dir = TempDir::new("bl064_collapsed_ui");
+    let pair_jpg = dir.path().join("pair.jpg");
+    let pair_cr2 = dir.path().join("pair.cr2");
+    for path in [&pair_jpg, &pair_cr2] {
+        if let Err(err) = fs::write(path, b"fixture") {
+            panic!("write test fixture {}: {err}", path.display());
+        }
+    }
+
+    let cfg = AppConfig {
+        group_paired_files: true,
+        grouping_preference: GroupingPreference::RawFirst,
+        ..AppConfig::default()
+    };
+    let (session, _) = ViewerSession::from_document_list_with_config(
+        DocumentList::from_paths(vec![pair_cr2.clone(), pair_jpg.clone()], Some(1)),
+        cfg,
+    );
+    let snap = session.snapshot();
+    assert_eq!(snap.files, std::slice::from_ref(&pair_cr2));
+
+    let dirs = BTreeSet::from([dir.path().to_path_buf()]);
+    let candidates = scan_paired_dirs(&dirs);
+    let index = PairedIndex::build_with_preference(&candidates, dirs, snap.grouping_preference);
+
+    let Some(badge) =
+        index.badge_for_path_with_preference(&snap.files[0], snap.grouping_preference, &en)
+    else {
+        panic!("expected CR2 + JPG badge on collapsed primary");
+    };
+    assert_eq!(badge.label, "CR2 + JPG");
+
+    assert_eq!(
+        companions_with_fallback_with_preference(
+            &index,
+            &snap.files[0],
+            snap.group_paired_files,
+            snap.grouping_preference,
+        ),
+        vec![pair_jpg]
+    );
+    assert_eq!(
+        linked_operation_file_names_with_preference(
+            &candidates,
+            &snap.files[0],
+            snap.grouping_preference,
+        ),
+        vec!["pair.cr2".to_owned(), "pair.jpg".to_owned()]
+    );
 }
