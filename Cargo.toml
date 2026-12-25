@@ -38,6 +38,11 @@ pcx = "=0.2.5"
 avif-decode = "=3.0.0"
 avif-parse = "=2.1.0"
 
+[profile.dev.package."*"]
+# Strip debuginfo from third-party dependencies (gpui, wgpu, image decoders, etc.)
+# to curb target/debug disk bloat while keeping full debuginfo for workspace crates.
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

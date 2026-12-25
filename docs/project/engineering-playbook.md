@@ -14,6 +14,10 @@
    ```
 3. **固定工具链与依赖锁**：
    - Rust：`stable-x86_64-pc-windows-msvc`（当前 `1.100.1`，已在 `rust-toolchain.toml` 固定）。
+   - **NASM 2.16.x（`avif-decode` / `rav1d` 汇编必需）**：若不在全局 `PATH`，本机已由 `vcpkg` 缓存提供，位于 `%LOCALAPPDATA%\vcpkg\downloads\tools\nasm\nasm-2.16.03\nasm.exe` 与 `%VCPKG_ROOT%\downloads\tools\nasm\nasm-2.16.03\nasm.exe`（注意 `%VCPKG_ROOT%\downloads\tools\nasm\` 下另有 `nasm-3.01`，而 `rav1d` / `local-check.ps1` 要求 `2.16.x`）。执行 `cargo` 或 `scripts/ci/local-check.ps1` 前在当前进程前插即可：
+     ```powershell
+     $env:PATH = "$env:LOCALAPPDATA\vcpkg\downloads\tools\nasm\nasm-2.16.03;" + $env:PATH
+     ```
    - 严禁擅自升级 `Cargo.toml` 中锁定的 `gpui = "=0.3.0"`、`gpui_platform = "=0.3.0"`、`image = "=0.25.10"`；严禁引入 `tokio`、`anyhow`（库 crate 内）或未在任务包里声明的新 crate。
 4. **每次交付必跑的 4 项本地门禁**（等价于 `scripts/ci/local-check.ps1`）：
    ```text
@@ -46,6 +50,15 @@
    - `crates/rv-ui/src/shell_actions.rs`：`xdg-open` 打开目录、外部编辑器与发布页 URL；
    - `crates/rv-ui/src/chrome/titlebar.rs`：非 Windows 窗口控制按钮布局；
    - `crates/rv-app/src/main.rs`：`toggle_maximize`（`window.zoom_window()`）与 `set_always_on_top`（Wayland 协议原生受限时保持安全无报错并记录提示，X11/未来按需适配）。
+
+### 1.3 构建缓存体积治理与清理守则（2026-12 调研落地）
+
+> 调研依据与社区对比详见 [2026-12-25 Rust Debug 编译缓存调研报告](../analysis/2026-12-25-rust-debug-cache-bloat-research.md)。
+
+1. **Workspace 统一裁剪第三方依赖 Debuginfo**：根 `Cargo.toml` 已配置 `[profile.dev.package."*"] debug = false`，在保持 `rv-*` 自研 crate 完整调试符号的同时，剥离 `gpui`/`wgpu`/解码器等重型依赖的 dev/test debuginfo，从源头压低 `target/debug` 与测试二进制体积。
+2. **IDE 缓存隔离（用户级推荐）**：建议在**用户级** VS Code 配置（不提交 `.vscode/settings.json` 入仓）设置 `"rust-analyzer.cargo.targetDir": true`（隔离至 `target/rust-analyzer`），防止 IDE 与终端 `cargo` 争抢文件锁或因配置漂移互相触发全量重编。
+3. **Windows 清理禁止粗暴整删 `target/`**：保留 `target/release` 供 QA/发布脚本复用，优先使用 `scripts/ci/clean-dev-cache.ps1`（或 `cargo clean --profile dev`）；可通过 `-CompressNtfs` 对 `target/debug` 开启 NTFS 压缩（约省 50%+；**Win11 Dev Drive ReFS 不提供透明省盘**）。
+4. **禁止全局共享单一 `CARGO_TARGET_DIR`**：不要把 `build-dir` 默认指向 C 盘 `%USERPROFILE%\.cargo`（避免挤爆系统盘或破坏 CI 缓存）；WSL2 `ubuntu_dev` 执行 `cargo clean` 后如宿主磁盘未回落，需在关停 WSL 后手动压缩 `ext4.vhdx`。
 
 ---
 
