@@ -1,10 +1,10 @@
 # RookieView 路径规划（Roadmap）
 
-> 2026-12-25 更新 · 长期路线图（`v0.0.1`–`v0.2.2` 已封版发布；`v0.2.3` 已立项进入开发：`BL-047` 主包分发 LibRaw 隔离沙箱 + `BL-063`/`BL-006`/`BL-013`/`BL-043`/`BL-009`/`BL-035`；`BL-046` DP 1.4 链路已就绪，Wave C 排入 `v0.3.0` Wave 0）
+> 2026-12-25 更新 · 长期路线图（`v0.0.1`–`v0.2.3` 已封版发布；`BL-046` DP 1.4 链路已就绪，下一里程碑为 `v0.3.0`：Wave 0 UI/架构收敛 + 色彩管理与 HDR）
 
 ## 1. 北极星与路径总览
 
-**最终目标**：BandiView v8.06 全功能等价复刻（Rust + GPUI）。**当前状态**：已发布 **`v0.2.2`**（tag `v0.2.2` @ `4d5bbd0`，[验收](./acceptance-v0.2.2.md)），当前活跃开发里程碑为 **`v0.2.3`**（[ADR-0011](./decisions/0011-v0.2.3-bundled-libraw-isolation-and-observability.md) · [计划](./plans/2026-12-25-v0.2.3-plan.md)）；`gpui::uniform_list` 虚拟滚动与弹窗子 `Entity` 改造排入 **`v0.3.0` Wave 0**。
+**最终目标**：BandiView v8.06 全功能等价复刻（Rust + GPUI）。**当前状态**：已发布 **`v0.2.3`**（tag `v0.2.3` @ `e7e9d98`，[验收](./acceptance-v0.2.3.md)）；下一规划里程碑为 **`v0.3.0`**（Wave 0 `gpui::uniform_list` 虚拟滚动与弹窗子 `Entity` 改造 + 色彩管理与 HDR10/PQ）。
 
 策略：**先纵切、再横扩**。0.0.1 只做一条端到端最窄的“打开→看→翻”；验证技术栈与产品闭环后，再按能力层一个个加宽。不要先铺平台（插件系统/全部 crate/多语言）。
 
@@ -19,7 +19,7 @@
 | v0.2.0 | 多格式 + 缩略图体验 | 纯 Rust 多格式（`hdr`/`exr`/`dds`/`jxl-oxide`/`psd`/`resvg`/`hayro-jpeg2000`/`pcx`/`avif-decode` + `nasm`）+ Win WIC HEIF 探测（`D-HEVC=A`；**RAW 拆 `v0.2.1` `BL-047`**），`Group RAW+JPG / PSD+CLIP`、`Meta information` 弹窗、导航器缩略图胶片条（`BL-027`）、`BL-009` 样本与 fuzz 门禁、`BL-035` 增量关联（[验收](./acceptance-v0.2.0.md)） | ✅ 已发布（tag `v0.2.0`） |
 | **v0.2.1** | 纯加固与大文件瘦身 | `v0.2.0` 审查/验收遗留项闭环（`BL-057`/`BL-050`/`BL-049`/`BL-058`+`BL-005`/`BL-051`/`BL-052`/`BL-053`/`BL-055`/`BL-056`/`BL-059`/`BL-019`/`BL-054`/`BL-060`），拆分 `persistence_and_updater.rs`/`reading_modes.rs`/`wgpu_engine.rs`（[验收](./acceptance-v0.2.1.md)） | ✅ 已发布（tag `v0.2.1`） |
 | **v0.2.2** | UI 资源生命周期修复与架构重构 | 修复缩略图胶片条每帧重建 `RenderImage`（P0）与 120ms 轮询空转、`rv-ui` 同步文件 I/O 异步化与 `ShellExecuteW` 迁出（`rv-ui` 零 `serde` / `#![forbid(unsafe_code)]`）、`ShellConfig` 11 回调收敛为 3 Seam、抽 `rv-ui/src/widgets/` 并拆 `dialogs/settings/` 与 `persistence/dto.rs`、补后台池与离屏 Target 按需回收（`BL-061` Wave A/B + U5/R5，[计划](./plans/2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md) · [验收](./acceptance-v0.2.2.md)） | ✅ 已发布（tag `v0.2.2`） |
-| **v0.2.3** | 主包分发 LibRaw 隔离沙箱 + 可观测性与结构化错误 | 主包随附可替换 `LibRaw 0.22.3` 动态库（双端统一源码编译、`LGPL-2.1-only`、同 Release 附源码包）+ 独立进程外沙箱 crate `rv-codec-host` + `native/THIRD_PARTY_NATIVE.json` + `GroupingPreference::RawFirst` UI + 19 RAW 关联（`BL-047`/`BL-009`/`BL-035`）；按日 + 5 MiB 双维度日志轮转留 14 份（`BL-063`）；一键导出脱敏诊断包 `.zip`（`BL-006`）；`ImageError` 结构化双语本地化（`BL-013`）；删图停幻灯片测试与 Linux 回收站错误细分（`BL-043`）（[ADR-0011](./decisions/0011-v0.2.3-bundled-libraw-isolation-and-observability.md) · [计划](./plans/2026-12-25-v0.2.3-plan.md)） | v0.2.2（开发中） |
+| **v0.2.3** | 主包分发 LibRaw 隔离沙箱 + 可观测性与结构化错误 | 主包随附可替换 `LibRaw 0.22.3` 动态库（双端统一源码编译、`LGPL-2.1-only`、同 Release 附源码包）+ 独立进程外沙箱 crate `rv-codec-host` + `native/THIRD_PARTY_NATIVE.json` + `GroupingPreference::RawFirst` UI 与同名分组实时折叠（`BL-064`）+ 19 RAW 关联（`BL-047`/`BL-009`/`BL-035`）；按日 + 5 MiB 双维度日志轮转留 14 份（`BL-063`）；一键导出脱敏诊断包 `.zip`（`BL-006`）；`ImageError` 结构化双语本地化（`BL-013`）；删图停幻灯片测试与 Linux 回收站错误细分（`BL-043`）（[ADR-0011](./decisions/0011-v0.2.3-bundled-libraw-isolation-and-observability.md) · [计划](./plans/2026-12-25-v0.2.3-plan.md) · [验收](./acceptance-v0.2.3.md)） | ✅ 已发布（tag `v0.2.3`） |
 | v0.3.0 | 图像效果 / 色彩与 HDR | **Wave 0**（`BL-061` Wave C：`FileNavigator` 迁 `gpui::uniform_list`、重型弹窗迁懒创建子 `Entity`、`ViewSnapshot` 嵌套收敛与 `navigation.rs` 拆分；顺带收口 `BL-062`）+ P4（色彩管理 Spike `moxcms` vs `lcms2`、HDR10/PQ 链路、`HDR Settings` 亮度/白电平面板）、`Image` 控制面板（插值切换/滤镜/反相/伽马/亮度/灰度/棕褐/拉伸小图）、`Zoom` 高级面板（固定缩放/滚动位置，`BL-028`）（`BL-046` DP 1.4 10-bit RGB 4:4:4 链路已就绪；实机 HDR 测试前仍过 `HDR Pre-Flight Gate`） | v0.2.3 |
 | v0.4.0 | 压缩包 / Webtoon 漫画 | P5（ZIP/CBZ/7Z/RAR 等 + 嵌套/密码）、`Webtoon` 纵向阅读 + 右下角 Minimap 小地图、压缩包/文件夹排序与 Explorer 排序（`BL-029`）；按需增量注册 CBZ/CBR 等关联候选（`BL-035`） | v0.2.0 |
 | v0.5.0 | 文件操作与幻灯片增强 | 应用内右键菜单 7 图标快捷栏、剪贴板复制/粘贴、重命名（删除确认已提前至 `v0.1.3` / `BL-041`）、资源管理器定位、外部编辑器 `Ctrl+E`、`Slideshow` 增强（`Ctrl+1~9`/重复/随机/翻页特效，`BL-030`）；经典右键级联菜单按需挂入新动作（`BL-036`） | v0.1.x |

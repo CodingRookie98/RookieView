@@ -1,7 +1,7 @@
 # v0.2.3 验收记录（主包分发 LibRaw 进程隔离 + 日志日轮转/诊断包 + 结构化错误本地化）
 
-> **验收日期**：2026-12-25 · **分支**：`feat/v0.2.3`（基线 `main @ 1f9b042`） · **提交链**：`cb1cd7e`（T-1）、`b1af6a0`（T-2）、`66de490`（`build-libraw.sh` stderr 修复）、`d4e511d`（Linux clippy 修复）、`c3fa2e2`（T-3 + 选项 A `libraw_abi.rs` 修复）、`fd2c1e6`（T-4）、`feb1429`（T-5）、`e6fd83d`（T-6 初版验收）、`4515706`（`BL-064` 同名分组副文件折叠修复）、`479be06`（`diagnostics.rs` 优先保留活跃 `rookieview.log`）
-> **状态**：**T-1 ~ T-6 编码、自动化门禁、WSL2 节点 1/2（含 495 万次协议 fuzz）与独立 `dual-round-review` Full（R1 + R2）双轮终审均已通过；`BL-064` 修复后已用最新打包产物完成 CUA ② 实机复测 PASS；停在合入 `main` / `git push` / 打 tag `v0.2.3` 前等待用户放行**。
+> **验收日期**：2026-12-25 · **发布标签 / 提交**：`v0.2.3`（`main @ e7e9d98`，合入 `feat/v0.2.3 @ 5ff4860` 后追加 Linux CI 可执行位修复 `e7e9d98`） · **提交链**：`cb1cd7e`（T-1）、`b1af6a0`（T-2）、`66de490`（`build-libraw.sh` stderr 修复）、`d4e511d`（Linux clippy 修复）、`c3fa2e2`（T-3 + 选项 A `libraw_abi.rs` 修复）、`fd2c1e6`（T-4）、`feb1429`（T-5）、`e6fd83d`（T-6 初版验收）、`4515706`（`BL-064` 同名分组副文件折叠修复）、`479be06`（`diagnostics.rs` 优先保留活跃 `rookieview.log`）、`2ff0f07` / `5ff4860`（验收与 CUA 复测归档）、`e7e9d98`（`build-libraw.sh` `+x` 与 `bash` 调用修复）
+> **状态**：**已正式发布（Released）** — GitHub Release [`v0.2.3`](https://github.com/CodingRookie98/RookieView/releases/tag/v0.2.3)（2026-12-25T14:20:59Z）与滚动签名更新清单 `update-manifest/channels.json`（`stable = 0.2.3`）均已上线并核验通过。
 > **结论摘要**：新增独立隔离 crate `crates/rv-codec-host` 并随主包分发可替换 `LibRaw 0.22.3`（`LGPL-2.1-only`，双端统一源码编译且零额外外部 DLL/SO 依赖）；端到端实测 64×64 合成 Bayer DNG 解码与畸形 RAW/超时/崩溃隔离全绿；`BL-063` 按日+5 MiB 留 14 份日志轮转、`BL-006` 脱敏诊断包 `.zip`、`BL-013` 19 类错误双语本地化、`BL-043` 删图停幻灯片测试与 Linux 回收站错误细分、`BL-035` 19 RAW 安装器关联与 `BL-009` IPC fuzz 全部交付。零新增外部第三方 Rust crate，`deny.toml` 全局宽松策略零放宽。
 
 ---
@@ -79,3 +79,16 @@
 - **其余未自动覆盖项**：
   1. **`scripts/qa/v011-shell-registration.ps1` 实机注册表安装/卸载**：本机存在用户自用安装版，未覆盖宿主现用安装。
   2. **本机空闲态 `T-03` 复测**：紧随 WSL2 满载后 `decode_ms`（`97–113 ms`）、`T-05`（`366.89 MiB`）与 `T-06`（`8.275 ms`）均无退化。
+
+---
+
+## 5. GitHub Actions CI / Release 与正式发布核验
+
+- **CI 流水线（`main @ e7e9d98`）**：Run [`51792589095`](https://github.com/CodingRookie98/RookieView/actions/runs/51792589095) **全绿通过**（`Windows x64` 10m42s、`Linux x64` 7m1s、`License & Advisory Gate` 18s）。
+- **Release 流水线（`tag v0.2.3 @ e7e9d98`）**：Run [`51796157139`](https://github.com/CodingRookie98/RookieView/actions/runs/51796157139) **全绿通过**（21m15s，`Windows x64 release artifacts`、`Linux x64 release tarball`、`Publish GitHub release and rolling update manifest` 全部 `success`）。
+- **正式发布产物核验**（[`v0.2.3`](https://github.com/CodingRookie98/RookieView/releases/tag/v0.2.3)，`2026-12-25T14:20:59Z`）：
+  - `RookieView-v0.2.3-win-x64.zip`（`16,825,773 B`）：SHA-256 `ed6490bebf51122b853e83495f2777711cee8c5f887e885e90495f5ec0a59a1f`
+  - `RookieView-v0.2.3-win-x64-setup.exe`（`12,911,182 B`）：SHA-256 `74f9372c83585bc56b59394a9af9364daffd083cc213ad140175b66a88a23b70`
+  - `RookieView-v0.2.3-linux-x64.tar.gz`（`17,304,384 B`）：SHA-256 `c0532249827c6135a17d4f17d5c65bb491f2cbebb40d325131c8d5fbc458cd15`
+  - `LibRaw-0.22.3.tar.gz`（`612,705 B`）：SHA-256 `7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c`（与 `native/THIRD_PARTY_NATIVE.json` 锚定值完全一致）
+  - `SHA256SUMS.txt`（`386 B`）：已发布；滚动更新清单 `update-manifest/channels.json`（`schema_version: 2`, `stable.version: "0.2.3"`，三平台 URL/大小/SHA-256 一致，双语更新说明与便携升级提示完整）与 64B Ed25519 签名 `channels.json.sig` 已同步上线。
