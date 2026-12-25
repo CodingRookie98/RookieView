@@ -8,14 +8,14 @@ use std::sync::Arc;
 use rv_core::{
     AnimatedImageStream, AnimationFrame, AnimationOpener, AppConfig, AppPaths, BookmarkEntry,
     Command, DEFAULT_UPDATE_MANIFEST_URL, DecodedImage, DocumentList, Effect, EscAction, FitPolicy,
-    FormatKind, ImageDecoder, ImageError, ImageMetadata, InputProfile, LanguagePreference,
-    MetadataExtractor, NavBoundaryPolicy, OsdHint, ReadingMode, ResampleFilterKind, SortOrder,
-    ThemePreference, UpdateAsset, UpdateChannel, UpdateInfo, UpdateManifest, UpdateMode,
-    UpdateState, ViewerSession,
+    FormatKind, GroupingPreference, ImageDecoder, ImageError, ImageErrorKind, ImageMetadata,
+    InputProfile, LanguagePreference, MetadataExtractor, NavBoundaryPolicy, OsdHint,
+    RAW_EXTENSIONS, ReadingMode, ResampleFilterKind, SortOrder, ThemePreference, UpdateAsset,
+    UpdateChannel, UpdateInfo, UpdateManifest, UpdateMode, UpdateState, ViewerSession,
 };
 
 #[test]
-fn format_kind_from_path_supports_all_twenty_variants_case_insensitively() {
+fn format_kind_from_path_supports_all_twenty_one_variants_case_insensitively() {
     let cases = [
         ("photo.png", Some(FormatKind::Png)),
         ("PHOTO.PNG", Some(FormatKind::Png)),
@@ -72,7 +72,10 @@ fn format_kind_from_path_supports_all_twenty_variants_case_insensitively() {
         ("PHONE.HEIC", Some(FormatKind::Heif)),
         ("PHONE.HEIF", Some(FormatKind::Heif)),
         ("PHONE.HIF", Some(FormatKind::Heif)),
+        ("camera.dng", Some(FormatKind::Raw)),
+        ("CAMERA.CR2", Some(FormatKind::Raw)),
         ("layered.psb", None),
+        ("sidecar.clip", None),
         ("notes.txt", None),
         ("no_extension", None),
     ];
@@ -84,7 +87,7 @@ fn format_kind_from_path_supports_all_twenty_variants_case_insensitively() {
 }
 
 #[test]
-fn format_kind_locks_twenty_variants_and_rejects_psb_raw_or_unknown_extensions() {
+fn format_kind_locks_twenty_one_variants_and_rejects_psb_clip_or_unknown_extensions() {
     let all_variants = [
         FormatKind::Png,
         FormatKind::Jpeg,
@@ -106,32 +109,31 @@ fn format_kind_locks_twenty_variants_and_rejects_psb_raw_or_unknown_extensions()
         FormatKind::Pcx,
         FormatKind::Avif,
         FormatKind::Heif,
+        FormatKind::Raw,
     ];
-    assert_eq!(all_variants.len(), 20);
+    assert_eq!(all_variants.len(), 21);
     let mut debug_names: Vec<String> = all_variants
         .iter()
         .map(|kind| format!("{kind:?}"))
         .collect();
     debug_names.sort();
     debug_names.dedup();
-    assert_eq!(debug_names.len(), 20);
+    assert_eq!(debug_names.len(), 21);
 
-    let raw_extensions = [
-        "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "pef", "srw", "3fr",
-        "erf", "kdc", "dcr", "mrw", "x3f", "dng",
-    ];
-    for ext in raw_extensions {
+    assert_eq!(RAW_EXTENSIONS.len(), 19);
+    for ext in RAW_EXTENSIONS {
         for candidate in [
             format!("raw.{ext}"),
             format!("RAW.{}", ext.to_ascii_uppercase()),
         ] {
             assert_eq!(
                 FormatKind::from_path(Path::new(&candidate)),
-                None,
-                "RAW extension must never be registered in FormatKind: {candidate}"
+                Some(FormatKind::Raw),
+                "RAW extension must map to FormatKind::Raw: {candidate}"
             );
         }
     }
+    assert_eq!(FormatKind::Raw.display_name(), "RAW");
 
     for rejected in [
         "layered.psb",
@@ -507,5 +509,132 @@ fn session_dispatches_v010_infra_commands_to_effects_and_snapshot() {
     assert_eq!(
         session.dispatch(Command::OpenLogsDir),
         vec![Effect::OpenLogsDir]
+    );
+    assert_eq!(
+        session.dispatch(Command::SetGroupingPreference(GroupingPreference::RawFirst)),
+        vec![Effect::PersistConfig]
+    );
+    assert_eq!(
+        session.snapshot().grouping_preference,
+        GroupingPreference::RawFirst
+    );
+    assert_eq!(
+        session.dispatch(Command::ExportDiagnostics),
+        vec![Effect::ExportDiagnostics]
+    );
+}
+
+#[test]
+fn image_error_kind_classifies_all_variants_accurately() {
+    use std::io;
+
+    let cases = [
+        (
+            ImageError::Io(io::Error::new(io::ErrorKind::NotFound, "missing")),
+            ImageErrorKind::IoNotFound,
+        ),
+        (
+            ImageError::Io(io::Error::new(io::ErrorKind::PermissionDenied, "denied")),
+            ImageErrorKind::IoPermissionDenied,
+        ),
+        (
+            ImageError::Io(io::Error::new(io::ErrorKind::TimedOut, "io timeout")),
+            ImageErrorKind::IoOther,
+        ),
+        (
+            ImageError::Unsupported("unsupported file extension: photo.xyz".into()),
+            ImageErrorKind::UnsupportedFormat,
+        ),
+        (
+            ImageError::Unsupported("unrecognized or unsupported image format".into()),
+            ImageErrorKind::UnsupportedFormat,
+        ),
+        (
+            ImageError::Unsupported(
+                "Microsoft HEIF decoder extension is installed on this system, but RookieView v0.2.0 only probes Windows WIC availability"
+                    .into(),
+            ),
+            ImageErrorKind::HeifWicProbeInstalled,
+        ),
+        (
+            ImageError::Unsupported(
+                "Microsoft HEIF/HEVC extensions are not installed; RookieView only probes Windows WIC"
+                    .into(),
+            ),
+            ImageErrorKind::HeifWicExtensionMissing,
+        ),
+        (
+            ImageError::Unsupported(
+                "HEIF/HEIC decoding is not built in on this platform".into(),
+            ),
+            ImageErrorKind::HeifUnsupportedPlatform,
+        ),
+        (
+            ImageError::raw_plugin_missing(),
+            ImageErrorKind::RawPluginMissing,
+        ),
+        (
+            ImageError::raw_host_timeout(),
+            ImageErrorKind::RawHostTimeout,
+        ),
+        (
+            ImageError::raw_host_crashed("exit status 139"),
+            ImageErrorKind::RawHostCrashed,
+        ),
+        (
+            ImageError::TooLarge("file is 134217729 bytes, limit is 134217728 bytes".into()),
+            ImageErrorKind::TooLargeFile,
+        ),
+        (
+            ImageError::TooLarge("input exceeds the 67108864-byte limit".into()),
+            ImageErrorKind::TooLargeFile,
+        ),
+        (
+            ImageError::TooLarge("dimensions 20000x2 exceed the 16384px edge limit".into()),
+            ImageErrorKind::TooLargeDimensions,
+        ),
+        (
+            ImageError::TooLarge("dimensions 8192x8192 = 67108864 pixels exceed the 50000000-pixel limit".into()),
+            ImageErrorKind::TooLargePixels,
+        ),
+        (
+            ImageError::TooLarge("estimated decode memory 600000000 bytes exceeds the 536870912-byte limit".into()),
+            ImageErrorKind::TooLargeMemory,
+        ),
+        (
+            ImageError::Decode("empty image data".into()),
+            ImageErrorKind::DecodeEmpty,
+        ),
+        (
+            ImageError::Decode("format mismatch: declared Png but content is Jpeg".into()),
+            ImageErrorKind::DecodeFormatMismatch,
+        ),
+        (
+            ImageError::Decode("content does not match declared format Png".into()),
+            ImageErrorKind::DecodeFormatMismatch,
+        ),
+        (
+            ImageError::Decode("invalid PNG chunk CRC".into()),
+            ImageErrorKind::DecodeCorrupt,
+        ),
+        (
+            ImageError::Unsupported("PSD depth 16 is not supported; only 8-bit PSD is accepted".into()),
+            ImageErrorKind::DecodeUnsupportedVariant,
+        ),
+        (ImageError::Cancelled, ImageErrorKind::Cancelled),
+    ];
+
+    let mut seen = Vec::new();
+    for (err, expected) in cases {
+        assert_eq!(err.kind(), expected, "mismatch for error: {err}");
+        assert!(!err.to_string().is_empty());
+        seen.push(format!("{expected:?}"));
+    }
+    seen.sort();
+    seen.dedup();
+    assert_eq!(
+        seen.len(),
+        19,
+        "all 19 ImageErrorKind variants must be tested"
     );
 }

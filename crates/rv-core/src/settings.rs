@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use crate::grouping::GroupingPreference;
 use crate::update::{UpdateChannel, UpdateMode};
 
 /// Maximum number of configurable photo-folder slots.
@@ -112,6 +113,8 @@ pub struct AppConfig {
     pub confirm_delete_to_trash: bool,
     /// Whether same-stem RAW+JPEG / PSD+CLIP companion files are grouped in the UI.
     pub group_paired_files: bool,
+    /// Which member is preferred as primary in a grouped RAW+JPEG pair.
+    pub grouping_preference: GroupingPreference,
 }
 
 impl Default for AppConfig {
@@ -138,6 +141,7 @@ impl Default for AppConfig {
             delete_mode: DeleteMode::default(),
             confirm_delete_to_trash: true,
             group_paired_files: false,
+            grouping_preference: GroupingPreference::default(),
         }
     }
 }

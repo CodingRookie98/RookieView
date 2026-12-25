@@ -5,13 +5,9 @@ use std::path::{Path, PathBuf};
 
 use rv_core::{
     FormatKind, GroupingPreference, GroupingSettings, LinkedOperationImpact, PairedFormat,
-    PairedGroupKind, classify_paired_format, group_paired_files, linked_operation_impact,
+    PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, group_paired_files,
+    linked_operation_impact,
 };
-
-const RAW_EXTENSIONS: [&str; 19] = [
-    "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "pef", "srw",
-    "3fr", "erf", "kdc", "dcr", "mrw", "x3f",
-];
 
 fn paths(items: &[&str]) -> Vec<PathBuf> {
     items.iter().map(PathBuf::from).collect()
@@ -108,7 +104,8 @@ fn classify_paired_format_rejects_psb_unknown_and_directory_like_paths() {
 }
 
 #[test]
-fn paired_formats_never_register_raw_clip_or_psb_in_format_kind() {
+fn paired_formats_register_raw_in_format_kind_and_exclude_clip_and_psb() {
+    assert_eq!(RAW_EXTENSIONS.len(), 19);
     for ext in RAW_EXTENSIONS {
         let candidate = format!("album/raw.{ext}");
         assert_eq!(
@@ -117,8 +114,8 @@ fn paired_formats_never_register_raw_clip_or_psb_in_format_kind() {
         );
         assert_eq!(
             FormatKind::from_path(Path::new(&candidate)),
-            None,
-            "RAW extensions are pairing-only and must not enter FormatKind: {candidate}"
+            Some(FormatKind::Raw),
+            "RAW extensions map to FormatKind::Raw and PairedFormat::Raw: {candidate}"
         );
     }
     assert_eq!(

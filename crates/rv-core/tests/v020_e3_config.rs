@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! v0.2.0 E-3 contracts: `group_paired_files` default, toggle command, and snapshot projection.
 
-use rv_core::{AppConfig, Command, Effect, ViewerSession};
+use rv_core::{AppConfig, Command, Effect, GroupingPreference, ViewerSession};
 
 #[test]
 fn group_paired_files_defaults_off_and_command_persists_toggle() {
@@ -37,4 +37,29 @@ fn group_paired_files_snapshot_tracks_loaded_config() {
     session.apply_config(enabled);
     assert!(session.snapshot().group_paired_files);
     assert!(session.config().group_paired_files);
+}
+
+#[test]
+fn grouping_preference_defaults_to_jpeg_first_and_persists_via_command() {
+    let cfg = AppConfig::default();
+    assert_eq!(cfg.grouping_preference, GroupingPreference::JpegFirst);
+
+    let mut session = ViewerSession::with_config(cfg);
+    assert_eq!(
+        session.snapshot().grouping_preference,
+        GroupingPreference::JpegFirst
+    );
+
+    assert_eq!(
+        session.dispatch(Command::SetGroupingPreference(GroupingPreference::RawFirst)),
+        vec![Effect::PersistConfig]
+    );
+    assert_eq!(
+        session.config().grouping_preference,
+        GroupingPreference::RawFirst
+    );
+    assert_eq!(
+        session.snapshot().grouping_preference,
+        GroupingPreference::RawFirst
+    );
 }

@@ -21,7 +21,8 @@ pub use delete::{
 };
 pub use grouping::{
     GroupingPreference, GroupingSettings, LinkedOperationImpact, PairedFormat, PairedGroup,
-    PairedGroupKind, classify_paired_format, group_paired_files, linked_operation_impact,
+    PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, group_paired_files,
+    linked_operation_impact,
 };
 pub use metadata::{AnimationFrame, ImageMetadata};
 pub use navigation::{DocumentList, NavOutcome, collect_images, natural_cmp};
@@ -53,8 +54,8 @@ use std::path::Path;
 
 /// Supported image container formats recognized by RookieView.
 ///
-/// RAW extensions (`.cr2`, `.nef`, `.arw`, `.dng`, …), `.psb`, and `.clip` are
-/// intentionally absent: they are pairing-only roles in [`crate::grouping`].
+/// `.psb` and `.clip` remain intentionally absent (`.clip` is a pairing-only
+/// sidecar in [`crate::grouping`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormatKind {
     Png,
@@ -91,6 +92,8 @@ pub enum FormatKind {
     /// readable availability hint. It is never registered as a default
     /// `Open with` association and does not imply a bundled HEVC decoder.
     Heif,
+    /// Camera RAW container (19 extensions in [`RAW_EXTENSIONS`]).
+    Raw,
 }
 
 impl FormatKind {
@@ -122,6 +125,7 @@ impl FormatKind {
             "pcx" => Some(Self::Pcx),
             "avif" | "avifs" => Some(Self::Avif),
             "heic" | "heif" | "hif" => Some(Self::Heif),
+            ext if RAW_EXTENSIONS.contains(&ext) => Some(Self::Raw),
             _ => None,
         }
     }
@@ -149,6 +153,7 @@ impl FormatKind {
             Self::Pcx => "PCX",
             Self::Avif => "AVIF",
             Self::Heif => "HEIF/HEIC",
+            Self::Raw => "RAW",
         }
     }
 }
@@ -187,6 +192,30 @@ pub struct DecodedImage {
     pub format: FormatKind,
 }
 
+/// Structured machine-readable classification for [`ImageError`], enabling localized UI copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageErrorKind {
+    IoNotFound,
+    IoPermissionDenied,
+    IoOther,
+    UnsupportedFormat,
+    HeifWicProbeInstalled,
+    HeifWicExtensionMissing,
+    HeifUnsupportedPlatform,
+    RawPluginMissing,
+    RawHostTimeout,
+    RawHostCrashed,
+    TooLargeFile,
+    TooLargeDimensions,
+    TooLargePixels,
+    TooLargeMemory,
+    DecodeEmpty,
+    DecodeFormatMismatch,
+    DecodeCorrupt,
+    DecodeUnsupportedVariant,
+    Cancelled,
+}
+
 /// Domain and decoding error taxonomy shared across all RookieView crates.
 #[derive(Debug)]
 pub enum ImageError {
@@ -200,6 +229,152 @@ pub enum ImageError {
     TooLarge(String),
     /// The decode request was superseded or cancelled before completion.
     Cancelled,
+}
+
+impl ImageError {
+    /// Construct a standard error indicating the bundled/external RAW decoder library is missing.
+    pub fn raw_plugin_missing() -> Self {
+        Self::Unsupported("RAW decoder plugin (LibRaw) is missing or unavailable".to_owned())
+    }
+
+    /// Construct a standard error indicating the out-of-process RAW decoder host timed out.
+    pub fn raw_host_timeout() -> Self {
+        Self::Decode("RAW decoder host timed out".to_owned())
+    }
+
+    /// Construct a standard error indicating the out-of-process RAW decoder host crashed.
+    pub fn raw_host_crashed(detail: impl Into<String>) -> Self {
+        let detail = detail.into();
+        let trimmed = detail.trim();
+        if trimmed.is_empty() {
+            Self::Decode("RAW decoder host crashed".to_owned())
+        } else {
+            Self::Decode(format!("RAW decoder host crashed: {trimmed}"))
+        }
+    }
+
+    /// Classify this error into a structured [`ImageErrorKind`] without mutating its message.
+    pub fn kind(&self) -> ImageErrorKind {
+        match self {
+            Self::Io(err) => match err.kind() {
+                std::io::ErrorKind::NotFound => ImageErrorKind::IoNotFound,
+                std::io::ErrorKind::PermissionDenied => ImageErrorKind::IoPermissionDenied,
+                _ => ImageErrorKind::IoOther,
+            },
+            Self::Unsupported(msg) => classify_unsupported_kind(msg),
+            Self::Decode(msg) => classify_decode_kind(msg),
+            Self::TooLarge(msg) => classify_too_large_kind(msg),
+            Self::Cancelled => ImageErrorKind::Cancelled,
+        }
+    }
+}
+
+fn classify_unsupported_kind(msg: &str) -> ImageErrorKind {
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("raw")
+        && (lower.contains("plugin")
+            || lower.contains("libraw")
+            || lower.contains("missing")
+            || lower.contains("unavailable")
+            || lower.contains("not bundled"))
+    {
+        return ImageErrorKind::RawPluginMissing;
+    }
+    if lower.contains("heif") || lower.contains("heic") {
+        if lower.contains("installed on this system") {
+            return ImageErrorKind::HeifWicProbeInstalled;
+        }
+        if lower.contains("not installed") || lower.contains("missing") {
+            return ImageErrorKind::HeifWicExtensionMissing;
+        }
+        return ImageErrorKind::HeifUnsupportedPlatform;
+    }
+    if lower.contains("unsupported file extension")
+        || lower.contains("unrecognized or unsupported image format")
+        || lower.contains("no built-in decoder")
+    {
+        return ImageErrorKind::UnsupportedFormat;
+    }
+    if [
+        "variant",
+        "color mode",
+        "compression",
+        "depth",
+        "channel",
+        "psd",
+        "psb",
+        "pcx",
+        "dds",
+        "exr",
+        "avif",
+        "jp2",
+        "jxl",
+        "subformat",
+        "planar",
+        "palette",
+        "obu",
+        "color type",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw))
+    {
+        return ImageErrorKind::DecodeUnsupportedVariant;
+    }
+    ImageErrorKind::UnsupportedFormat
+}
+
+fn classify_decode_kind(msg: &str) -> ImageErrorKind {
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("raw") && (lower.contains("timed out") || lower.contains("timeout")) {
+        return ImageErrorKind::RawHostTimeout;
+    }
+    if lower.contains("raw")
+        && (lower.contains("crashed")
+            || lower.contains("terminated")
+            || lower.contains("exited")
+            || lower.contains("ipc"))
+    {
+        return ImageErrorKind::RawHostCrashed;
+    }
+    if lower.contains("empty image data") || lower.trim() == "empty" {
+        return ImageErrorKind::DecodeEmpty;
+    }
+    if lower.contains("format mismatch") || lower.contains("does not match declared format") {
+        return ImageErrorKind::DecodeFormatMismatch;
+    }
+    if lower.contains("unsupported variant") {
+        return ImageErrorKind::DecodeUnsupportedVariant;
+    }
+    ImageErrorKind::DecodeCorrupt
+}
+
+fn classify_too_large_kind(msg: &str) -> ImageErrorKind {
+    let lower = msg.to_ascii_lowercase();
+    if lower.contains("-pixel limit") || lower.contains("pixels exceed") {
+        return ImageErrorKind::TooLargePixels;
+    }
+    if lower.contains("memory")
+        || lower.contains("allocate")
+        || lower.contains("overflow")
+        || lower.contains("budget")
+        || lower.contains("alloc")
+    {
+        return ImageErrorKind::TooLargeMemory;
+    }
+    if lower.contains("bytes, limit is")
+        || lower.contains("-byte limit")
+        || (lower.contains("file") && lower.contains("limit"))
+    {
+        return ImageErrorKind::TooLargeFile;
+    }
+    if lower.contains("dimension")
+        || lower.contains("edge limit")
+        || lower.contains("width")
+        || lower.contains("height")
+    {
+        return ImageErrorKind::TooLargeDimensions;
+    }
+    ImageErrorKind::TooLargeMemory
 }
 
 impl fmt::Display for ImageError {
@@ -227,7 +402,7 @@ mod tests {
     use super::FormatKind;
 
     #[test]
-    fn format_kind_display_names_cover_all_20_variants() {
+    fn format_kind_display_names_cover_all_21_variants() {
         let cases = [
             (FormatKind::Png, "PNG"),
             (FormatKind::Jpeg, "JPEG"),
@@ -249,8 +424,9 @@ mod tests {
             (FormatKind::Pcx, "PCX"),
             (FormatKind::Avif, "AVIF"),
             (FormatKind::Heif, "HEIF/HEIC"),
+            (FormatKind::Raw, "RAW"),
         ];
-        assert_eq!(cases.len(), 20);
+        assert_eq!(cases.len(), 21);
         for (kind, expected) in cases {
             assert_eq!(kind.display_name(), expected, "display name for {kind:?}");
         }

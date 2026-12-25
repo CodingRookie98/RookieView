@@ -6,8 +6,9 @@ use std::fmt;
 use std::path::PathBuf;
 
 use rv_core::{
-    AppConfig, BookmarkEntry, DeleteMode, EscAction, InputProfile, LanguagePreference,
-    NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel, UpdateMode,
+    AppConfig, BookmarkEntry, DeleteMode, EscAction, GroupingPreference, InputProfile,
+    LanguagePreference, NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel,
+    UpdateMode,
 };
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -283,6 +284,32 @@ impl From<DeleteModeDto> for DeleteMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum GroupingPreferenceDto {
+    #[default]
+    JpegFirst,
+    RawFirst,
+}
+
+impl From<GroupingPreference> for GroupingPreferenceDto {
+    fn from(value: GroupingPreference) -> Self {
+        match value {
+            GroupingPreference::JpegFirst => Self::JpegFirst,
+            GroupingPreference::RawFirst => Self::RawFirst,
+        }
+    }
+}
+
+impl From<GroupingPreferenceDto> for GroupingPreference {
+    fn from(value: GroupingPreferenceDto) -> Self {
+        match value {
+            GroupingPreferenceDto::JpegFirst => Self::JpegFirst,
+            GroupingPreferenceDto::RawFirst => Self::RawFirst,
+        }
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -358,6 +385,8 @@ pub(super) struct AppConfigDto {
     confirm_delete_to_trash: bool,
     #[serde(default)]
     group_paired_files: bool,
+    #[serde(default)]
+    grouping_preference: GroupingPreferenceDto,
     /// Unknown fields from newer/older config versions preserved across load/save.
     #[serde(flatten)]
     pub(super) extra: BTreeMap<String, serde_json::Value>,
@@ -390,6 +419,7 @@ impl Default for AppConfigDto {
             delete_mode: DeleteModeDto::RecycleBin,
             confirm_delete_to_trash: true,
             group_paired_files: false,
+            grouping_preference: GroupingPreferenceDto::JpegFirst,
             extra: BTreeMap::new(),
         }
     }
@@ -420,6 +450,7 @@ impl AppConfigDto {
             delete_mode: cfg.delete_mode.into(),
             confirm_delete_to_trash: cfg.confirm_delete_to_trash,
             group_paired_files: cfg.group_paired_files,
+            grouping_preference: cfg.grouping_preference.into(),
             extra: BTreeMap::new(),
         }
     }
@@ -451,6 +482,7 @@ impl AppConfigDto {
             delete_mode: self.delete_mode.into(),
             confirm_delete_to_trash: self.confirm_delete_to_trash,
             group_paired_files: self.group_paired_files,
+            grouping_preference: self.grouping_preference.into(),
         }
     }
 }

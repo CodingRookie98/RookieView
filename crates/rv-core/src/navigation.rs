@@ -754,15 +754,13 @@ mod tests {
     }
 
     #[test]
-    fn collect_images_includes_new_v020_formats_and_excludes_psb_raw_and_clip() {
+    fn collect_images_includes_v020_and_raw_formats_and_excludes_psb_and_clip() {
         let dir = TempDir::new("collect-v020-formats");
         let included = [
             "a.hdr", "b.exr", "c.dds", "d.jxl", "e.psd", "f.svg", "g.jp2", "h.j2k", "i.j2c",
-            "j.pcx", "k.avif", "l.avifs",
+            "j.pcx", "k.avif", "l.avifs", "n.cr2", "o.nef", "p.dng", "q.arw",
         ];
-        let excluded = [
-            "m.psb", "n.cr2", "o.nef", "p.dng", "q.arw", "r.clip", "s.txt",
-        ];
+        let excluded = ["m.psb", "r.clip", "s.txt"];
         for name in included.iter().chain(excluded.iter()) {
             write_file(dir.path(), name);
         }

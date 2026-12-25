@@ -81,17 +81,19 @@ pub fn classify_trash_error(err: trash::Error) -> DeleteFileError {
             not(target_os = "ios"),
             not(target_os = "android")
         ))]
-        trash::Error::FileSystem { source, .. } => match source.kind() {
-            io::ErrorKind::PermissionDenied
-            | io::ErrorKind::ReadOnlyFilesystem
-            | io::ErrorKind::CrossesDevices => DeleteFileError::TrashUnsupported {
-                reason: source.to_string(),
-            },
-            kind => DeleteFileError::Io {
-                kind,
-                message: source.to_string(),
-            },
-        },
+        trash::Error::Unknown { description } => {
+            classify_freedesktop_unknown_description(&description)
+        }
+        #[cfg(all(
+            unix,
+            not(target_os = "macos"),
+            not(target_os = "ios"),
+            not(target_os = "android")
+        ))]
+        trash::Error::FileSystem { path, source } => {
+            let is_source_permission = !is_trash_storage_path(&path);
+            classify_freedesktop_fs_error(source.kind(), is_source_permission)
+        }
         trash::Error::TargetedRoot => DeleteFileError::Io {
             kind: io::ErrorKind::InvalidInput,
             message: "cannot delete a root folder".to_owned(),
@@ -111,6 +113,95 @@ pub fn classify_trash_error(err: trash::Error) -> DeleteFileError {
         _ => DeleteFileError::Io {
             kind: io::ErrorKind::Other,
             message: "recycle operation failed".to_owned(),
+        },
+    }
+}
+
+#[cfg(all(
+    unix,
+    not(target_os = "macos"),
+    not(target_os = "ios"),
+    not(target_os = "android")
+))]
+fn is_trash_storage_path(path: &Path) -> bool {
+    path.components().any(|component| {
+        let seg = component.as_os_str().to_string_lossy();
+        seg == "Trash" || seg.starts_with(".Trash")
+    })
+}
+
+/// Classify a Linux/Freedesktop `trash::Error::Unknown` description into
+/// [`DeleteFileError::TrashUnsupported`] vs ordinary [`DeleteFileError::Io`],
+/// returning fixed sanitized English messages without echoing any file path.
+pub fn classify_freedesktop_unknown_description(desc: &str) -> DeleteFileError {
+    let lower = desc.to_ascii_lowercase();
+    if lower.contains("xdg_data_home") || (lower.contains("home") && lower.contains("environment"))
+    {
+        return DeleteFileError::TrashUnsupported {
+            reason: "the Trash location is unavailable because HOME/XDG_DATA_HOME is not set"
+                .to_owned(),
+        };
+    }
+    if lower.contains("mount table")
+        || lower.contains("mount point")
+        || lower.contains("/proc/mounts")
+        || lower.contains("/etc/mtab")
+        || lower.contains("mount")
+    {
+        return DeleteFileError::TrashUnsupported {
+            reason: "the Trash is unavailable because mount points could not be determined"
+                .to_owned(),
+        };
+    }
+    if lower.contains("home trash")
+        || lower.contains("trash dir")
+        || lower.contains("valid trashes")
+        || (lower.contains("trash")
+            && (lower.contains("unavailable")
+                || lower.contains("not found")
+                || lower.contains("does not exist")
+                || lower.contains("could not find")))
+    {
+        return DeleteFileError::TrashUnsupported {
+            reason: "the system Trash directory is unavailable".to_owned(),
+        };
+    }
+    DeleteFileError::Io {
+        kind: io::ErrorKind::Other,
+        message: "recycle operation failed".to_owned(),
+    }
+}
+
+/// Classify a Linux/Freedesktop `trash::Error::FileSystem` error kind into
+/// [`DeleteFileError::TrashUnsupported`] vs [`DeleteFileError::Io`], distinguishing
+/// source-side `PermissionDenied` from Trash capability unavailability.
+pub fn classify_freedesktop_fs_error(
+    kind: io::ErrorKind,
+    is_source_permission: bool,
+) -> DeleteFileError {
+    match kind {
+        io::ErrorKind::ReadOnlyFilesystem => DeleteFileError::TrashUnsupported {
+            reason: "the Trash is not available on a read-only filesystem".to_owned(),
+        },
+        io::ErrorKind::CrossesDevices => DeleteFileError::TrashUnsupported {
+            reason: "the Trash cannot accept items across filesystems".to_owned(),
+        },
+        io::ErrorKind::PermissionDenied if !is_source_permission => {
+            DeleteFileError::TrashUnsupported {
+                reason: "the Trash directory is not writable or accessible".to_owned(),
+            }
+        }
+        io::ErrorKind::PermissionDenied => DeleteFileError::Io {
+            kind: io::ErrorKind::PermissionDenied,
+            message: "permission denied".to_owned(),
+        },
+        io::ErrorKind::NotFound => DeleteFileError::Io {
+            kind: io::ErrorKind::NotFound,
+            message: "file not found".to_owned(),
+        },
+        other => DeleteFileError::Io {
+            kind: other,
+            message: "filesystem error during trash operation".to_owned(),
         },
     }
 }
@@ -224,6 +315,73 @@ mod tests {
         assert!(matches!(mapped, DeleteFileError::Io { .. }));
     }
 
+    #[test]
+    fn freedesktop_classification_helpers_work_cross_platform_without_leaking_paths() {
+        let missing_env = classify_freedesktop_unknown_description(
+            "Neither the XDG_DATA_HOME nor the HOME environment variable was found",
+        );
+        assert!(matches!(
+            missing_env,
+            DeleteFileError::TrashUnsupported { .. }
+        ));
+
+        let mount_err = classify_freedesktop_unknown_description(
+            "No mount points were found in \"/home/alice/secret_album\".",
+        );
+        assert!(matches!(
+            mount_err,
+            DeleteFileError::TrashUnsupported { .. }
+        ));
+        assert!(!mount_err.to_string().contains("secret_album"));
+
+        let trash_unavail = classify_freedesktop_unknown_description(
+            "trash dir unavailable at /mnt/nas/secret_path/.Trash-1000",
+        );
+        assert!(matches!(
+            trash_unavail,
+            DeleteFileError::TrashUnsupported { .. }
+        ));
+        assert!(!trash_unavail.to_string().contains("secret_path"));
+
+        let generic_unknown =
+            classify_freedesktop_unknown_description("unexpected backend failure /secret/file.png");
+        assert!(matches!(
+            generic_unknown,
+            DeleteFileError::Io {
+                kind: io::ErrorKind::Other,
+                ..
+            }
+        ));
+        assert!(!generic_unknown.to_string().contains("secret"));
+
+        assert!(matches!(
+            classify_freedesktop_fs_error(io::ErrorKind::ReadOnlyFilesystem, true),
+            DeleteFileError::TrashUnsupported { .. }
+        ));
+        assert!(matches!(
+            classify_freedesktop_fs_error(io::ErrorKind::CrossesDevices, true),
+            DeleteFileError::TrashUnsupported { .. }
+        ));
+        assert!(matches!(
+            classify_freedesktop_fs_error(io::ErrorKind::PermissionDenied, true),
+            DeleteFileError::Io {
+                kind: io::ErrorKind::PermissionDenied,
+                ..
+            }
+        ));
+        assert!(matches!(
+            classify_freedesktop_fs_error(io::ErrorKind::PermissionDenied, false),
+            DeleteFileError::TrashUnsupported { .. }
+        ));
+        assert!(matches!(
+            classify_freedesktop_fs_error(io::ErrorKind::NotFound, true),
+            DeleteFileError::Io {
+                kind: io::ErrorKind::NotFound,
+                ..
+            }
+        ));
+    }
+
     #[cfg(all(
         unix,
         not(target_os = "macos"),
@@ -240,6 +398,21 @@ mod tests {
             matches!(unsupported, DeleteFileError::TrashUnsupported { .. }),
             "{unsupported:?}"
         );
+        let source_perm = classify_trash_error(trash::Error::FileSystem {
+            path: "/home/alice/secret_album/photo.png".into(),
+            source: io::Error::from(io::ErrorKind::PermissionDenied),
+        });
+        assert!(
+            matches!(
+                source_perm,
+                DeleteFileError::Io {
+                    kind: io::ErrorKind::PermissionDenied,
+                    ..
+                }
+            ),
+            "{source_perm:?}"
+        );
+        assert!(!source_perm.to_string().contains("secret_album"));
         let io_err = classify_trash_error(trash::Error::FileSystem {
             path: "photo.png".into(),
             source: io::Error::from(io::ErrorKind::NotFound),

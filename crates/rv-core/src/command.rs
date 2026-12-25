@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use crate::LoadId;
+use crate::grouping::GroupingPreference;
 use crate::reading::{FitPolicy, OsdHint, ReadingMode, SortOrder};
 use crate::settings::{
     DeleteMode, EscAction, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
@@ -178,6 +179,10 @@ pub enum Command {
     SetConfirmDeleteToTrash(bool),
     /// Set and persist whether same-stem RAW+JPEG / PSD+CLIP files group together.
     SetGroupPairedFiles(bool),
+    /// Set and persist the preferred primary role for grouped RAW+JPEG pairs.
+    SetGroupingPreference(GroupingPreference),
+    /// Export a local sanitized diagnostics archive.
+    ExportDiagnostics,
     /// Set and persist the update manifest URL.
     SetUpdateManifestUrl(String),
     /// Restart the application without applying an update (e.g. after startup-only settings).
@@ -237,4 +242,6 @@ pub enum Effect {
     PersistConfig,
     /// Open the application logs directory in the OS file manager.
     OpenLogsDir,
+    /// Export a local sanitized diagnostics archive.
+    ExportDiagnostics,
 }

@@ -7,9 +7,8 @@
 //! compare equal as [`Path`] values and their file stems match after ASCII
 //! lowercasing (`to_string_lossy().to_ascii_lowercase()`).
 //!
-//! RAW extensions and `.clip` are pairing roles only. They are never added to
-//! [`crate::FormatKind`]; `.clip` is a sidecar companion that RookieView does not
-//! decode or preview.
+//! Camera RAW files are also recognized by [`crate::FormatKind::Raw`]; `.clip` is
+//! a sidecar companion that RookieView does not decode or preview.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf, is_separator};
@@ -23,12 +22,21 @@ pub struct GroupingSettings {
     pub group_paired_files: bool,
 }
 
+/// Canonical list of 19 supported camera RAW file extensions (lowercase, without leading dot).
+///
+/// Shared between [`crate::FormatKind::from_path`] and [`classify_paired_format`] to prevent drift.
+pub const RAW_EXTENSIONS: &[&str] = &[
+    "dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "orf", "rw2", "raf", "pef", "srw",
+    "3fr", "erf", "kdc", "dcr", "mrw", "x3f",
+];
+
 /// Pairing role of a file extension, independent of decodability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PairedFormat {
     /// JPEG still image: `.jpg`, `.jpeg`, `.jfif`.
     Jpeg,
-    /// Camera RAW: pairing only, never registered in [`crate::FormatKind`].
+    /// Camera RAW: paired with JPEG when grouping is enabled, and recognized as
+    /// [`crate::FormatKind::Raw`].
     Raw,
     /// Adobe Photoshop document: `.psd` only (`.psb` is not recognized).
     Psd,
@@ -58,8 +66,7 @@ pub fn classify_paired_format(path: &Path) -> Option<PairedFormat> {
         .as_str()
     {
         "jpg" | "jpeg" | "jfif" => Some(PairedFormat::Jpeg),
-        "dng" | "cr2" | "cr3" | "nef" | "nrw" | "arw" | "srf" | "sr2" | "orf" | "rw2" | "raf"
-        | "pef" | "srw" | "3fr" | "erf" | "kdc" | "dcr" | "mrw" | "x3f" => Some(PairedFormat::Raw),
+        ext if RAW_EXTENSIONS.contains(&ext) => Some(PairedFormat::Raw),
         "psd" => Some(PairedFormat::Psd),
         "clip" => Some(PairedFormat::Clip),
         _ => None,

@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::grouping::GroupingPreference;
 use crate::metadata::ImageMetadata;
 use crate::reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
 use crate::settings::{
@@ -193,4 +194,6 @@ pub struct ViewSnapshot<'a> {
     pub confirm_delete_to_trash: bool,
     /// Whether same-stem RAW+JPEG / PSD+CLIP companion files are grouped in the UI.
     pub group_paired_files: bool,
+    /// Preferred primary role for grouped RAW+JPEG pairs.
+    pub grouping_preference: GroupingPreference,
 }

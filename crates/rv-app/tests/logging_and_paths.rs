@@ -8,8 +8,12 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use rv_app::logging::diagnostics::{DiagnosticsExportRequest, export_sanitized_diagnostics_zip};
 use rv_app::logging::{CrashContext, init_logging, redact_path_for_log, write_crash_report};
 use rv_app::platform::resolve_app_paths;
+use rv_core::{AppConfig, LanguagePreference, ThemePreference};
+use std::io::Read;
+use zip::ZipArchive;
 
 static LOGGING_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -252,6 +256,145 @@ fn debug_logging_records_rv_debug_and_filters_non_rv_debug_targets() -> Result<(
     }
     assert!(!content.contains("wgpu-debug-marker"));
     assert!(!content.contains("naga-debug-marker"));
+
+    Ok(())
+}
+
+#[test]
+fn export_sanitized_diagnostics_zip_redacts_paths_skips_symlinks_and_avoids_overwrite()
+-> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("diagnostics_zip")?;
+    let logs_dir = dir.path().join("logs");
+    fs::create_dir_all(&logs_dir)?;
+
+    let secret_folder_a = PathBuf::from(r"C:\Users\Alice\Pictures\TopSecretVacation");
+    let secret_folder_b = PathBuf::from("/home/alice/private-raw-archive");
+
+    // Create 16 rookieview*.log files and 12 crash-*.log files so limits (14 + 10) are exercised.
+    for i in 0..16_u64 {
+        let log_path = logs_dir.join(format!("rookieview_r2026-12-{:02}_00-00-00.log", i + 1));
+        fs::write(&log_path, format!("log entry {i}\n"))?;
+    }
+    fs::write(logs_dir.join("rookieview.log"), b"active rookieview log\n")?;
+    for i in 0..12_u64 {
+        let crash_path = logs_dir.join(format!("crash-20261225-0000{:02}.log", i));
+        fs::write(&crash_path, format!("crash report {i}\n"))?;
+    }
+    // Unrelated file should not be packaged under logs/.
+    fs::write(logs_dir.join("unrelated.txt"), b"should not be included")?;
+
+    // Symlink inside logs_dir must be strictly skipped.
+    let external_secret = dir.path().join("secret_outside.txt");
+    fs::write(&external_secret, b"DO_NOT_LEAK_SYMLINK_TARGET")?;
+    let symlink_path = logs_dir.join("rookieview_symlink.log");
+    #[cfg(windows)]
+    let symlink_created =
+        std::os::windows::fs::symlink_file(&external_secret, &symlink_path).is_ok();
+    #[cfg(unix)]
+    let symlink_created = std::os::unix::fs::symlink(&external_secret, &symlink_path).is_ok();
+
+    let cfg = AppConfig {
+        language: LanguagePreference::Explicit("zh-CN".to_owned()),
+        theme: ThemePreference::Dark,
+        debug_log: true,
+        photo_folders: vec![secret_folder_a, secret_folder_b],
+        ..AppConfig::default()
+    };
+    let req = DiagnosticsExportRequest {
+        logs_dir,
+        app_version: "0.2.3".to_owned(),
+        os_arch: "windows/x86_64".to_owned(),
+        is_portable: true,
+        gpu_backend: "dx12".to_owned(),
+        libraw_status: "loaded (0.22.3)".to_owned(),
+        config: cfg,
+    };
+
+    let zip_path_1 = export_sanitized_diagnostics_zip(&req)?;
+    assert!(zip_path_1.exists());
+    let name_1 = zip_path_1
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    assert!(name_1.starts_with("rookieview-diagnostics-"));
+    assert!(name_1.ends_with(".zip"));
+
+    // Exporting again immediately must never overwrite the first archive.
+    let zip_path_2 = export_sanitized_diagnostics_zip(&req)?;
+    assert!(zip_path_2.exists());
+    assert_ne!(zip_path_1, zip_path_2);
+
+    let file = fs::File::open(&zip_path_1)?;
+    let mut archive = ZipArchive::new(file)?;
+
+    let mut summary = String::new();
+    archive
+        .by_name("summary.txt")?
+        .read_to_string(&mut summary)?;
+    assert!(summary.contains("0.2.3"));
+    assert!(summary.contains("windows/x86_64"));
+    assert!(summary.contains("portable"));
+    assert!(summary.contains("dx12"));
+    assert!(summary.contains("loaded (0.22.3)"));
+    assert!(summary.contains("本次包含 debug 模式日志，上传前请检查路径隐私"));
+
+    let mut config_json = String::new();
+    archive
+        .by_name("config-sanitized.json")?
+        .read_to_string(&mut config_json)?;
+    let parsed_cfg: serde_json::Value = serde_json::from_str(&config_json)?;
+    assert_eq!(parsed_cfg["photo_folders_count"], 2);
+    assert!(parsed_cfg.get("photo_folders").is_none());
+
+    let mut log_entries = Vec::new();
+    let mut crash_entries = Vec::new();
+    for idx in 0..archive.len() {
+        let mut entry = archive.by_index(idx)?;
+        let entry_name = entry.name()?.into_owned();
+        let mut buf = String::new();
+        entry.read_to_string(&mut buf)?;
+        assert!(
+            !buf.contains("TopSecretVacation"),
+            "raw path leaked in {entry_name}"
+        );
+        assert!(
+            !buf.contains("private-raw-archive"),
+            "raw path leaked in {entry_name}"
+        );
+        if symlink_created {
+            assert_ne!(entry_name, "logs/rookieview_symlink.log");
+            assert!(!buf.contains("DO_NOT_LEAK_SYMLINK_TARGET"));
+        }
+        assert_ne!(entry_name, "logs/unrelated.txt");
+        if entry_name.starts_with("logs/rookieview") {
+            log_entries.push(entry_name);
+        } else if entry_name.starts_with("logs/crash-") {
+            crash_entries.push(entry_name);
+        }
+    }
+    assert_eq!(log_entries.len(), 14);
+    assert_eq!(crash_entries.len(), 10);
+    assert!(log_entries.contains(&"logs/rookieview.log".to_owned()));
+
+    // Exporting with debug_log=false omits the debug-privacy warning and uses "installed" mode.
+    let quiet_req = DiagnosticsExportRequest {
+        logs_dir: dir.path().join("quiet_logs"),
+        app_version: "0.2.3".to_owned(),
+        os_arch: "linux/x86_64".to_owned(),
+        is_portable: false,
+        gpu_backend: "vulkan".to_owned(),
+        libraw_status: "missing".to_owned(),
+        config: AppConfig::default(),
+    };
+    let quiet_zip = export_sanitized_diagnostics_zip(&quiet_req)?;
+    let mut quiet_archive = ZipArchive::new(fs::File::open(&quiet_zip)?)?;
+    let mut quiet_summary = String::new();
+    quiet_archive
+        .by_name("summary.txt")?
+        .read_to_string(&mut quiet_summary)?;
+    assert!(!quiet_summary.contains("本次包含 debug 模式日志"));
+    assert!(quiet_summary.contains("Mode: installed"));
+    assert!(quiet_summary.contains("Debug Log: false"));
 
     Ok(())
 }

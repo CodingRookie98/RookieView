@@ -629,6 +629,7 @@ impl ViewerShell {
                 Effect::OpenLogsDir => {
                     self.host.open_logs_dir();
                 }
+                Effect::ExportDiagnostics => {}
                 Effect::StartUpdateDownload => self.spawn_update_download(cx),
                 Effect::CancelUpdateDownload => self.cancel_update_download(cx),
                 Effect::ApplyUpdateAndRestart => self.apply_update_and_restart(cx),

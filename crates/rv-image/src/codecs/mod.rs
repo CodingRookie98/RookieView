@@ -63,12 +63,12 @@ impl CodecRegistry {
         Self
     }
 
-    /// Whether a built-in decoder is wired for the declared format.
+    /// Whether a built-in pure-Rust decoder is wired for the declared format.
     ///
-    /// HEIF/HEIC is intentionally not decoded in-process: Windows WIC runtime probing is
-    /// wired in E-4, so `rv-image` reports a readable `Unsupported` hint.
+    /// HEIF/HEIC (WIC probe) and camera RAW (out-of-process `rv-codec-host`) are
+    /// intentionally not decoded in the pure-Rust registry.
     pub fn supports(&self, format: FormatKind) -> bool {
-        !matches!(format, FormatKind::Heif)
+        !matches!(format, FormatKind::Heif | FormatKind::Raw)
     }
 
     /// Header-only dimension probe for a byte slice, safe against malformed data.
@@ -164,12 +164,12 @@ impl CodecRegistry {
         }
     }
 
-    /// Ensure the declared format has a decoder; HEIF returns a readable Unsupported hint.
+    /// Ensure the declared format has a pure-Rust decoder; HEIF and RAW return readable errors.
     pub(crate) fn ensure_supported(&self, format: FormatKind) -> Result<(), ImageError> {
-        if self.supports(format) {
-            Ok(())
-        } else {
-            Err(heif_unsupported_error())
+        match format {
+            FormatKind::Heif => Err(heif_unsupported_error()),
+            FormatKind::Raw => Err(ImageError::raw_plugin_missing()),
+            _ => Ok(()),
         }
     }
 
@@ -210,6 +210,7 @@ impl CodecRegistry {
             FormatKind::Pcx => pcx::decode(bytes, limits),
             FormatKind::Avif => avif::decode(bytes, limits),
             FormatKind::Heif => Err(heif_unsupported_error()),
+            FormatKind::Raw => Err(ImageError::raw_plugin_missing()),
         }
     }
 
@@ -235,7 +236,7 @@ impl CodecRegistry {
             FormatKind::Jp2 => jp2::probe_header(bytes),
             FormatKind::Pcx => pcx::probe_header(bytes),
             FormatKind::Avif => avif::probe_header(bytes),
-            FormatKind::Heif => HeaderInfo::default(),
+            FormatKind::Heif | FormatKind::Raw => HeaderInfo::default(),
         };
         Some(info)
     }
@@ -280,4 +281,25 @@ pub(crate) fn header_info_from_color_type(
 pub(crate) fn header_info_from_decoder<D: image::ImageDecoder>(decoder: &D) -> HeaderInfo {
     let (width, height) = decoder.dimensions();
     header_info_from_color_type(width, height, decoder.color_type())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rv_core::ImageErrorKind;
+
+    #[test]
+    fn codec_registry_treats_raw_as_external_plugin_stub() {
+        let registry = CodecRegistry::new();
+        assert!(!registry.supports(FormatKind::Raw));
+        assert_eq!(
+            registry.probe_header_info(b"II*\0", FormatKind::Raw),
+            Some(HeaderInfo::default())
+        );
+
+        let err = registry
+            .decode_resolved_with_limits(b"II*\0", FormatKind::Raw, DecodeLimits::DEFAULT)
+            .expect_err("pure-Rust registry must not decode RAW directly");
+        assert_eq!(err.kind(), ImageErrorKind::RawPluginMissing);
+    }
 }

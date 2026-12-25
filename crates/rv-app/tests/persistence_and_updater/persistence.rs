@@ -9,8 +9,9 @@ use std::path::PathBuf;
 use rv_app::persistence::ConfigStore;
 use rv_app::platform::resolve_app_paths;
 use rv_core::{
-    AppConfig, BookmarkEntry, DeleteMode, EscAction, InputProfile, LanguagePreference,
-    NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel, UpdateMode,
+    AppConfig, BookmarkEntry, DeleteMode, EscAction, GroupingPreference, InputProfile,
+    LanguagePreference, NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel,
+    UpdateMode,
 };
 
 use super::support::TempTestDir;
@@ -345,5 +346,37 @@ fn legacy_config_json_upgrades_smoothly_and_new_fields_roundtrip() -> Result<(),
     assert_eq!(tagged.theme, ThemePreference::System);
     assert_eq!(tagged.update_channel, UpdateChannel::Preview);
 
+    Ok(())
+}
+
+#[test]
+fn legacy_config_without_grouping_preference_defaults_jpeg_first_and_roundtrips()
+-> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("legacy_grouping_pref")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    fs::write(
+        &config_path,
+        r#"{"update_mode":"check_only","group_paired_files":true}"#,
+    )?;
+
+    let store = ConfigStore::new(paths);
+    let loaded = store.load_config();
+    assert_eq!(loaded.grouping_preference, GroupingPreference::JpegFirst);
+
+    store.save_config(&loaded)?;
+    let saved_default: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved_default["grouping_preference"], "jpeg_first");
+
+    let raw_first = AppConfig {
+        grouping_preference: GroupingPreference::RawFirst,
+        ..loaded
+    };
+    store.save_config(&raw_first)?;
+    let saved_raw: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved_raw["grouping_preference"], "raw_first");
+    assert_eq!(store.load_config(), raw_first);
     Ok(())
 }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Local rotating file logging, path redaction, and synchronous panic crash dumps.
+//! Local rotating file logging, path redaction, sanitized diagnostics export, and synchronous panic crash dumps.
+
+pub mod diagnostics;
 
 use std::any::Any;
 use std::backtrace::Backtrace;
@@ -10,11 +12,13 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use flexi_logger::writers::FileLogWriter;
-use flexi_logger::{Cleanup, Criterion, FileSpec, LogSpecification, Logger, LoggerHandle, Naming};
+use flexi_logger::{
+    Age, Cleanup, Criterion, FileSpec, LogSpecification, Logger, LoggerHandle, Naming,
+};
 
 const LOG_BASENAME: &str = "rookieview";
 const MAX_LOG_FILE_BYTES: u64 = 5 * 1024 * 1024;
-const KEEP_LOG_FILES: usize = 5;
+const KEEP_LOG_FILES: usize = 14;
 const MAX_CRASH_REPORTS: usize = 10;
 const DEBUG_LOG_SPEC: &str = "warn,rv=debug";
 
@@ -51,12 +55,16 @@ pub struct CrashContext {
     pub backtrace: String,
 }
 
-/// Initializes or reconfigures local size-rotating logging in `logs_dir`.
+fn log_rotation_criterion() -> Criterion {
+    Criterion::AgeOrSize(Age::Day, MAX_LOG_FILE_BYTES)
+}
+
+/// Initializes or reconfigures local daily- and size-rotating logging in `logs_dir`.
 ///
-/// Logs rotate at 5 MiB keeping up to 5 rotated files. Normal mode logs at
-/// `Info`; debug mode (`debug_log` is `true` or `RV_LOG=debug`/`trace`) keeps
-/// third-party dependencies at `Warn` while elevating `rv_*` targets to
-/// `Debug`. Emits an initial environment summary line.
+/// Logs rotate daily or at 5 MiB (whichever comes first), keeping up to 14 rotated
+/// files. Normal mode logs at `Info`; debug mode (`debug_log` is `true` or
+/// `RV_LOG=debug`/`trace`) keeps third-party dependencies at `Warn` while elevating
+/// `rv_*` targets to `Debug`. Emits an initial environment summary line.
 pub fn init_logging(logs_dir: &Path, debug_log: bool) -> Result<LogGuard, String> {
     fs::create_dir_all(logs_dir).map_err(|err| {
         format!(
@@ -86,7 +94,7 @@ pub fn init_logging(logs_dir: &Path, debug_log: bool) -> Result<LogGuard, String
         Some(existing) => {
             let flwb = FileLogWriter::builder(file_spec)
                 .rotate(
-                    Criterion::Size(MAX_LOG_FILE_BYTES),
+                    log_rotation_criterion(),
                     naming,
                     Cleanup::KeepLogFiles(KEEP_LOG_FILES),
                 )
@@ -102,7 +110,7 @@ pub fn init_logging(logs_dir: &Path, debug_log: bool) -> Result<LogGuard, String
             let started = Logger::with(spec)
                 .log_to_file(file_spec)
                 .rotate(
-                    Criterion::Size(MAX_LOG_FILE_BYTES),
+                    log_rotation_criterion(),
                     naming,
                     Cleanup::KeepLogFiles(KEEP_LOG_FILES),
                 )
@@ -357,7 +365,7 @@ fn parse_crash_filename(file_name: &str) -> Option<(String, u32)> {
     None
 }
 
-fn format_utc_timestamp(now: SystemTime) -> String {
+pub(super) fn format_utc_timestamp(now: SystemTime) -> String {
     let total_secs = now
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs());
@@ -462,5 +470,93 @@ mod tests {
         assert!(spec.enabled(Level::Info, "wgpu_core"));
         assert!(!spec.enabled(Level::Debug, "rv_app"));
         assert!(!spec.enabled(Level::Debug, "wgpu_core"));
+    }
+
+    #[test]
+    fn rotation_policy_uses_daily_or_five_mib_and_keeps_14_files() {
+        assert_eq!(super::KEEP_LOG_FILES, 14);
+        assert_eq!(super::MAX_LOG_FILE_BYTES, 5 * 1024 * 1024);
+        assert!(matches!(
+            super::log_rotation_criterion(),
+            super::Criterion::AgeOrSize(super::Age::Day, super::MAX_LOG_FILE_BYTES)
+        ));
+    }
+
+    #[test]
+    fn age_or_size_writer_rotates_on_size_and_prunes_beyond_14_rotated_files() {
+        use flexi_logger::DeferredNow;
+        use flexi_logger::writers::LogWriter;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        static SEQ: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "rv_log_rotate_14_{}_{}",
+            std::process::id(),
+            SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("create temp log dir: {e}"));
+
+        let file_spec = super::FileSpec::default()
+            .directory(&dir)
+            .basename(super::LOG_BASENAME)
+            .suppress_timestamp();
+        let naming = super::Naming::TimestampsCustomFormat {
+            current_infix: Some(""),
+            format: "r%Y-%m-%d_%H-%M-%S",
+        };
+        let writer = super::FileLogWriter::builder(file_spec)
+            .rotate(
+                super::Criterion::AgeOrSize(super::Age::Day, 64),
+                naming,
+                super::Cleanup::KeepLogFiles(super::KEEP_LOG_FILES),
+            )
+            .append()
+            .cleanup_in_background_thread(false)
+            .try_build()
+            .unwrap_or_else(|e| panic!("build FileLogWriter: {e}"));
+
+        let mut now = DeferredNow::new();
+        let payload = "X".repeat(80);
+        for idx in 0..20 {
+            let msg = format!("line-{idx:02}-{payload}");
+            writer
+                .write(
+                    &mut now,
+                    &log::Record::builder()
+                        .args(format_args!("{msg}"))
+                        .level(log::Level::Info)
+                        .target("rv_app::logging_test")
+                        .build(),
+                )
+                .unwrap_or_else(|e| panic!("write log record {idx}: {e}"));
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        writer
+            .flush()
+            .unwrap_or_else(|e| panic!("flush FileLogWriter: {e}"));
+        drop(writer);
+
+        let mut rotated = Vec::new();
+        let entries = std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("read temp log dir: {e}"));
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("rookieview_r") && name.ends_with(".log") {
+                rotated.push(name);
+            }
+        }
+        assert!(
+            !rotated.is_empty(),
+            "expected rotated rookieview_r*.log files in {}",
+            dir.display()
+        );
+        assert!(
+            rotated.len() <= super::KEEP_LOG_FILES,
+            "rotated files {} exceeded KEEP_LOG_FILES={}: {rotated:?}",
+            rotated.len(),
+            super::KEEP_LOG_FILES
+        );
+        assert!(dir.join("rookieview.log").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
