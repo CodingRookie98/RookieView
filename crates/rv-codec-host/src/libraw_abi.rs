@@ -4,6 +4,7 @@
 use std::ffi::{CStr, c_char, c_int, c_uint, c_void};
 use std::mem::{size_of, transmute_copy};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
 use std::ptr::null_mut;
 
 use crate::protocol::{
