@@ -1,7 +1,7 @@
 # v0.2.3 验收记录（主包分发 LibRaw 进程隔离 + 日志日轮转/诊断包 + 结构化错误本地化）
 
 > **验收日期**：2026-12-25 · **分支**：`feat/v0.2.3`（基线 `main @ 1f9b042`） · **提交链**：`cb1cd7e`（T-1）、`b1af6a0`（T-2）、`66de490`（`build-libraw.sh` stderr 修复）、`d4e511d`（Linux clippy 修复）、`c3fa2e2`（T-3 + 选项 A `libraw_abi.rs` 修复）、`fd2c1e6`（T-4）、`feb1429`（T-5）、`e6fd83d`（T-6 初版验收）、`4515706`（`BL-064` 同名分组副文件折叠修复）、`479be06`（`diagnostics.rs` 优先保留活跃 `rookieview.log`）
-> **状态**：**T-1 ~ T-6 编码、自动化门禁、WSL2 节点 1/2（含 495 万次协议 fuzz）与独立 `dual-round-review` Full（R1 + R2）双轮终审均已通过，停在合入 `main` / `git push` / 打 tag `v0.2.3` 前等待用户放行**。
+> **状态**：**T-1 ~ T-6 编码、自动化门禁、WSL2 节点 1/2（含 495 万次协议 fuzz）与独立 `dual-round-review` Full（R1 + R2）双轮终审均已通过；`BL-064` 修复后已用最新打包产物完成 CUA ② 实机复测 PASS；停在合入 `main` / `git push` / 打 tag `v0.2.3` 前等待用户放行**。
 > **结论摘要**：新增独立隔离 crate `crates/rv-codec-host` 并随主包分发可替换 `LibRaw 0.22.3`（`LGPL-2.1-only`，双端统一源码编译且零额外外部 DLL/SO 依赖）；端到端实测 64×64 合成 Bayer DNG 解码与畸形 RAW/超时/崩溃隔离全绿；`BL-063` 按日+5 MiB 留 14 份日志轮转、`BL-006` 脱敏诊断包 `.zip`、`BL-013` 19 类错误双语本地化、`BL-043` 删图停幻灯片测试与 Linux 回收站错误细分、`BL-035` 19 RAW 安装器关联与 `BL-009` IPC fuzz 全部交付。零新增外部第三方 Rust crate，`deny.toml` 全局宽松策略零放宽。
 
 ---
@@ -73,10 +73,9 @@
 
 - **已通过的 CUA 实机点检**（本地 `qa-cua/runs/2026-12-25-v0.2.3-gui/report.md`）：
   - ① **设置 → 诊断 → 导出脱敏诊断包**：**PASS**（两次导出成功、中文 Toast、ZIP 含 `summary.txt` / `config-sanitized.json` / `logs/rookieview.log`、`LibRaw Status: LibRaw 0.22.3-Release (isolated)`、路径脱敏 `<redacted>.CR2`/`.jpg`、敏感词零命中）；
-  - ② **真实相机 RAW 打开**：Canon EOS 350D `.CR2` 经隔离 LibRaw 解出 `3456×2304 (RAW)`（~2035 ms）且中文 EXIF 正常；`JPEG 优先 ↔ RAW 优先` 徽章顺序与便携配置同步正常；发现的副文件未折叠偏差 **`BL-064`** 已于 `4515706` 根治并过 Windows/WSL2/Scoped Delta 全绿，待用最新 `dist/RookieView-v0.2.3-win-x64.zip`（SHA-256 `0ce0e50f…`）复测 ② 折叠行数与 `[i/n]` 计数；
+  - ② **真实相机 RAW 打开 + RawFirst 折叠复测**：**PASS**——Canon EOS 350D `.CR2` 经隔离 LibRaw 解出 `3456×2304 (RAW)`（~1582 ms）且中文 EXIF 正常；`BL-064` 修复后用最新 `dist/RookieView-v0.2.3-win-x64.zip`（SHA-256 `0ce0e50f…`）复测：分组 OFF `02_pair.CR2 [2/4]`/导航器 4 行（CR2、JPG 并列）→ 开启分组 `JPEG 优先` 自动转 `02_pair.JPG [2/3]`、导航器 3 行仅 `02_pair.JPG`（`→` 跳过隐藏 CR2）→ `RAW 优先` 自动重解码 `02_pair.CR2 [2/3]`、导航器 3 行仅 `02_pair.CR2`（`→` 跳过隐藏 JPG）→ 切回 JPEG 优先恢复 JPG 单行、取消分组恢复 4 行基线；`group_paired_files` / `grouping_preference` 便携配置同步持久化，复测期间诊断导出脱敏快检仍 PASS。证据：本地 `qa-cua/runs/2026-12-25-v0.2.3-gui-recheck/report.md`；
   - ③ **损坏图中文结构化报错**：**PASS**（文本伪装 JPG →「文件内容与扩展名格式不匹配」，16 B 截断 CR2 →「图片数据已截断或损坏」，`→` 恢复有效图）。
   - 边界观察 `BL-065`（1 KiB 截断 JPEG 由既有 `image`/`zune-jpeg` 容错解成纯灰）已登记 Open 留后续版本评估，不阻塞 `v0.2.3`。
 - **其余未自动覆盖项**：
-  1. **`BL-064` 实机 GUI 复测**：请用更新后的 `dist/RookieView-v0.2.3-win-x64.zip`（`0ce0e50f…`）复检一次 ②（开启同名分组 + `JPEG 优先 ↔ RAW 优先` 确认导航器仅留 1 行主图且 `[i/n]` 计数折叠）。
-  2. **`scripts/qa/v011-shell-registration.ps1` 实机注册表安装/卸载**：本机存在用户自用安装版，未覆盖宿主现用安装。
-  3. **本机空闲态 `T-03` 复测**：紧随 WSL2 满载后 `decode_ms`（`97–113 ms`）、`T-05`（`366.89 MiB`）与 `T-06`（`8.275 ms`）均无退化。
+  1. **`scripts/qa/v011-shell-registration.ps1` 实机注册表安装/卸载**：本机存在用户自用安装版，未覆盖宿主现用安装。
+  2. **本机空闲态 `T-03` 复测**：紧随 WSL2 满载后 `decode_ms`（`97–113 ms`）、`T-05`（`366.89 MiB`）与 `T-06`（`8.275 ms`）均无退化。
