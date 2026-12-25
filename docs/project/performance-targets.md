@@ -15,18 +15,18 @@
 
 **定位**：2019 年的中端游戏本（4 核 8 线程 + GTX 1650 4GB）。不是现代高端台式机；**所有目标按这台机器定，换机器必须重测并重填本表**。
 
-### 1.1 HDR 与双屏显示环境档案（2026-12-20 实测，供 `v0.3.0` 使用）
+### 1.1 HDR 与双屏显示环境档案（2026-12-25 DP 1.4 复测更新，供 `v0.3.0` 使用）
 
 | 屏幕 | 型号 / 规格 | 连接与显卡 | 实测能力与当前配置 |
 | :--- | :--- | :--- | :--- |
-| **外接主屏** | `XMI` `Mi Monitor`（ProductCode `300C`，~27"），`3840×2160 @ 60Hz`（2026 W34 产） | 当前为 **HDMI**（EDID HDMI Forum VSDB 最高 `600 MHz` = **HDMI 2.0 18 Gbps**）→ `NVIDIA GeForce GTX 1650`（4096 MiB，驱动 `621.47`） | 含 CTA-861 HDR 静态元数据块（`EOTF = 0x05`：SDR + **SMPTE ST 2084 / PQ**）、**BT.2020**；申报峰值 **`400 nits`**（`MaxLum = 0x60`、`MaxFALL = 0x60`、`MinLum = 0.001 nits` 上报值，非 IPS 物理黑位）；原色坐标 `R(0.686, 0.312) G(0.272, 0.657) B(0.142, 0.050) W(0.312, 0.329)`（典型 DCI-P3）；`HDREnabled = 1`、`AutoColorManagementEnabled = 1`；**`SDRWhiteLevel = 2250`（`180 nits` / 滑块 25%，2026-12-20 用户已由原 `6000`/`480 nits` 下调）**；既有 12-13 同机记录 `bits_per_channel = 8` |
-| **笔记本内屏** | `AUO20ED`（友达 `B156HAN02` 系，~15.6"），`1920×1080 @ 60Hz`（2018 产） | eDP → `Intel(R) UHD Graphics 630` | 纯 SDR **6-bit** 面板（~65% sRGB，典型 250–300 nits，无 HDR 块） |
+| **外接主屏** | `XMI` `Mi Monitor`（ProductCode `300C`，~27"），`3840×2160 @ 60.00Hz`（2026 W34 产） | **DisplayPort External（DP 1.4，`VideoOutputTechnology = 10`）** → `NVIDIA GeForce GTX 1650`（4096 MiB，驱动 `621.47`） | 含 CTA-861 HDR 静态元数据块（`EOTF = 0x05`：SDR + **SMPTE ST 2084 / PQ**）、**BT.2020**；申报峰值 **`400 nits`**（`MaxLum = 0x60`、`MaxFALL = 0x60`、`MinLum = 0.001 nits` 上报值，非 IPS 物理黑位）；原色坐标 `R(0.686, 0.312) G(0.272, 0.657) B(0.142, 0.050) W(0.312, 0.329)`（典型 DCI-P3）；2026-12-25 `DisplayConfig` 实测已解锁 **`10-bit RGB 4:4:4`**（`colorEncoding = 0 (RGB)`，`bitsPerColorChannel = 10`，`advancedColor flags = 0x7`，`AutoColorManagementEnabled = 1`，当前桌面 `HDREnabled = 0`）；**`SDRWhiteLevel = 2500`（`200 nits`，处于推荐 `180–220 nits` 区间）** |
+| **笔记本内屏** | `AUO20ED`（友达 `B156HAN02` 系，~15.6"），`1920×1080 @ 60.06Hz`（2018 产） | eDP（`VideoOutputTechnology = 2147483648`）→ `Intel(R) UHD Graphics 630` | 纯 SDR **6-bit** 面板（`colorEncoding = 0 (RGB)`，`bitsPerColorChannel = 6`，~65% sRGB，典型 250–300 nits，无 HDR 块） |
 
 - **本机 HDR 开发与验证边界**：
-  - ✅ **完全支持**：`Rgba16Float` / PQ / BT.2020 / 色调映射着色器与离屏数值单测；真实 Windows DX12/`wgpu 31` HDR10/scRGB 交换链协商（`SetColorSpace1`、`IDXGIOutput6`）；外接 HDR400 + 内屏纯 SDR 6-bit 异构双屏热切换与回退。
-  - ⚠️ **部分（`PARTIAL`）**：`400 nits` 入门峰值会裁切 `1000–4000 nits` 高光差异；当前 HDMI 2.0 `18 Gbps` 在 `4K@60Hz` 下跑不满 `10-bit RGB 4:4:4`（只能 `8-bit RGB+抖动` 或 `10-bit YCbCr 4:2:2/4:2:0`）。
+  - ✅ **完全支持**：`Rgba16Float` / PQ / BT.2020 / 色调映射着色器与离屏数值单测；真实 Windows DX12/`wgpu 31` HDR10/scRGB 交换链协商（`SetColorSpace1`、`IDXGIOutput6`）与 **`4K@60Hz 10-bit RGB 4:4:4`** 真 10-bit 输出；外接 HDR400 + 内屏纯 SDR 6-bit 异构双屏热切换与回退。
+  - ⚠️ **部分（`PARTIAL`）**：`400 nits` 入门峰值会裁切 `1000–4000 nits` 高光差异。
   - ❌ **无法验证**：局部控光/OLED 级暗部黑位；仪器级 ΔE 与 nit 绝对亮度认证（无色彩分析仪，验收须诚实标 `PARTIAL`）。
-- **待办追踪（[`BL-046`](./backlog.md)）**：① `SDRWhiteLevel` 已于 2026-12-20 调至 `2250`（`180 nits` / 25%）；② 用户采购 **DP / Type-C（支持 DP 1.4）** 线材接好后，重新检测连接协议、实际色深（是否解锁 `4K@60Hz 10-bit RGB 4:4:4`）、色度采样与 `DisplayConfig` 实时输出状态，并回填本节；③ **实机 HDR 测试开跑前，必须先执行 [verification-policy.md §3 L `HDR Pre-Flight Gate`](./verification-policy.md)**，向用户确认 HDR 设置并获回复后再开测。
+- **门禁追踪（[`BL-046`](./backlog.md) 已闭环）**：DP 1.4 线材已于 2026-12-25 到位并实测解锁 `4K@60Hz 10-bit RGB 4:4:4` 与 `SDRWhiteLevel = 2500`（`200 nits`）；**未来进入 `v0.3.0` 执行实机 HDR 测试开跑前，仍须严格执行 [verification-policy.md §3 L `HDR Pre-Flight Gate`](./verification-policy.md)**，向用户确认开启 Windows HDR 开关与白电平后再开测。
 
 ## 2. 本轮已测基线（release 构建，main 已合入 s0-bench harness）
 

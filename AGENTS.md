@@ -16,11 +16,11 @@
 
 | When your task involves… | Read this document first |
 | :--- | :--- |
-| Current active tasks, Wave DAG, write whitelists & dispatch templates | [docs/project/plans/2026-12-20-v0.2.0-plan.md](docs/project/plans/2026-12-20-v0.2.0-plan.md)（`v0.1.4` released @ `4c73208`） |
+| Current active tasks, Wave DAG, write whitelists & dispatch templates | [docs/project/plans/2026-12-25-v0.2.3-plan.md](docs/project/plans/2026-12-25-v0.2.3-plan.md)（`v0.2.2` released @ `4d5bbd0`） |
 | Build commands, WSL2 (`ubuntu_dev`) guardrails, GPUI 0.3.0 APIs, 3-Tries breaker | [docs/project/engineering-playbook.md](docs/project/engineering-playbook.md) |
 | Deciding Partial vs Full acceptance (`Tier 0–3`) or Linux trigger timing | [docs/project/verification-policy.md](docs/project/verification-policy.md) |
 | Parallel multi-agent execution & Git worktree isolation | [docs/project/agent-team-playbook.md](docs/project/agent-team-playbook.md) |
 | Computer-Use (CUA) desktop UI/functional acceptance suites & Linux handoff | [qa-cua/README.md](qa-cua/README.md) |
 | Logging ideas, deferred items, or future technical debt | [docs/project/backlog.md](docs/project/backlog.md) |
-| Architecture decisions (`ADR-0001` – `ADR-0010`) | [docs/project/decisions/index.md](docs/project/decisions/index.md) |
+| Architecture decisions (`ADR-0001` – `ADR-0011`) | [docs/project/decisions/index.md](docs/project/decisions/index.md) |
 | UI clean-room spec & survey gate status | [docs/project/ui-spec.md](docs/project/ui-spec.md) · [docs/project/ui-survey-gate.md](docs/project/ui-survey-gate.md) |

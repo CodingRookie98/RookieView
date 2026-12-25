@@ -14,7 +14,7 @@
 ## 架构与工程规范
 
 - [架构设计](project/architecture.md)
-- [决策索引（ADR-0001 ~ ADR-0010）](project/decisions/index.md)
+- [决策索引（ADR-0001 ~ ADR-0011）](project/decisions/index.md)
 - [长期目标与路线图](project/roadmap.md) · [长线目标书](project/long-horizon-goal.md)
 - [分级验收规范（Tier 0–3）](project/verification-policy.md)
 - [工程规范与防踩坑手册](project/engineering-playbook.md)
@@ -24,13 +24,14 @@
 
 ## 当前活跃计划与待办
 
-- [v0.2.2 实施计划（T-5 发版前收口已完成，停在 push/tag/publish 前：UI 资源生命周期修复与深模块架构重构）](project/plans/2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md) · [v0.2.2 验收记录](project/acceptance-v0.2.2.md)
-- [ADR-0010（Accepted 全量定稿）：v0.2.0 多格式解码、安全边界与元数据/缩略图方案](project/decisions/0010-v0.2.0-codecs-safety-metadata-thumbnails.md)
+- [v0.2.3 实施计划（ACTIVE：主包分发 LibRaw 进程隔离 + 日志日轮转/诊断包 + 结构化错误本地化）](project/plans/2026-12-25-v0.2.3-plan.md)
+- [ADR-0011（Accepted）：v0.2.3 主包分发可替换 LibRaw 动态库、进程外隔离与可观测性架构](project/decisions/0011-v0.2.3-bundled-libraw-isolation-and-observability.md)
 - [长期需求与待办台账（Backlog）](project/backlog.md)
 
 ## 已发布版本与历史归档（只读快照，非当前活跃状态）
 
 - [计划总索引](project/plans/index.md)
+- [v0.2.2 实施计划（已发布，tag `v0.2.2`）](project/plans/2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md) · [v0.2.2 验收记录](project/acceptance-v0.2.2.md)
 - [v0.2.0 实施计划（E-5 已收口）](project/plans/2026-12-20-v0.2.0-plan.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md)
 - [v0.1.4 维护补丁计划](project/plans/2026-12-20-v0.1.4-maintenance-plan.md) · [v0.1.4 验收记录](project/acceptance-v0.1.4.md)
 - [v0.1.3 删除图片计划](project/plans/2026-12-20-v0.1.3-delete-image-plan.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md)

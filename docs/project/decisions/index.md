@@ -11,4 +11,5 @@
 - [ADR-0008：开源许可证切换为 GPL-3.0-only（保持宽松第三方依赖）（Accepted）](./0008-relicense-gpl-3.0-only.md)
 - [ADR-0009：v0.1.2 可扩展设置中心、Ed25519 签名自更新与双语变更说明架构（Accepted，修订 ADR-0006 更新边界）](./0009-v0.1.2-settings-signed-updater-whats-new.md)
 - [ADR-0010：v0.2.0 多格式解码架构、动态链接/专利边界、安全隔离与元数据/缩略图方案（Accepted，全量定稿；E-0 实证完成）](./0010-v0.2.0-codecs-safety-metadata-thumbnails.md)
+- [ADR-0011：v0.2.3 主包分发可替换 LibRaw 动态库、进程外解码隔离、双维度日志轮转与结构化错误架构（Accepted）](./0011-v0.2.3-bundled-libraw-isolation-and-observability.md)
 - [D-03 许可证追加讨论（2026-12-16）](./2026-12-16-d03-license-followup.md)
