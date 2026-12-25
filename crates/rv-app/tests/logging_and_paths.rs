@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rv_app::logging::diagnostics::{DiagnosticsExportRequest, export_sanitized_diagnostics_zip};
 use rv_app::logging::{CrashContext, init_logging, redact_path_for_log, write_crash_report};
+use rv_app::platform::display_icc::{MonitorIccProfile, MonitorIccState};
 use rv_app::platform::resolve_app_paths;
 use rv_core::{AppConfig, LanguagePreference, ThemePreference};
 use std::io::Read;
@@ -308,6 +309,7 @@ fn export_sanitized_diagnostics_zip_redacts_paths_skips_symlinks_and_avoids_over
         gpu_backend: "dx12".to_owned(),
         libraw_status: "loaded (0.22.3)".to_owned(),
         config: cfg,
+        monitor_icc: MonitorIccProfile::unavailable(MonitorIccState::Missing),
     };
 
     let zip_path_1 = export_sanitized_diagnostics_zip(&req)?;
@@ -337,6 +339,8 @@ fn export_sanitized_diagnostics_zip_redacts_paths_skips_symlinks_and_avoids_over
     assert!(summary.contains("dx12"));
     assert!(summary.contains("loaded (0.22.3)"));
     assert!(summary.contains("本次包含 debug 模式日志，上传前请检查路径隐私"));
+    assert!(summary.contains("Color Management Mode: srgb"), "{summary}");
+    assert!(summary.contains("Monitor ICC: missing"), "{summary}");
 
     let mut config_json = String::new();
     archive
@@ -345,6 +349,8 @@ fn export_sanitized_diagnostics_zip_redacts_paths_skips_symlinks_and_avoids_over
     let parsed_cfg: serde_json::Value = serde_json::from_str(&config_json)?;
     assert_eq!(parsed_cfg["photo_folders_count"], 2);
     assert!(parsed_cfg.get("photo_folders").is_none());
+    assert_eq!(parsed_cfg["color_management_mode"], "srgb");
+    assert_eq!(parsed_cfg["monitor_icc_available"], false);
 
     let mut log_entries = Vec::new();
     let mut crash_entries = Vec::new();
@@ -385,6 +391,7 @@ fn export_sanitized_diagnostics_zip_redacts_paths_skips_symlinks_and_avoids_over
         gpu_backend: "vulkan".to_owned(),
         libraw_status: "missing".to_owned(),
         config: AppConfig::default(),
+        monitor_icc: MonitorIccProfile::unavailable(MonitorIccState::Unsupported),
     };
     let quiet_zip = export_sanitized_diagnostics_zip(&quiet_req)?;
     let mut quiet_archive = ZipArchive::new(fs::File::open(&quiet_zip)?)?;

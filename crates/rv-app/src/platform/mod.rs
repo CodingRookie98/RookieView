@@ -3,6 +3,7 @@
 
 pub mod console;
 pub mod delete;
+pub mod display_icc;
 pub mod paths;
 pub mod raw_host;
 pub mod shell_ops;

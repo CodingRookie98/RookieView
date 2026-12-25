@@ -5,7 +5,10 @@ use std::sync::Arc;
 
 use gpui::{RenderImage, Window};
 use image::{Frame, RgbaImage};
-use rv_core::{DecodedImage, ImageError, ImageTransform, LoadId, ReadingMode, ResampleFilterKind};
+use rv_core::{
+    DecodedImage, ImageAdjustments, ImageError, ImageFilterKind, ImageTransform, LoadId,
+    ReadingMode, ResampleFilterKind, ToneMapOperator,
+};
 
 use crate::viewport_lite::RenderImageCache;
 
@@ -36,6 +39,28 @@ pub struct SurfaceRenderRequest<'a> {
     pub canvas_bg: u32,
 }
 
+/// Color/filter/tone-map parameters forwarded from the shell snapshot to the surface provider.
+/// Kept separate from [`SurfaceRenderRequest`] so existing request literals stay source-compatible.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SurfaceRenderEffects {
+    /// Persisted spatial pre-filter (`None`/`Soften`/`SoftenAndSharpen`).
+    pub image_filter: ImageFilterKind,
+    /// Session-only linear-light color adjustments (never persisted).
+    pub adjustments: ImageAdjustments,
+    /// Persisted HDR-to-SDR tone-map operator.
+    pub tone_map_operator: ToneMapOperator,
+}
+
+impl Default for SurfaceRenderEffects {
+    fn default() -> Self {
+        Self {
+            image_filter: ImageFilterKind::None,
+            adjustments: ImageAdjustments::default(),
+            tone_map_operator: ToneMapOperator::Bt2408,
+        }
+    }
+}
+
 /// Port implemented by `rv-render` (via `rv-app`) to render viewports without leaking `wgpu` into
 /// `rv-ui`.
 pub trait ViewportSurfaceProvider: Send {
@@ -44,6 +69,17 @@ pub trait ViewportSurfaceProvider: Send {
         &mut self,
         req: &SurfaceRenderRequest<'_>,
     ) -> Result<SurfaceFrame, ImageError>;
+
+    /// Render with explicit linear-light filter/color/tone-map effects.
+    /// Providers that do not implement effects fall back to [`Self::render_surface`].
+    fn render_surface_with_effects(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: SurfaceRenderEffects,
+    ) -> Result<SurfaceFrame, ImageError> {
+        let _ = effects;
+        self.render_surface(req)
+    }
 
     /// Evict cached GPU resources associated with `id`.
     fn evict_image(&mut self, id: LoadId);
@@ -212,10 +248,23 @@ impl GpuiFramePresenter {
     where
         F: FnMut(Arc<RenderImage>),
     {
+        self.present_surface_with_effects(req, SurfaceRenderEffects::default(), drop_fn)
+    }
+
+    /// Render with explicit filter/color/tone-map effects and recycle any old image via `drop_fn`.
+    pub fn present_surface_with_effects<F>(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: SurfaceRenderEffects,
+        drop_fn: F,
+    ) -> Result<Arc<RenderImage>, ImageError>
+    where
+        F: FnMut(Arc<RenderImage>),
+    {
         let provider = self.provider.as_mut().ok_or_else(|| {
             ImageError::Unsupported("no viewport surface provider attached".into())
         })?;
-        let frame = provider.render_surface(req)?;
+        let frame = provider.render_surface_with_effects(req, effects)?;
         let render_image = bgra8_to_render_image(frame.width, frame.height, frame.bgra8)?;
         self.fallback_cache.clear();
         Ok(self.replace_active_with(render_image, drop_fn))
@@ -232,7 +281,17 @@ impl GpuiFramePresenter {
         req: &SurfaceRenderRequest<'_>,
         window: &mut Window,
     ) -> Result<Arc<RenderImage>, ImageError> {
-        self.present_surface_with(req, |old| {
+        self.present_surface_effects(req, SurfaceRenderEffects::default(), window)
+    }
+
+    /// Render with explicit effects and recycle the replaced [`RenderImage`] on `window`.
+    pub fn present_surface_effects(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: SurfaceRenderEffects,
+        window: &mut Window,
+    ) -> Result<Arc<RenderImage>, ImageError> {
+        self.present_surface_with_effects(req, effects, |old| {
             let _ = window.drop_image(old);
         })
     }

@@ -3,19 +3,23 @@
 
 use std::sync::{Arc, OnceLock};
 
-use rv_core::{ImageError, LoadId, ReadingMode};
-use rv_render::RenderBudget;
+use rv_core::{ColorInfo, DecodedImage, ImageError, LoadId, PixelBuffer, ReadingMode};
+use rv_render::TilePixelFormat;
 use rv_render::tile_cache::{TileRect, ViewportRect, split_dual_page_rects_for_pages};
 use rv_render::wgpu_engine::{
     PageLayer, RenderScene, TilePixelSource, ViewportRenderSession, WgpuGpuContext,
 };
-use rv_ui::presenter::{SurfaceFrame, SurfaceRenderRequest, ViewportSurfaceProvider};
+use rv_render::{RenderBudget, RenderEffects};
+use rv_ui::presenter::{
+    SurfaceFrame, SurfaceRenderEffects, SurfaceRenderRequest, ViewportSurfaceProvider,
+};
 use rv_ui::shell::{SurfaceProviderInit, SurfaceProviderPoller};
 
 pub(crate) struct BorrowedRgbaTileSource<'a> {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) rgba8: &'a [u8],
+    pub(crate) color: ColorInfo,
 }
 
 impl TilePixelSource for BorrowedRgbaTileSource<'_> {
@@ -54,8 +58,154 @@ impl TilePixelSource for BorrowedRgbaTileSource<'_> {
             }
         }
     }
+
+    fn color_info(&self) -> ColorInfo {
+        self.color.clone()
+    }
 }
 
+/// Borrowed linear-light RGBA16F tile source (zero copy, zero 8-bit downsampling).
+pub(crate) struct BorrowedRgba16FTileSource<'a> {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) rgba16f: &'a [u16],
+    pub(crate) color: ColorInfo,
+}
+
+impl TilePixelSource for BorrowedRgba16FTileSource<'_> {
+    fn read_tile_rgba8(&self, rect: TileRect, dst: &mut Vec<u8>) {
+        let step = 1u32 << rect.key.level.min(10);
+        dst.clear();
+        dst.reserve(rect.byte_len());
+        for ty in 0..rect.height {
+            let sy = ((rect.y + ty) * step).min(self.height.saturating_sub(1));
+            let row_base = (sy as usize) * (self.width as usize) * 4;
+            for tx in 0..rect.width {
+                let sx = ((rect.x + tx) * step).min(self.width.saturating_sub(1));
+                let idx = row_base + (sx as usize) * 4;
+                if let Some(pixel) = self.rgba16f.get(idx..idx + 4) {
+                    dst.extend_from_slice(&[
+                        linear_half_to_srgb_u8(pixel[0]),
+                        linear_half_to_srgb_u8(pixel[1]),
+                        linear_half_to_srgb_u8(pixel[2]),
+                        linear_half_to_unorm_u8(pixel[3]),
+                    ]);
+                } else {
+                    dst.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+    }
+
+    fn pixel_format(&self) -> TilePixelFormat {
+        TilePixelFormat::Rgba16Float
+    }
+
+    fn read_tile_rgba16f(&self, rect: TileRect, dst: &mut Vec<u16>) {
+        let step = 1u32 << rect.key.level.min(10);
+        dst.clear();
+        dst.reserve(rect.width as usize * rect.height as usize * 4);
+        for ty in 0..rect.height {
+            let sy = ((rect.y + ty) * step).min(self.height.saturating_sub(1));
+            let row_base = (sy as usize) * (self.width as usize) * 4;
+            for tx in 0..rect.width {
+                let sx = ((rect.x + tx) * step).min(self.width.saturating_sub(1));
+                let idx = row_base + (sx as usize) * 4;
+                if let Some(pixel) = self.rgba16f.get(idx..idx + 4) {
+                    dst.extend_from_slice(pixel);
+                } else {
+                    dst.extend_from_slice(&[0, 0, 0, 0]);
+                }
+            }
+        }
+    }
+
+    fn color_info(&self) -> ColorInfo {
+        self.color.clone()
+    }
+}
+
+fn linear_half_to_srgb_u8(bits: u16) -> u8 {
+    let linear = rv_core::half_to_f32(bits);
+    let clamped = if linear.is_finite() {
+        linear.clamp(0.0, 1.0)
+    } else if linear > 0.0 {
+        1.0
+    } else {
+        0.0
+    };
+    let encoded = if clamped <= 0.003_130_8 {
+        12.92 * clamped
+    } else {
+        1.055 * clamped.powf(1.0 / 2.4) - 0.055
+    };
+    (encoded.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+fn linear_half_to_unorm_u8(bits: u16) -> u8 {
+    let linear = rv_core::half_to_f32(bits);
+    let clamped = if linear.is_finite() {
+        linear.clamp(0.0, 1.0)
+    } else if linear > 0.0 {
+        1.0
+    } else {
+        0.0
+    };
+    (clamped * 255.0).round() as u8
+}
+
+/// Borrowed tile source over one decoded image, preserving Rgba16F pixels losslessly.
+enum SurfaceTileSource<'a> {
+    Rgba8(BorrowedRgbaTileSource<'a>),
+    Rgba16F(BorrowedRgba16FTileSource<'a>),
+}
+
+impl TilePixelSource for SurfaceTileSource<'_> {
+    fn read_tile_rgba8(&self, rect: TileRect, dst: &mut Vec<u8>) {
+        match self {
+            Self::Rgba8(source) => source.read_tile_rgba8(rect, dst),
+            Self::Rgba16F(source) => source.read_tile_rgba8(rect, dst),
+        }
+    }
+
+    fn pixel_format(&self) -> TilePixelFormat {
+        match self {
+            Self::Rgba8(source) => source.pixel_format(),
+            Self::Rgba16F(source) => source.pixel_format(),
+        }
+    }
+
+    fn read_tile_rgba16f(&self, rect: TileRect, dst: &mut Vec<u16>) {
+        match self {
+            Self::Rgba8(source) => source.read_tile_rgba16f(rect, dst),
+            Self::Rgba16F(source) => source.read_tile_rgba16f(rect, dst),
+        }
+    }
+
+    fn color_info(&self) -> ColorInfo {
+        match self {
+            Self::Rgba8(source) => source.color_info(),
+            Self::Rgba16F(source) => source.color_info(),
+        }
+    }
+}
+
+fn surface_tile_source(image: &DecodedImage) -> SurfaceTileSource<'_> {
+    match &image.pixels {
+        PixelBuffer::Rgba8(bytes) => SurfaceTileSource::Rgba8(BorrowedRgbaTileSource {
+            width: image.width,
+            height: image.height,
+            rgba8: bytes,
+            color: image.color.clone(),
+        }),
+        PixelBuffer::Rgba16F(words) => SurfaceTileSource::Rgba16F(BorrowedRgba16FTileSource {
+            width: image.width,
+            height: image.height,
+            rgba16f: words,
+            color: image.color.clone(),
+        }),
+    }
+}
 pub(crate) struct WgpuSurfaceProvider {
     session: ViewportRenderSession,
 }
@@ -155,10 +305,11 @@ pub(crate) fn compute_dual_spread_layout(params: DualSpreadParams) -> DualSpread
     }
 }
 
-impl ViewportSurfaceProvider for WgpuSurfaceProvider {
-    fn render_surface(
+impl WgpuSurfaceProvider {
+    fn render_surface_inner(
         &mut self,
         req: &SurfaceRenderRequest<'_>,
+        effects: SurfaceRenderEffects,
     ) -> Result<SurfaceFrame, ImageError> {
         let rects = split_dual_page_rects_for_pages(
             req.phys_width,
@@ -167,28 +318,11 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
             req.reading_mode,
             req.secondary.is_some(),
         );
-        // T-0b keeps the existing RGBA8 tile path: RGBA8 sources are borrowed zero-copy and
-        // linear RGBA16F sources use the SDR fallback until the linear GPU pipeline lands.
-        let primary_sdr = req.primary.to_rgba8_sdr();
-        let primary_src = BorrowedRgbaTileSource {
-            width: req.primary.width,
-            height: req.primary.height,
-            rgba8: primary_sdr.as_ref(),
-        };
-        let secondary_sdr = req
+        // Borrow Rgba8 slices zero-copy and Rgba16F words directly: no 8-bit downsampling.
+        let primary_src = surface_tile_source(req.primary);
+        let secondary_src = req
             .secondary
-            .map(|(sec_id, sec_img)| (sec_id, sec_img, sec_img.to_rgba8_sdr()));
-        let secondary_src = secondary_sdr.as_ref().map(|(sec_id, sec_img, sdr)| {
-            (
-                *sec_id,
-                *sec_img,
-                BorrowedRgbaTileSource {
-                    width: sec_img.width,
-                    height: sec_img.height,
-                    rgba8: sdr.as_ref(),
-                },
-            )
-        });
+            .map(|(sec_id, sec_img)| (sec_id, sec_img, surface_tile_source(sec_img)));
 
         let mut pages = Vec::with_capacity(2);
         if req.reading_mode == ReadingMode::Single {
@@ -249,22 +383,48 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
             }
         }
 
-        let frame = self.session.render_frame(&RenderScene {
-            viewport_width: req.phys_width,
-            viewport_height: req.phys_height,
-            filter: req.filter,
-            is_interacting: req.is_interacting,
-            checkerboard: req.checkerboard,
-            checkerboard_size_px: 8.0,
-            clear_color: rv_ui::theme::rgb_u32_to_rgba_f32(req.canvas_bg),
-            pages: &pages,
-        })?;
+        let render_effects = RenderEffects {
+            image_filter: effects.image_filter,
+            adjustments: effects.adjustments,
+            tone_map_operator: effects.tone_map_operator,
+            ..RenderEffects::default()
+        };
+        let frame = self.session.render_frame_with_effects(
+            &RenderScene {
+                viewport_width: req.phys_width,
+                viewport_height: req.phys_height,
+                filter: req.filter,
+                is_interacting: req.is_interacting,
+                checkerboard: req.checkerboard,
+                checkerboard_size_px: 8.0,
+                clear_color: rv_ui::theme::rgb_u32_to_rgba_f32(req.canvas_bg),
+                pages: &pages,
+            },
+            &render_effects,
+        )?;
 
         Ok(SurfaceFrame {
             width: frame.width,
             height: frame.height,
             bgra8: frame.bgra8,
         })
+    }
+}
+
+impl ViewportSurfaceProvider for WgpuSurfaceProvider {
+    fn render_surface(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+    ) -> Result<SurfaceFrame, ImageError> {
+        self.render_surface_inner(req, SurfaceRenderEffects::default())
+    }
+
+    fn render_surface_with_effects(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: SurfaceRenderEffects,
+    ) -> Result<SurfaceFrame, ImageError> {
+        self.render_surface_inner(req, effects)
     }
 
     fn evict_image(&mut self, id: LoadId) {
@@ -302,4 +462,216 @@ pub(crate) fn make_surface_poller(
             Err(err) => Some(Err(err.clone())),
         }
     })
+}
+
+#[cfg(test)]
+mod surface_pipeline_tests {
+    use super::*;
+    use rv_core::{
+        ColorInfo, FormatKind, ImageAdjustments, ImageFilterKind, ImageTransform, ReadingMode,
+        ResampleFilterKind, ToneMapOperator,
+    };
+    use rv_render::wgpu_engine::WgpuGpuContext;
+    use rv_ui::presenter::{SurfaceRenderEffects, SurfaceRenderRequest, ViewportSurfaceProvider};
+
+    fn hdr_two_point_zero() -> DecodedImage {
+        DecodedImage::from_rgba16f(
+            1,
+            1,
+            // IEEE 754 binary16: 2.0 = 0x4000, 1.0 = 0x3c00.
+            vec![0x4000, 0x4000, 0x4000, 0x3c00],
+            FormatKind::Hdr,
+        )
+        .with_color(ColorInfo {
+            is_hdr: true,
+            ..ColorInfo::srgb()
+        })
+    }
+
+    fn rgba8_solid(r: u8, g: u8, b: u8) -> DecodedImage {
+        DecodedImage::from_rgba8(1, 1, vec![r, g, b, 255], FormatKind::Png)
+    }
+
+    fn request_for(image: &DecodedImage, primary_id: u64) -> SurfaceRenderRequest<'_> {
+        SurfaceRenderRequest {
+            primary_id: LoadId::new(primary_id),
+            primary: image,
+            secondary: None,
+            transform: ImageTransform::new(),
+            reading_mode: ReadingMode::Single,
+            zoom: 1.0,
+            pan_x: 0.0,
+            pan_y: 0.0,
+            phys_width: image.width,
+            phys_height: image.height,
+            filter: ResampleFilterKind::Bilinear,
+            is_interacting: false,
+            checkerboard: false,
+            canvas_bg: 0x202020,
+        }
+    }
+
+    fn bgra_rgb(frame: &SurfaceFrame, index: usize) -> [u8; 3] {
+        let offset = index * 4;
+        [
+            frame.bgra8[offset + 2],
+            frame.bgra8[offset + 1],
+            frame.bgra8[offset],
+        ]
+    }
+
+    #[test]
+    fn surface_tile_source_keeps_rgba16f_words_without_downsampling() {
+        let words = vec![
+            0x4000, 0x3800, 0x0000, 0x3c00, 0x3c00, 0x4200, 0x3400, 0x3c00,
+        ];
+        let image = DecodedImage::from_rgba16f(2, 1, words.clone(), FormatKind::Hdr).with_color(
+            ColorInfo {
+                is_hdr: true,
+                ..ColorInfo::srgb()
+            },
+        );
+        let source = surface_tile_source(&image);
+        assert_eq!(source.pixel_format(), TilePixelFormat::Rgba16Float);
+        assert!(source.color_info().is_hdr);
+        let rect = TileRect {
+            key: rv_render::TileKey {
+                image_id: 1,
+                level: 0,
+                col: 0,
+                row: 0,
+            },
+            x: 0,
+            y: 0,
+            width: 2,
+            height: 1,
+        };
+        let mut out = Vec::new();
+        source.read_tile_rgba16f(rect, &mut out);
+        assert_eq!(out, words, "Rgba16F words must be copied losslessly");
+
+        let rgba8 = DecodedImage::from_rgba8(1, 1, vec![10, 20, 30, 255], FormatKind::Png);
+        let source8 = surface_tile_source(&rgba8);
+        assert_eq!(source8.pixel_format(), TilePixelFormat::Rgba8Unorm);
+        let mut out8 = Vec::new();
+        source8.read_tile_rgba8(
+            TileRect {
+                key: rect.key,
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            },
+            &mut out8,
+        );
+        assert_eq!(out8, vec![10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn wgpu_surface_provider_forwards_rgba16f_tone_map_color_and_filter_effects() {
+        let Ok(context) = WgpuGpuContext::new() else {
+            eprintln!("[rv-app surface test] skipping: no local wgpu adapter");
+            return;
+        };
+        let gpu = Arc::new(context);
+        let new_provider = || {
+            WgpuSurfaceProvider::new(ViewportRenderSession::new(
+                Arc::clone(&gpu),
+                RenderBudget {
+                    tile_size_px: 512,
+                    gpu_cache_bytes: 8 * 1024 * 1024,
+                },
+            ))
+        };
+
+        // 1) Rgba16F HDR 2.0 reaches WGSL un-downsampled and tone-map choice is forwarded.
+        let hdr = hdr_two_point_zero();
+        let req = request_for(&hdr, 1);
+        let mut provider = new_provider();
+        let bt2408 = provider
+            .render_surface_with_effects(
+                &req,
+                SurfaceRenderEffects {
+                    tone_map_operator: ToneMapOperator::Bt2408,
+                    ..SurfaceRenderEffects::default()
+                },
+            )
+            .expect("BT.2408 HDR surface");
+        let reinhard = provider
+            .render_surface_with_effects(
+                &req,
+                SurfaceRenderEffects {
+                    tone_map_operator: ToneMapOperator::Reinhard,
+                    ..SurfaceRenderEffects::default()
+                },
+            )
+            .expect("Reinhard HDR surface");
+        let bt_px = bgra_rgb(&bt2408, 0);
+        let rh_px = bgra_rgb(&reinhard, 0);
+        assert!(
+            bt_px[0].abs_diff(250) <= 3,
+            "BT.2408 2.0 -> 250, got {bt_px:?}"
+        );
+        assert!(
+            rh_px[0].abs_diff(213) <= 3,
+            "Reinhard 2.0 -> 213, got {rh_px:?}"
+        );
+        assert_ne!(bt2408.bgra8, reinhard.bgra8);
+        assert_eq!((bt2408.bgra8[3], reinhard.bgra8[3]), (255, 255));
+        // Downsampled RGBA8 fallback would clip 2.0 to white (255) for both tone maps.
+        assert!(bt_px[0] < 255 && rh_px[0] < 255);
+
+        // 2) Color adjustments are forwarded (Invert on an Rgba8 SDR surface).
+        let white = rgba8_solid(255, 255, 255);
+        let white_req = request_for(&white, 2);
+        let baseline = provider
+            .render_surface_with_effects(&white_req, SurfaceRenderEffects::default())
+            .expect("baseline white");
+        assert_eq!(bgra_rgb(&baseline, 0), [255, 255, 255]);
+        let inverted = provider
+            .render_surface_with_effects(
+                &white_req,
+                SurfaceRenderEffects {
+                    adjustments: ImageAdjustments {
+                        invert: true,
+                        ..ImageAdjustments::default()
+                    },
+                    ..SurfaceRenderEffects::default()
+                },
+            )
+            .expect("inverted surface");
+        assert_eq!(
+            bgra_rgb(&inverted, 0),
+            [0, 0, 0],
+            "invert adjustment must be forwarded"
+        );
+
+        // 3) ImageFilterKind is forwarded: Soften on a 3x3 white impulse spreads energy.
+        let mut pixels = vec![0u8; 3 * 3 * 4];
+        for px in pixels.as_chunks_mut::<4>().0 {
+            px[3] = 255;
+        }
+        pixels[4 * 4..4 * 4 + 4].copy_from_slice(&[255, 255, 255, 255]);
+        let impulse = DecodedImage::from_rgba8(3, 3, pixels, FormatKind::Png);
+        let impulse_req = request_for(&impulse, 3);
+        let sharp = provider
+            .render_surface_with_effects(&impulse_req, SurfaceRenderEffects::default())
+            .expect("unfiltered impulse");
+        let softened = provider
+            .render_surface_with_effects(
+                &impulse_req,
+                SurfaceRenderEffects {
+                    image_filter: ImageFilterKind::Soften,
+                    ..SurfaceRenderEffects::default()
+                },
+            )
+            .expect("softened impulse");
+        assert_eq!(bgra_rgb(&sharp, 4), [255, 255, 255]);
+        let center = bgra_rgb(&softened, 4);
+        assert!(
+            center[0].abs_diff(64) <= 3,
+            "Soften must filter the center impulse to ~64, got {center:?}"
+        );
+        assert_ne!(sharp.bgra8, softened.bgra8);
+    }
 }

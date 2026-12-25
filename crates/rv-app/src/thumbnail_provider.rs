@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Lazy [`ThumbnailPool`] adapter injected into the viewer shell.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use rv_app::platform::display_icc::MonitorIccProfile;
 use rv_app::platform::raw_host::{
     MAX_RAW_FILE_BYTES, map_host_error, read_bounded_raw_file, rgba_response_to_decoded_image,
 };
 use rv_codec_host::{CodecHostClient, HostRequest, RequestKind, ResponseStatus};
-use rv_core::{DecodedImage, FormatKind, ImageError};
+use rv_core::{ColorInfo, ColorManagementMode, DecodedImage, FormatKind, ImageError};
 use rv_image::DecodeLimits;
+use rv_image::color::{ColorTransformOutcome, apply_color_management_rgba8};
 use rv_image::thumbnail::{
     DEFAULT_THUMBNAIL_BUDGET_BYTES, DEFAULT_THUMBNAIL_SLOT_HEIGHT, DEFAULT_THUMBNAIL_SLOT_WIDTH,
     ThumbnailLookup, ThumbnailPool,
@@ -24,6 +27,24 @@ static RAW_THUMB_MUTEX: Mutex<()> = Mutex::new(());
 pub(crate) struct LazyAppThumbnailPool {
     pool: OnceLock<Arc<ThumbnailPool>>,
     raw_client: CodecHostClient,
+    color_source: Option<ThumbnailColorSource>,
+    color_cache: Mutex<HashMap<ThumbnailColorCacheKey, Arc<[u8]>>>,
+}
+
+/// Color-management inputs consulted when serving a filmstrip thumbnail.
+#[derive(Debug, Clone)]
+pub(crate) struct ThumbnailColorContext {
+    pub(crate) mode: ColorManagementMode,
+    pub(crate) monitor_icc: MonitorIccProfile,
+}
+
+pub(crate) type ThumbnailColorSource = Arc<dyn Fn() -> ThumbnailColorContext + Send + Sync>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ThumbnailColorCacheKey {
+    path: PathBuf,
+    raw_ptr: usize,
+    monitor_fingerprint: String,
 }
 
 impl LazyAppThumbnailPool {
@@ -32,9 +53,22 @@ impl LazyAppThumbnailPool {
     }
 
     pub(crate) fn with_raw_client(raw_client: CodecHostClient) -> Self {
+        Self::with_raw_client_and_color_source(raw_client, None)
+    }
+
+    pub(crate) fn new_with_color_source(color_source: ThumbnailColorSource) -> Self {
+        Self::with_raw_client_and_color_source(CodecHostClient::default(), Some(color_source))
+    }
+
+    fn with_raw_client_and_color_source(
+        raw_client: CodecHostClient,
+        color_source: Option<ThumbnailColorSource>,
+    ) -> Self {
         Self {
             pool: OnceLock::new(),
             raw_client,
+            color_source,
+            color_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -59,6 +93,71 @@ impl LazyAppThumbnailPool {
     #[cfg(test)]
     fn is_initialized(&self) -> bool {
         self.pool.get().is_some()
+    }
+
+    fn color_managed_frame(
+        &self,
+        path: &Path,
+        thumbnail: &rv_image::thumbnail::ThumbnailImage,
+    ) -> ThumbnailFrame {
+        let raw_frame = || ThumbnailFrame {
+            width: thumbnail.width,
+            height: thumbnail.height,
+            rgba8: Arc::clone(&thumbnail.rgba8),
+        };
+        let Some(source) = &self.color_source else {
+            return raw_frame();
+        };
+        let context = source();
+        if context.mode != ColorManagementMode::Monitor {
+            // Off/Srgb: rv-image thumbnails are already SDR sRGB fallbacks (Rgba16F linearized
+            // through to_rgba8_sdr), so no additional transform is needed here.
+            return raw_frame();
+        }
+        let Some(monitor_bytes) = context.monitor_icc.profile_bytes() else {
+            return raw_frame();
+        };
+        let key = ThumbnailColorCacheKey {
+            path: path.to_path_buf(),
+            raw_ptr: Arc::as_ptr(&thumbnail.rgba8) as *const u8 as usize,
+            monitor_fingerprint: format!(
+                "{}:{}:{}",
+                context.monitor_icc.redacted_path().unwrap_or_default(),
+                context.monitor_icc.description().unwrap_or_default(),
+                monitor_bytes.len()
+            ),
+        };
+        if let Ok(cache) = self.color_cache.lock()
+            && let Some(cached) = cache.get(&key)
+        {
+            return ThumbnailFrame {
+                width: thumbnail.width,
+                height: thumbnail.height,
+                rgba8: Arc::clone(cached),
+            };
+        }
+        let mut pixels = thumbnail.rgba8.to_vec();
+        let report = apply_color_management_rgba8(
+            &mut pixels,
+            &ColorInfo::srgb(),
+            ColorManagementMode::Monitor,
+            Some(&monitor_bytes),
+        );
+        if report.outcome != ColorTransformOutcome::ConvertedMonitor {
+            return raw_frame();
+        }
+        let rgba8: Arc<[u8]> = Arc::from(pixels);
+        if let Ok(mut cache) = self.color_cache.lock() {
+            if cache.len() >= 512 {
+                cache.clear();
+            }
+            cache.insert(key, Arc::clone(&rgba8));
+        }
+        ThumbnailFrame {
+            width: thumbnail.width,
+            height: thumbnail.height,
+            rgba8,
+        }
     }
 }
 
@@ -123,11 +222,7 @@ impl ThumbnailProvider for LazyAppThumbnailPool {
     fn get_if_ready(&self, path: &Path) -> Option<ThumbnailFrame> {
         let pool = self.pool.get()?;
         let thumbnail = pool.get_if_ready(path)?;
-        Some(ThumbnailFrame {
-            width: thumbnail.width,
-            height: thumbnail.height,
-            rgba8: Arc::clone(&thumbnail.rgba8),
-        })
+        Some(self.color_managed_frame(path, &thumbnail))
     }
 
     fn get_outcome(&self, path: &Path) -> ThumbnailOutcome {
@@ -136,11 +231,9 @@ impl ThumbnailProvider for LazyAppThumbnailPool {
         };
         match pool.get_outcome(path) {
             ThumbnailLookup::Pending => ThumbnailOutcome::Pending,
-            ThumbnailLookup::Ready(thumbnail) => ThumbnailOutcome::Ready(ThumbnailFrame {
-                width: thumbnail.width,
-                height: thumbnail.height,
-                rgba8: Arc::clone(&thumbnail.rgba8),
-            }),
+            ThumbnailLookup::Ready(thumbnail) => {
+                ThumbnailOutcome::Ready(self.color_managed_frame(path, &thumbnail))
+            }
             ThumbnailLookup::Failed => ThumbnailOutcome::Failed,
         }
     }
@@ -154,6 +247,9 @@ impl ThumbnailProvider for LazyAppThumbnailPool {
     fn trim_to(&self, max_bytes: usize) {
         if let Some(pool) = self.pool.get() {
             pool.trim_to(max_bytes);
+        }
+        if let Ok(mut cache) = self.color_cache.lock() {
+            cache.clear();
         }
     }
 }
@@ -331,5 +427,98 @@ mod tests {
             Some(rv_core::ImageErrorKind::RawPluginMissing)
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn wait_for_frame(provider: &LazyAppThumbnailPool, path: &Path) -> ThumbnailFrame {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            if let Some(frame) = provider.get_if_ready(path) {
+                return frame;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "thumbnail frame was not ready before timeout for {}",
+                path.display()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn rgba16f_hdr_source_is_served_as_valid_rgba8_thumbnail() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../rv-image/tests/fixtures/good/hdr/rgb6_3x2.hdr");
+        assert!(fixture.is_file(), "fixture missing: {}", fixture.display());
+        let decoded = rv_image::decode_path(&fixture).expect("T-2 HDR decode must produce Rgba16F");
+        assert!(
+            decoded.as_rgba16f().is_some(),
+            "fixture must exercise the Rgba16F PixelBuffer path"
+        );
+        let provider = LazyAppThumbnailPool::new();
+        provider.request_window(7, vec![fixture.clone()]);
+        let frame = wait_for_frame(&provider, &fixture);
+        assert!(frame.is_valid());
+        assert_eq!((frame.width, frame.height), (3, 2));
+    }
+
+    #[test]
+    fn monitor_color_mode_transforms_thumbnail_with_monitor_icc_and_caches_it() {
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../rv-image/tests/fixtures/good/png/rgba_3x2.png");
+        assert!(fixture.is_file(), "fixture missing: {}", fixture.display());
+        let icc_bytes = moxcms::ColorProfile::new_adobe_rgb()
+            .encode()
+            .unwrap_or_else(|error| panic!("encode Adobe RGB ICC: {error}"));
+        let icc_path = std::env::temp_dir().join(format!(
+            "rv_app_thumb_monitor_{}_{}.icc",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        ));
+        if let Err(error) = std::fs::write(&icc_path, &icc_bytes) {
+            panic!("write monitor ICC: {error}");
+        }
+        let monitor_icc = MonitorIccProfile::load_file(&icc_path);
+        assert!(monitor_icc.available());
+        let expected_profile = monitor_icc.clone();
+
+        let raw_provider = LazyAppThumbnailPool::new();
+        raw_provider.request_window(8, vec![fixture.clone()]);
+        let raw_frame = wait_for_frame(&raw_provider, &fixture);
+
+        let provider =
+            LazyAppThumbnailPool::new_with_color_source(Arc::new(move || ThumbnailColorContext {
+                mode: ColorManagementMode::Monitor,
+                monitor_icc: monitor_icc.clone(),
+            }));
+        provider.request_window(9, vec![fixture.clone()]);
+        let frame = wait_for_frame(&provider, &fixture);
+        let cached = provider
+            .get_if_ready(&fixture)
+            .expect("monitor thumbnail remains cached");
+        assert_eq!(
+            (frame.width, frame.height),
+            (raw_frame.width, raw_frame.height)
+        );
+        assert_ne!(
+            frame.rgba8.as_ref(),
+            raw_frame.rgba8.as_ref(),
+            "Monitor color management must convert the sRGB thumbnail to the monitor profile"
+        );
+        assert!(
+            Arc::ptr_eq(&frame.rgba8, &cached.rgba8),
+            "transformed monitor thumbnail must reuse the color cache"
+        );
+        let mut expected = raw_frame.rgba8.to_vec();
+        let report = apply_color_management_rgba8(
+            &mut expected,
+            &ColorInfo::srgb(),
+            ColorManagementMode::Monitor,
+            expected_profile.bytes(),
+        );
+        assert_eq!(report.outcome, ColorTransformOutcome::ConvertedMonitor);
+        assert_eq!(frame.rgba8.as_ref(), expected.as_slice());
+        let _ = std::fs::remove_file(&icc_path);
     }
 }

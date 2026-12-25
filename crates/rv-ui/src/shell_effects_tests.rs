@@ -2,6 +2,7 @@
 //! Unit tests for `shell_effects`, moved out to keep the production file concise.
 
 use super::*;
+use crate::presenter::SurfaceRenderEffects;
 use rv_core::ports::AnimatedImageStream;
 use rv_core::{AnimationFrame, DocumentList, ImageTransform, ReadingMode, ResampleFilterKind};
 use std::fs;
@@ -197,6 +198,7 @@ fn surface_render_key_invalidates_on_anim_frame_seq_and_preserves_static_equalit
         false,
         0x202020,
         true,
+        SurfaceRenderEffects::default(),
     );
     let same = SurfaceRenderKey::new(
         LoadId::new(1),
@@ -214,6 +216,7 @@ fn surface_render_key_invalidates_on_anim_frame_seq_and_preserves_static_equalit
         false,
         0x202020,
         true,
+        SurfaceRenderEffects::default(),
     );
     let next_anim = SurfaceRenderKey::new(
         LoadId::new(1),
@@ -231,6 +234,7 @@ fn surface_render_key_invalidates_on_anim_frame_seq_and_preserves_static_equalit
         false,
         0x202020,
         true,
+        SurfaceRenderEffects::default(),
     );
     let light_theme = SurfaceRenderKey::new(
         LoadId::new(1),
@@ -248,6 +252,7 @@ fn surface_render_key_invalidates_on_anim_frame_seq_and_preserves_static_equalit
         false,
         0xf3f4f6,
         true,
+        SurfaceRenderEffects::default(),
     );
     assert_eq!(base, same);
     assert_ne!(base, next_anim);
@@ -276,6 +281,7 @@ fn surface_render_key_tracks_theme_palette_canvas_and_ignores_unrelated_os_flip(
             false,
             palette.canvas_bg,
             true,
+            SurfaceRenderEffects::default(),
         )
     };
 
@@ -304,5 +310,72 @@ fn surface_render_key_tracks_theme_palette_canvas_and_ignores_unrelated_os_flip(
     assert_eq!(
         rgb_u32_to_rgba_f32(dark_os_light.canvas_bg),
         rgb_u32_to_rgba_f32(dark_os_dark.canvas_bg)
+    );
+}
+
+#[test]
+fn surface_render_key_invalidates_on_effects_and_preserves_identical_effects() {
+    use rv_core::{ColorEffect, ImageAdjustments, ImageFilterKind, ToneMapOperator};
+
+    let key = |effects: SurfaceRenderEffects| {
+        SurfaceRenderKey::new(
+            LoadId::new(1),
+            None,
+            1,
+            ImageTransform::new(),
+            ReadingMode::Single,
+            1.0,
+            0.0,
+            0.0,
+            1200,
+            800,
+            ResampleFilterKind::Lanczos3,
+            false,
+            false,
+            0x202020,
+            true,
+            effects,
+        )
+    };
+    let base = key(SurfaceRenderEffects::default());
+    assert_eq!(base, key(SurfaceRenderEffects::default()));
+    assert_ne!(
+        base,
+        key(SurfaceRenderEffects {
+            image_filter: ImageFilterKind::Soften,
+            ..SurfaceRenderEffects::default()
+        })
+    );
+    assert_ne!(
+        base,
+        key(SurfaceRenderEffects {
+            tone_map_operator: ToneMapOperator::Reinhard,
+            ..SurfaceRenderEffects::default()
+        })
+    );
+    assert_ne!(
+        base,
+        key(SurfaceRenderEffects {
+            adjustments: ImageAdjustments {
+                invert: true,
+                ..ImageAdjustments::default()
+            },
+            ..SurfaceRenderEffects::default()
+        })
+    );
+    assert_ne!(
+        base,
+        key(SurfaceRenderEffects {
+            adjustments: ImageAdjustments {
+                color_effect: ColorEffect::Sepia,
+                brightness: 12.0,
+                contrast: -8.0,
+                saturation: 4.0,
+                gamma: 1.2,
+                exposure_ev: 0.5,
+                ..ImageAdjustments::default()
+            },
+            ..SurfaceRenderEffects::default()
+        })
     );
 }

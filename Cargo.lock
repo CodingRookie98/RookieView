@@ -4642,6 +4642,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "log",
+ "moxcms",
  "ring",
  "rv-codec-host",
  "rv-core",

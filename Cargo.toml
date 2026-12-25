@@ -28,7 +28,7 @@ sys-locale = "0.3.2"
 ring = "0.17.14"
 base64 = "0.23.1"
 zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2"] }
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_ColorSystem"] }
 libc = "=0.2.191"
 url = "2.5.9"
 jxl-oxide = { version = "=0.12.6", default-features = false, features = ["image", "rayon", "moxcms"] }

@@ -39,8 +39,9 @@ use rv_app::updater_runtime::{
 };
 use rv_core::ports::{AnimationOpener, MetadataExtractor};
 use rv_core::{
-    AppConfig, BookmarkEntry, DecodedImage, DocumentList, Effect, ImageDecoder, ImageError,
-    UpdateInfo, ViewerSession, WhatsNewPresentation, decide_whats_new_presentation,
+    AppConfig, BookmarkEntry, ColorManagementMode, DecodedImage, DocumentList, Effect,
+    ImageDecoder, ImageError, UpdateInfo, ViewerSession, WhatsNewPresentation,
+    decide_whats_new_presentation,
 };
 use rv_image::{
     DefaultAnimationOpener, DefaultDecoder, ExifDateTakenProvider, ExifMetadataExtractor,
@@ -184,6 +185,26 @@ impl NeighborPrefetcher for LazyAppPrefetcher {
             pool.clear();
         }
     }
+}
+
+fn build_thumbnail_color_source(
+    live_config: Arc<std::sync::Mutex<AppConfig>>,
+) -> thumbnail_provider::ThumbnailColorSource {
+    let monitor_cache = Arc::new(rv_app::platform::display_icc::MonitorIccCache::new());
+    Arc::new(move || {
+        let mode = live_config
+            .lock()
+            .map(|config| config.color_management_mode)
+            .unwrap_or_default();
+        let monitor_icc = if mode == ColorManagementMode::Monitor {
+            monitor_cache.current()
+        } else {
+            rv_app::platform::display_icc::MonitorIccProfile::unavailable(
+                rv_app::platform::display_icc::MonitorIccState::Unsupported,
+            )
+        };
+        thumbnail_provider::ThumbnailColorContext { mode, monitor_icc }
+    })
 }
 
 struct AppRuntime {
@@ -412,6 +433,12 @@ fn main() {
     let heif_availability = rv_app::platform::wic_heif::probe_heif_availability();
     timing.mark("after_wic_probe");
     log::info!("HEIF/HEIC runtime availability: {heif_availability:?}");
+    let startup_monitor_icc = rv_app::platform::display_icc::probe_active_monitor_icc();
+    log::info!(
+        "color management mode={:?} {}",
+        cfg.color_management_mode,
+        startup_monitor_icc.diagnostics_line()
+    );
     let seen_marker_needed = prior_last_seen.as_deref() != Some(current_version);
     if seen_marker_needed {
         cfg.last_seen_version = Some(current_version.to_owned());
@@ -455,8 +482,11 @@ fn main() {
         .saturating_mul(1024 * 1024);
     let prefetch_pool: Arc<dyn NeighborPrefetcher> =
         Arc::new(LazyAppPrefetcher::new(prefetch_bytes));
-    let thumbnail_pool: Arc<dyn ThumbnailProvider> =
-        Arc::new(thumbnail_provider::LazyAppThumbnailPool::new());
+    let thumbnail_pool: Arc<dyn ThumbnailProvider> = Arc::new(
+        thumbnail_provider::LazyAppThumbnailPool::new_with_color_source(
+            build_thumbnail_color_source(Arc::clone(&live_config)),
+        ),
+    );
     let metadata_extractor: Arc<dyn MetadataExtractor> = Arc::new(
         rv_app::platform::raw_host::RawMetadataExtractor::new(Arc::new(ExifMetadataExtractor)),
     );

@@ -10,13 +10,14 @@ use std::sync::mpsc::Receiver;
 use gpui::{App, Window};
 use rv_core::ports::{AnimationOpener, MetadataExtractor};
 use rv_core::{
-    AnimatedImageStream, AppConfig, BookmarkEntry, DecodedImage, DeleteFileError, DeleteMode,
-    FormatKind, ImageDecoder, ImageError, ImageTransform, LoadId, ReadingMode, ResampleFilterKind,
-    UpdateCheckOutcome, UpdateInfo, UpdateNotes, WhatsNewPresentation,
+    AnimatedImageStream, AppConfig, BookmarkEntry, ColorEffect, DecodedImage, DeleteFileError,
+    DeleteMode, FormatKind, ImageDecoder, ImageError, ImageFilterKind, ImageTransform, LoadId,
+    ReadingMode, ResampleFilterKind, ToneMapOperator, UpdateCheckOutcome, UpdateInfo, UpdateNotes,
+    WhatsNewPresentation,
 };
 
 use super::super::MoveFileFailure;
-use crate::presenter::ViewportSurfaceProvider;
+use crate::presenter::{SurfaceRenderEffects, ViewportSurfaceProvider};
 
 /// Pixel transform callback signature injected by the composition root (`rv-app`).
 pub type PixelTransformFn =
@@ -363,6 +364,37 @@ pub(crate) struct SurfaceRenderKey {
     checkerboard: bool,
     canvas_bg: u32,
     using_gpu_provider: bool,
+    effects: SurfaceRenderEffectsKey,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SurfaceRenderEffectsKey {
+    image_filter: ImageFilterKind,
+    tone_map_operator: ToneMapOperator,
+    invert: bool,
+    color_effect: ColorEffect,
+    brightness_bits: u32,
+    contrast_bits: u32,
+    saturation_bits: u32,
+    gamma_bits: u32,
+    exposure_bits: u32,
+}
+
+impl From<SurfaceRenderEffects> for SurfaceRenderEffectsKey {
+    fn from(effects: SurfaceRenderEffects) -> Self {
+        let clamped = effects.adjustments.clamped();
+        Self {
+            image_filter: effects.image_filter,
+            tone_map_operator: effects.tone_map_operator,
+            invert: clamped.invert,
+            color_effect: clamped.color_effect,
+            brightness_bits: clamped.brightness.to_bits(),
+            contrast_bits: clamped.contrast.to_bits(),
+            saturation_bits: clamped.saturation.to_bits(),
+            gamma_bits: clamped.gamma.to_bits(),
+            exposure_bits: clamped.exposure_ev.to_bits(),
+        }
+    }
 }
 
 impl SurfaceRenderKey {
@@ -386,6 +418,7 @@ impl SurfaceRenderKey {
         checkerboard: bool,
         canvas_bg: u32,
         using_gpu_provider: bool,
+        effects: SurfaceRenderEffects,
     ) -> Self {
         Self {
             primary_id,
@@ -403,6 +436,7 @@ impl SurfaceRenderKey {
             checkerboard,
             canvas_bg,
             using_gpu_provider,
+            effects: effects.into(),
         }
     }
 }

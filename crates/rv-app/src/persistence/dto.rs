@@ -440,6 +440,9 @@ pub(super) struct AppConfigDto {
     esc_action: EscActionDto,
     nav_boundary: NavBoundaryPolicyDto,
     resample_filter: ResampleFilterKindDto,
+    // v0.3.0 color pipeline preferences. Missing keys in legacy v0.2.3 config files fall
+    // back to None/Srgb/Bt2408 above. Session-only ImageAdjustments are intentionally never
+    // represented in this DTO and therefore can never be written to config.json.
     #[serde(default)]
     image_filter: ImageFilterKindDto,
     #[serde(default)]

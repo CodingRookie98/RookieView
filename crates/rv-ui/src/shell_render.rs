@@ -2,6 +2,7 @@
 //! Render implementation for `ViewerShell`, preserved as a pure move from `shell.rs`.
 
 use super::*;
+use crate::presenter::SurfaceRenderEffects;
 
 impl Render for ViewerShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -104,6 +105,11 @@ impl Render for ViewerShell {
         let phys_pan_x = off_x * scale;
         let phys_pan_y = off_y * scale;
         let checkerboard = format_has_alpha(active_primary_image.format);
+        let surface_effects = SurfaceRenderEffects {
+            image_filter: snap.config.image_filter,
+            adjustments: snap.effects.adjustments,
+            tone_map_operator: snap.config.tone_map_operator,
+        };
 
         let key = SurfaceRenderKey::new(
             primary_id,
@@ -121,6 +127,7 @@ impl Render for ViewerShell {
             checkerboard,
             canvas_bg,
             self.render.presenter.has_provider(),
+            surface_effects,
         );
 
         let render_image = if self.render.last_render_key.as_ref() == Some(&key)
@@ -146,7 +153,11 @@ impl Render for ViewerShell {
                     checkerboard,
                     canvas_bg,
                 };
-                match self.render.presenter.present_surface(&req, window) {
+                match self
+                    .render
+                    .presenter
+                    .present_surface_effects(&req, surface_effects, window)
+                {
                     Ok(img) => {
                         self.render.rendered_via_surface = true;
                         Some(Ok(img))

@@ -432,3 +432,106 @@ fn legacy_config_without_color_filter_fields_defaults_and_new_fields_roundtrip()
     assert_eq!(store.load_config(), clip_off);
     Ok(())
 }
+
+#[test]
+fn legacy_v023_config_loads_losslessly_preserves_unknown_keys_and_never_writes_adjustments()
+-> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("legacy_v023_color_contract")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    // Representative pre-v0.3.0 config (no image_filter/color_management_mode/tone_map_operator)
+    // plus unknown fields written by a newer build that must survive a load/save cycle.
+    let legacy = r#"{
+        "input_profile": "classic_zoom",
+        "esc_action": "exit_fullscreen_only",
+        "nav_boundary": "wrap",
+        "resample_filter": "bicubic",
+        "gpu_tile_budget_mib": 384,
+        "prefetch_budget_mib": 96,
+        "update_mode": "auto_download",
+        "update_channel": "preview",
+        "update_auto_check": true,
+        "language": "zh-CN",
+        "theme": "dark",
+        "debug_log": false,
+        "group_paired_files": true,
+        "grouping_preference": "raw_first",
+        "delete_mode": "permanent",
+        "confirm_delete_to_trash": false,
+        "future_color_profile": {"engine": "next", "enabled": true},
+        "unknown_numeric_key": 42
+    }"#;
+    fs::write(&config_path, legacy)?;
+
+    let store = ConfigStore::new(paths);
+    let loaded = store.load_config();
+    // Every legacy field survives.
+    assert_eq!(loaded.input_profile, InputProfile::ClassicZoom);
+    assert_eq!(loaded.esc_action, EscAction::ExitFullscreenOnly);
+    assert_eq!(loaded.nav_boundary, NavBoundaryPolicy::Wrap);
+    assert_eq!(loaded.gpu_tile_budget_mib, 384);
+    assert_eq!(loaded.prefetch_budget_mib, 96);
+    assert_eq!(loaded.update_mode, UpdateMode::AutoDownload);
+    assert_eq!(loaded.update_channel, UpdateChannel::Preview);
+    assert_eq!(loaded.theme, ThemePreference::Dark);
+    assert!(loaded.group_paired_files);
+    assert_eq!(loaded.grouping_preference, GroupingPreference::RawFirst);
+    assert_eq!(loaded.delete_mode, DeleteMode::Permanent);
+    assert!(!loaded.confirm_delete_to_trash);
+    assert_eq!(
+        loaded.language,
+        LanguagePreference::Explicit("zh-CN".to_owned())
+    );
+    assert_eq!(loaded.resample_filter, ResampleFilterKind::Bicubic);
+    // New fields take sensible defaults.
+    assert_eq!(loaded.image_filter, ImageFilterKind::None);
+    assert_eq!(loaded.color_management_mode, ColorManagementMode::Srgb);
+    assert_eq!(loaded.tone_map_operator, ToneMapOperator::Bt2408);
+
+    store.save_config(&loaded)?;
+    let saved_text = fs::read_to_string(&config_path)?;
+    let saved: serde_json::Value = serde_json::from_str(&saved_text)?;
+    assert_eq!(saved["gpu_tile_budget_mib"], 384);
+    assert_eq!(saved["grouping_preference"], "raw_first");
+    assert_eq!(saved["image_filter"], "none");
+    assert_eq!(saved["color_management_mode"], "srgb");
+    assert_eq!(saved["tone_map_operator"], "bt2408");
+    assert_eq!(saved["future_color_profile"]["engine"], "next");
+    assert_eq!(saved["future_color_profile"]["enabled"], true);
+    assert_eq!(saved["unknown_numeric_key"], 42);
+
+    // Session-only ImageAdjustments (and transient zoom locks) are never persisted.
+    let obj = saved
+        .as_object()
+        .ok_or("config must serialize as a JSON object")?;
+    for forbidden in [
+        "image_adjustments",
+        "adjustments",
+        "brightness",
+        "contrast",
+        "saturation",
+        "gamma",
+        "exposure_ev",
+        "invert",
+        "color_effect",
+        "effects",
+        "zoom_lock",
+        "fix_zoom_level",
+        "fix_scroll_position",
+    ] {
+        assert!(
+            !obj.contains_key(forbidden) && !saved_text.contains(&format!("\"{forbidden}\"")),
+            "session-only field {forbidden} must never be written to config.json"
+        );
+    }
+
+    // A second load sees the saved config losslessly (unknown fields included via re-save).
+    let reloaded = store.load_config();
+    assert_eq!(reloaded, loaded);
+    store.save_config(&reloaded)?;
+    let saved_again: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved_again["future_color_profile"]["engine"], "next");
+    assert_eq!(saved_again["unknown_numeric_key"], 42);
+    Ok(())
+}

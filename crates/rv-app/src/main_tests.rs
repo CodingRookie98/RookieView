@@ -124,6 +124,7 @@ fn borrowed_rgba_tile_source_reads_tiles_without_owning_buffer() {
         width: 2,
         height: 2,
         rgba8: &rgba8,
+        color: rv_core::ColorInfo::srgb(),
     };
     let key = TileKey {
         image_id: 1,
@@ -179,4 +180,33 @@ fn dual_spread_layout_fits_at_full_scale_and_propagates_zoom_and_pan() {
     assert!((panned.secondary.expect("sec panned").zoom - 1.2).abs() < 1e-3);
     assert!((panned.primary.offset_x - (-300.0 + 40.0)).abs() < 1e-2);
     assert!((panned.primary.offset_y - (-200.0 - 25.0)).abs() < 1e-2);
+}
+
+#[test]
+fn prefetch_pool_preserves_rgba16f_hdr_decoded_image() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../rv-image/tests/fixtures/good/hdr/rgb6_3x2.hdr");
+    assert!(fixture.is_file(), "fixture missing: {}", fixture.display());
+    let lazy = LazyAppPrefetcher::new(8 * 1024 * 1024);
+    lazy.request_neighbors(77, vec![fixture.clone()]);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if lazy.pool.get().is_some_and(|pool| pool.cached_count() == 1) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "HDR prefetch did not finish before timeout"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let image = lazy
+        .take_if_ready(&fixture)
+        .expect("prefetched HDR DecodedImage must be ready");
+    assert!(
+        image.as_rgba16f().is_some(),
+        "PrefetchPool must preserve PixelBuffer::Rgba16F without RGBA8 downsampling"
+    );
+    assert_eq!(image.byte_len(), 3 * 2 * 8);
+    assert!(image.color.is_hdr);
 }

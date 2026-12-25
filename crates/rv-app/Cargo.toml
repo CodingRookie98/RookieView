@@ -46,6 +46,9 @@ zip = { workspace = true }
 url = { workspace = true }
 trash = { version = "=5.4.2", default-features = false, features = ["coinit_apartmentthreaded", "freedesktop"] }
 
+[dev-dependencies]
+moxcms = { workspace = true }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }
 
