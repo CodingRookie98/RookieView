@@ -5,6 +5,7 @@
 pub mod chrome;
 pub mod delete_flow;
 pub mod dialogs;
+pub mod error_format;
 pub mod i18n;
 pub mod icons;
 pub mod input;

@@ -387,3 +387,33 @@ settings-group-paired-note = When enabled, paired files show a lightweight group
 delete-dialog-grouped-title = Delete current image with paired group?
 delete-dialog-grouped-files-label = Affected files in the same group:
 delete-dialog-grouped-preserve-note = Companion files (such as RAW or .clip) are safely preserved: only the primary displayed image will be deleted, and no companion file is removed silently.
+
+## v0.2.3 Structured Image Errors, RawFirst Grouping & Diagnostics Export
+error-kind-io-not-found = image file could not be found
+error-kind-io-permission-denied = permission denied while reading the file
+error-kind-io-other = failed to read the file
+error-kind-unsupported-format = unsupported image format
+error-kind-heif-wic-installed = HEIF/HEIC decoding is not enabled yet (system WIC codec detected)
+error-kind-heif-wic-missing = HEIF/HEIC requires the Windows HEIF/HEVC Image Extensions
+error-kind-heif-unsupported-platform = HEIF/HEIC decoding is not supported on this platform
+error-kind-raw-plugin-missing = RAW decoder library (LibRaw) is missing or unavailable
+error-kind-raw-host-timeout = RAW decoder process timed out
+error-kind-raw-host-crashed = RAW decoder process terminated unexpectedly
+error-kind-too-large-file = file size exceeds the safety limit
+error-kind-too-large-dimensions = image dimensions exceed the maximum supported size
+error-kind-too-large-pixels = total pixel count exceeds the safety limit
+error-kind-too-large-memory = decoded image requires more memory than the safety budget allows
+error-kind-decode-empty = the file is empty
+error-kind-decode-format-mismatch = file contents do not match its file extension
+error-kind-decode-corrupt = image data is truncated or corrupted
+error-kind-decode-unsupported-variant = unsupported image color mode, bit depth, or compression variant
+error-kind-cancelled = image loading was cancelled
+
+settings-grouping-pref-label = RAW + JPEG Primary Preference
+settings-grouping-pref-jpeg-first = JPEG First
+settings-grouping-pref-raw-first = RAW First
+
+settings-export-diagnostics = Export Sanitized Diagnostics
+diagnostics-export-success-toast = Diagnostics exported: { $file }
+diagnostics-export-success-debug-toast = Diagnostics exported ({ $file }). Debug logging is on — review paths in the archive before sharing.
+diagnostics-export-failed-toast = Failed to export diagnostics: { $error }

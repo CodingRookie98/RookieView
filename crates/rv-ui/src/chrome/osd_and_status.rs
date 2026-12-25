@@ -6,6 +6,7 @@ use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb, rgba};
 use rv_core::{Command, LoadState, OsdHint, ReadingMode, UpdateChannel, UpdateState, ViewSnapshot};
 
 use super::{action_button, top_chrome_height};
+use crate::error_format::format_image_error;
 use crate::i18n::Translator;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
@@ -229,10 +230,7 @@ pub(super) fn render_error_state(
         )
     } else if let LoadState::Failed { error, .. } = snap.state {
         (
-            tr.t_args(
-                "error-decode-image",
-                &[("error", FluentValue::from(error.to_string()))],
-            ),
+            format_image_error(error, tr),
             Some(tr.t("error-decode-hint")),
         )
     } else {

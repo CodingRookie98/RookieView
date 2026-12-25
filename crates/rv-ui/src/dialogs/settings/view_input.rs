@@ -2,7 +2,10 @@
 //! `View & Input` Settings section (including delete defaults and confirmation policy).
 
 use gpui::{AnyElement, Context, div, prelude::*, rgb};
-use rv_core::{Command, DeleteMode, EscAction, InputProfile, NavBoundaryPolicy, ViewSnapshot};
+use rv_core::{
+    Command, DeleteMode, EscAction, GroupingPreference, InputProfile, NavBoundaryPolicy,
+    ViewSnapshot,
+};
 
 use crate::i18n::Translator;
 use crate::shell::ViewerShell;
@@ -143,6 +146,28 @@ pub(super) fn render_view_input_section(
                 .child(tr.t("settings-confirm-delete-permanent-note")),
         );
     }
+    let grouping_pref_buttons = vec![
+        text_button(
+            "rv-settings-grouping-jpeg-first",
+            tr.t("settings-grouping-pref-jpeg-first"),
+            ButtonVariant::from_active(snap.grouping_preference == GroupingPreference::JpegFirst),
+            ButtonLayout::Compact,
+            palette,
+            UiAction::Dispatch(Command::SetGroupingPreference(
+                GroupingPreference::JpegFirst,
+            )),
+            cx,
+        ),
+        text_button(
+            "rv-settings-grouping-raw-first",
+            tr.t("settings-grouping-pref-raw-first"),
+            ButtonVariant::from_active(snap.grouping_preference == GroupingPreference::RawFirst),
+            ButtonLayout::Compact,
+            palette,
+            UiAction::Dispatch(Command::SetGroupingPreference(GroupingPreference::RawFirst)),
+            cx,
+        ),
+    ];
     section = section
         .child(heading(tr.t("settings-group-paired-label"), palette))
         .child(checkbox_row(
@@ -153,6 +178,8 @@ pub(super) fn render_view_input_section(
             UiAction::Dispatch(Command::SetGroupPairedFiles(!snap.group_paired_files)),
             cx,
         ))
+        .child(heading(tr.t("settings-grouping-pref-label"), palette))
+        .child(button_row(grouping_pref_buttons))
         .child(
             div()
                 .text_xs()

@@ -118,15 +118,26 @@ pub(super) fn render_diagnostics_section(
                 .pt_2()
                 .border_t_1()
                 .border_color(rgb(palette.surface_divider))
-                .child(button_row(vec![text_button(
-                    "rv-settings-open-logs",
-                    tr.t("settings-open-logs"),
-                    ButtonVariant::Default,
-                    ButtonLayout::Compact,
-                    palette,
-                    UiAction::Dispatch(Command::OpenLogsDir),
-                    cx,
-                )])),
+                .child(button_row(vec![
+                    text_button(
+                        "rv-settings-open-logs",
+                        tr.t("settings-open-logs"),
+                        ButtonVariant::Default,
+                        ButtonLayout::Compact,
+                        palette,
+                        UiAction::Dispatch(Command::OpenLogsDir),
+                        cx,
+                    ),
+                    text_button(
+                        "rv-settings-export-diagnostics",
+                        tr.t("settings-export-diagnostics"),
+                        ButtonVariant::Default,
+                        ButtonLayout::Compact,
+                        palette,
+                        UiAction::Dispatch(Command::ExportDiagnostics),
+                        cx,
+                    ),
+                ])),
         )
         .into_any_element()
 }

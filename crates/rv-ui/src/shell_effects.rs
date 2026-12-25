@@ -16,6 +16,7 @@ use rv_core::{
 };
 
 use super::ViewerShell;
+use crate::error_format::{format_diagnostics_export_error_toast, format_diagnostics_export_toast};
 
 mod shell_effects_types;
 pub(crate) use shell_effects_types::{ActiveAnimation, SurfaceRenderKey};
@@ -765,5 +766,50 @@ impl ViewerShell {
             });
         });
         self.set_slot_decode_task(slot, task);
+    }
+
+    pub(super) fn spawn_export_diagnostics(&mut self, cx: &mut Context<Self>) {
+        let host = Arc::clone(&self.host);
+        let config = self.session.config().clone();
+        let gpu_backend = self.render.backend_name.clone();
+        let debug_log = config.debug_log || self.debug_log;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { host.export_diagnostics_bundle(&config, &gpu_backend) })
+                .await;
+            let _ = this.update(cx, |view, cx| {
+                view.finish_export_diagnostics(result, debug_log, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn finish_export_diagnostics(
+        &mut self,
+        result: Result<PathBuf, String>,
+        debug_log: bool,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(zip_path) => {
+                let file_name = zip_path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| zip_path.display().to_string());
+                let msg = format_diagnostics_export_toast(&self.translator, &file_name, debug_log);
+                self.show_ui_toast(msg, cx);
+                let host = Arc::clone(&self.host);
+                cx.background_executor()
+                    .spawn(async move {
+                        host.reveal_in_file_manager(&zip_path);
+                    })
+                    .detach();
+            }
+            Err(err) => {
+                let msg = format_diagnostics_export_error_toast(&self.translator, &err);
+                self.show_ui_toast(msg, cx);
+            }
+        }
     }
 }

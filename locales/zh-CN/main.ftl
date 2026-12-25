@@ -387,3 +387,33 @@ settings-group-paired-note = 开启后，配对文件会显示轻量组标签；
 delete-dialog-grouped-title = 删除当前图片（同名分组检查）？
 delete-dialog-grouped-files-label = 同组受影响文件：
 delete-dialog-grouped-preserve-note = 同组伴生文件（如 RAW 或 .clip）将安全保留：当前仅删除主显示图片，不会静默删除任何副文件。
+
+## v0.2.3 结构化错误本地化、RAW 优先分组与诊断包导出
+error-kind-io-not-found = 找不到该图片文件
+error-kind-io-permission-denied = 没有读取该文件的权限
+error-kind-io-other = 文件读取失败
+error-kind-unsupported-format = 不支持的图片格式
+error-kind-heif-wic-installed = 暂不支持解码 HEIF/HEIC（已检测到系统 WIC 扩展）
+error-kind-heif-wic-missing = 打开 HEIF/HEIC 需要安装系统 HEIF/HEVC 图像扩展
+error-kind-heif-unsupported-platform = 当前平台不支持 HEIF/HEIC 解码
+error-kind-raw-plugin-missing = RAW 解码组件（LibRaw）缺失或不可用
+error-kind-raw-host-timeout = RAW 解码子进程超时
+error-kind-raw-host-crashed = RAW 解码子进程异常退出
+error-kind-too-large-file = 文件体积超出安全限制
+error-kind-too-large-dimensions = 图片宽高尺寸超出最大限制
+error-kind-too-large-pixels = 图片总像素数超出安全限制
+error-kind-too-large-memory = 图片解码所需内存超出安全预算
+error-kind-decode-empty = 图片文件内容为空
+error-kind-decode-format-mismatch = 文件内容与扩展名格式不匹配
+error-kind-decode-corrupt = 图片数据已截断或损坏
+error-kind-decode-unsupported-variant = 不支持的图片色彩模式、位深或压缩子格式
+error-kind-cancelled = 已取消加载该图片
+
+settings-grouping-pref-label = RAW+JPEG 主图优先
+settings-grouping-pref-jpeg-first = JPEG 优先
+settings-grouping-pref-raw-first = RAW 优先
+
+settings-export-diagnostics = 导出脱敏诊断包
+diagnostics-export-success-toast = 已导出脱敏诊断包：{ $file }
+diagnostics-export-success-debug-toast = 已导出诊断包（{ $file }）。当前已开启详细调试日志，分享前请先复核压缩包内的文件路径信息。
+diagnostics-export-failed-toast = 导出诊断包失败：{ $error }

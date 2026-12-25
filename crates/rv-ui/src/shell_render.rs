@@ -186,10 +186,7 @@ impl Render for ViewerShell {
                     img
                 }
                 Err(err) => {
-                    let msg = self.translator.t_args(
-                        "error-decode-image",
-                        &[("error", fluent_bundle::FluentValue::from(err.to_string()))],
-                    );
+                    let msg = crate::error_format::format_image_error(&err, &self.translator);
                     return self.compose_layers(
                         Some(render_empty_center(msg, empty_text_color)),
                         &snap,

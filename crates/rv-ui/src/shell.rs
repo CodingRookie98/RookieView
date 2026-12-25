@@ -433,6 +433,7 @@ impl ViewerShell {
         let cmd_for_anim = cmd.clone();
         let is_language_change = matches!(cmd, Command::SetLanguage(_));
         let is_sort_change = matches!(cmd, Command::SetSortOrder(_));
+        let is_grouping_pref_change = matches!(cmd, Command::SetGroupingPreference(_));
         let is_input_config_change =
             matches!(cmd, Command::SetInputProfile(_) | Command::SetEscAction(_));
         let effects = self.session.dispatch(cmd);
@@ -446,7 +447,11 @@ impl ViewerShell {
         let _anim_stepped = self.step_manual_animation_command(&cmd_for_anim, target_frame);
         self.sync_prefetch_cache_scope();
         self.apply_effects_opt(effects, Some(window), cx);
-        self.refresh_paired_candidates(cx);
+        if is_grouping_pref_change {
+            self.invalidate_paired_index(cx);
+        } else {
+            self.refresh_paired_candidates(cx);
+        }
         if is_sort_change && self.ui_state.active_modal == UiModalKind::FileNavigator {
             self.refresh_thumbnail_strip(window, cx);
         }
@@ -629,7 +634,7 @@ impl ViewerShell {
                 Effect::OpenLogsDir => {
                     self.host.open_logs_dir();
                 }
-                Effect::ExportDiagnostics => {}
+                Effect::ExportDiagnostics => self.spawn_export_diagnostics(cx),
                 Effect::StartUpdateDownload => self.spawn_update_download(cx),
                 Effect::CancelUpdateDownload => self.cancel_update_download(cx),
                 Effect::ApplyUpdateAndRestart => self.apply_update_and_restart(cx),

@@ -45,12 +45,27 @@ fn role_extensions(group: &PairedGroup, role: PairedFormat) -> Vec<String> {
     out
 }
 
-/// Build the short role label for `group` (for example `JPG + CR2` or `PSD + CLIP`).
+/// Build the short role label for `group` using [`GroupingPreference::JpegFirst`].
 ///
 /// Only extensions are used; `.clip` is a sidecar label and never implies decodability.
 pub fn paired_badge_label(group: &PairedGroup, tr: &Translator) -> String {
+    paired_badge_label_with_preference(group, GroupingPreference::JpegFirst, tr)
+}
+
+/// Build the short role label for `group` under the requested [`GroupingPreference`].
+///
+/// For `RawAndJpeg`, `RawFirst` places the RAW extension before the JPEG extension;
+/// `PsdAndClip` always keeps `PSD` first.
+pub fn paired_badge_label_with_preference(
+    group: &PairedGroup,
+    preference: GroupingPreference,
+    tr: &Translator,
+) -> String {
     let (primary_role, companion_role) = match group.kind {
-        PairedGroupKind::RawAndJpeg => (PairedFormat::Jpeg, PairedFormat::Raw),
+        PairedGroupKind::RawAndJpeg => match preference {
+            GroupingPreference::JpegFirst => (PairedFormat::Jpeg, PairedFormat::Raw),
+            GroupingPreference::RawFirst => (PairedFormat::Raw, PairedFormat::Jpeg),
+        },
         PairedGroupKind::PsdAndClip => (PairedFormat::Psd, PairedFormat::Clip),
     };
     let primary_exts = role_extensions(group, primary_role);
@@ -90,33 +105,61 @@ fn clip_sidecar_note(group: &PairedGroup, tr: &Translator) -> Option<String> {
     ))
 }
 
-/// Return the paired badge for `target` when it belongs to a group within `candidates`.
+/// Return the paired badge for `target` under [`GroupingPreference::JpegFirst`].
 pub fn paired_badge_for_path(
     candidates: &[PathBuf],
     target: &Path,
+    tr: &Translator,
+) -> Option<PairedBadge> {
+    paired_badge_for_path_with_preference(candidates, target, GroupingPreference::JpegFirst, tr)
+}
+
+/// Return the paired badge for `target` when it belongs to a group within `candidates`.
+pub fn paired_badge_for_path_with_preference(
+    candidates: &[PathBuf],
+    target: &Path,
+    preference: GroupingPreference,
     tr: &Translator,
 ) -> Option<PairedBadge> {
     let group = group_paired_files(candidates)
         .into_iter()
         .find(|group| group.contains(target))?;
     Some(PairedBadge {
-        label: paired_badge_label(&group, tr),
+        label: paired_badge_label_with_preference(&group, preference, tr),
         sidecar_note: clip_sidecar_note(&group, tr),
     })
 }
 
-/// File names affected by a linked delete operation on `target` (and planned copy/move cleanup).
-///
-/// Uses [`rv_core::linked_operation_impact`] so every same-group member (including `.clip`
-/// sidecars) is listed. Currently only grouped delete forces confirmation; copy/move show a
-/// companion-kept-in-place notice, and rename is not implemented yet.
+/// File names affected by a linked delete operation on `target` under [`GroupingPreference::JpegFirst`].
 pub fn linked_operation_file_names(candidates: &[PathBuf], target: &Path) -> Vec<String> {
-    linked_operation_impact(candidates, target, GroupingPreference::JpegFirst).file_names()
+    linked_operation_file_names_with_preference(candidates, target, GroupingPreference::JpegFirst)
 }
 
-/// Companion paths (all other same-group members) for `target`, never including `target` itself.
+/// File names affected by a linked delete operation on `target` under `preference`.
+///
+/// Uses [`rv_core::linked_operation_impact`] so every same-group member (including `.clip`
+/// sidecars) is listed with the preferred primary file first.
+pub fn linked_operation_file_names_with_preference(
+    candidates: &[PathBuf],
+    target: &Path,
+    preference: GroupingPreference,
+) -> Vec<String> {
+    linked_operation_impact(candidates, target, preference).file_names()
+}
+
+/// Companion paths (all other same-group members) for `target` under [`GroupingPreference::JpegFirst`].
 pub fn linked_companions_for_path(candidates: &[PathBuf], target: &Path) -> Vec<PathBuf> {
-    let impact = linked_operation_impact(candidates, target, GroupingPreference::JpegFirst);
+    linked_companions_for_path_with_preference(candidates, target, GroupingPreference::JpegFirst)
+}
+
+/// Companion paths (all other same-group members) for `target`, ordered by `preference` and
+/// never including `target` itself.
+pub fn linked_companions_for_path_with_preference(
+    candidates: &[PathBuf],
+    target: &Path,
+    preference: GroupingPreference,
+) -> Vec<PathBuf> {
+    let impact = linked_operation_impact(candidates, target, preference);
     if impact.group_kind.is_none() {
         return Vec::new();
     }
@@ -132,11 +175,21 @@ pub fn linked_companions_for_path(candidates: &[PathBuf], target: &Path) -> Vec<
 pub struct PairedIndex {
     groups_by_path: HashMap<PathBuf, Arc<PairedGroup>>,
     dirs_key: BTreeSet<PathBuf>,
+    preference: GroupingPreference,
 }
 
 impl PairedIndex {
-    /// Build the index from one `group_paired_files` pass over `candidates`.
+    /// Build the index from one `group_paired_files` pass over `candidates` (`JpegFirst`).
     pub fn build(candidates: &[PathBuf], dirs_key: BTreeSet<PathBuf>) -> Self {
+        Self::build_with_preference(candidates, dirs_key, GroupingPreference::JpegFirst)
+    }
+
+    /// Build the index from one `group_paired_files` pass over `candidates` with `preference`.
+    pub fn build_with_preference(
+        candidates: &[PathBuf],
+        dirs_key: BTreeSet<PathBuf>,
+        preference: GroupingPreference,
+    ) -> Self {
         let mut groups_by_path = HashMap::new();
         for group in group_paired_files(candidates) {
             let group = Arc::new(group);
@@ -147,7 +200,13 @@ impl PairedIndex {
         Self {
             groups_by_path,
             dirs_key,
+            preference,
         }
+    }
+
+    /// Active grouping preference associated with this index.
+    pub fn preference(&self) -> GroupingPreference {
+        self.preference
     }
 
     /// Whether this index has completed a scan for `dir`.
@@ -155,29 +214,48 @@ impl PairedIndex {
         self.dirs_key.contains(dir)
     }
 
-    /// Format the badge for `target` with the current translator (O(1) lookup).
+    /// Format the badge for `target` with this index's configured preference (O(1) lookup).
     pub fn badge_for_path(&self, target: &Path, tr: &Translator) -> Option<PairedBadge> {
+        self.badge_for_path_with_preference(target, self.preference, tr)
+    }
+
+    /// Format the badge for `target` under an explicit [`GroupingPreference`] (O(1) lookup).
+    pub fn badge_for_path_with_preference(
+        &self,
+        target: &Path,
+        preference: GroupingPreference,
+        tr: &Translator,
+    ) -> Option<PairedBadge> {
         let group = self.groups_by_path.get(target)?;
         Some(PairedBadge {
-            label: paired_badge_label(group, tr),
+            label: paired_badge_label_with_preference(group, preference, tr),
             sidecar_note: clip_sidecar_note(group, tr),
         })
     }
 
     /// Return every other member of `target`'s group, excluding `target` itself.
     pub fn companions_for_path(&self, target: &Path) -> Vec<PathBuf> {
+        self.companions_for_path_with_preference(target, self.preference)
+    }
+
+    /// Return every other member of `target`'s group ordered by `preference`, excluding `target`.
+    pub fn companions_for_path_with_preference(
+        &self,
+        target: &Path,
+        preference: GroupingPreference,
+    ) -> Vec<PathBuf> {
         let Some(group) = self.groups_by_path.get(target) else {
             return Vec::new();
         };
         let mut companions = Vec::with_capacity(group.files.len().saturating_sub(1));
-        if let Some(primary) = group.primary_path(GroupingPreference::JpegFirst)
+        if let Some(primary) = group.primary_path(preference)
             && primary != target
         {
             companions.push(primary.to_path_buf());
         }
         companions.extend(
             group
-                .companion_paths(GroupingPreference::JpegFirst)
+                .companion_paths(preference)
                 .into_iter()
                 .filter(|path| path.as_path() != target),
         );
@@ -203,6 +281,17 @@ pub fn companions_with_fallback(
     target: &Path,
     group_paired_files: bool,
 ) -> Vec<PathBuf> {
+    companions_with_fallback_with_preference(index, target, group_paired_files, index.preference())
+}
+
+/// Return companions for `target` ordered by `preference`, falling back to one synchronous
+/// directory scan when the async index is not ready for `target`'s parent directory.
+pub fn companions_with_fallback_with_preference(
+    index: &PairedIndex,
+    target: &Path,
+    group_paired_files: bool,
+    preference: GroupingPreference,
+) -> Vec<PathBuf> {
     if !group_paired_files {
         return Vec::new();
     }
@@ -211,11 +300,11 @@ pub fn companions_with_fallback(
         .filter(|parent| !parent.as_os_str().is_empty())
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     if index.is_ready_for_dir(&parent) {
-        return index.companions_for_path(target);
+        return index.companions_for_path_with_preference(target, preference);
     }
     let dirs = BTreeSet::from([parent]);
     let candidates = scan_paired_dirs(&dirs);
-    linked_companions_for_path(&candidates, target)
+    linked_companions_for_path_with_preference(&candidates, target, preference)
 }
 
 /// Scan the given deduplicated directories for files with pairing-role extensions.

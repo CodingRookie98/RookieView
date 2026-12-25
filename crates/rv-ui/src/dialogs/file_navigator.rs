@@ -163,7 +163,8 @@ fn render_list_items(
         let row_id: SharedString = format!("rv-nav-row-{idx}").into();
 
         let badge = if snap.group_paired_files {
-            ui.paired_index.badge_for_path(path, tr)
+            ui.paired_index
+                .badge_for_path_with_preference(path, snap.grouping_preference, tr)
         } else {
             None
         };
@@ -286,7 +287,8 @@ fn render_grid_items(
         let name_label: SharedString = format_file_nav_item_label(path).into();
         let tile_id: SharedString = format!("rv-nav-tile-{idx}").into();
         let badge = if snap.group_paired_files {
-            ui.paired_index.badge_for_path(path, tr)
+            ui.paired_index
+                .badge_for_path_with_preference(path, snap.grouping_preference, tr)
         } else {
             None
         };

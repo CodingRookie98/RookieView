@@ -166,11 +166,15 @@ fn apply_thumbnail_outcome(
 
 impl ViewerShell {
     /// Refresh the language-independent paired index when grouping is enabled; clears it when
-    /// grouping is off. Only directory-set changes trigger an asynchronous rescan.
+    /// grouping is off. Only directory-set or preference changes trigger an asynchronous rescan.
     pub(super) fn refresh_paired_candidates(&mut self, cx: &mut Context<Self>) {
-        let (enabled, files) = {
+        let (enabled, preference, files) = {
             let snap = self.session.snapshot();
-            (snap.group_paired_files, snap.files.to_vec())
+            (
+                snap.group_paired_files,
+                snap.grouping_preference,
+                snap.files.to_vec(),
+            )
         };
         if !enabled {
             self.media_jobs.paired_scan_generation =
@@ -187,7 +191,9 @@ impl ViewerShell {
                     .map(Path::to_path_buf)
             })
             .collect();
-        if dirs == self.media_jobs.paired_scan_dirs_key {
+        if dirs == self.media_jobs.paired_scan_dirs_key
+            && self.ui_state.paired_index.preference() == preference
+        {
             return;
         }
         self.media_jobs.paired_scan_generation =
@@ -202,15 +208,20 @@ impl ViewerShell {
                 .spawn(async move { scan_paired_dirs(&dirs_for_scan) })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                let current_snap = view.session.snapshot();
                 if !accept_paired_scan(
                     generation,
                     view.media_jobs.paired_scan_generation,
-                    view.session.snapshot().group_paired_files,
+                    current_snap.group_paired_files,
                 ) || view.media_jobs.paired_scan_dirs_key != dirs_for_task
                 {
                     return;
                 }
-                view.ui_state.paired_index = PairedIndex::build(&candidates, dirs_for_task);
+                view.ui_state.paired_index = PairedIndex::build_with_preference(
+                    &candidates,
+                    dirs_for_task,
+                    current_snap.grouping_preference,
+                );
                 cx.notify();
             });
         })

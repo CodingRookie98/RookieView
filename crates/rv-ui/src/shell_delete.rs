@@ -2,39 +2,66 @@
 //! Delete request confirmation, pre-delete handle release, and post-delete navigation.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gpui::{Context, Window};
-use rv_core::{Command, DeleteMode};
+use rv_core::{Command, DeleteMode, ViewerSession};
 
-use super::ViewerShell;
-use super::shell_effects::redact_path_for_log;
+use super::shell_effects::{HostPlatform, NeighborPrefetcher, redact_path_for_log};
+use super::{MediaJobTracker, RenderCoordinator, ViewerShell};
 use crate::delete_flow::{
     DeleteDialog, DeleteOutcome, DeletePlan, DeleteTarget, cancel_delete_dialog,
     classify_delete_result, confirm_delete_dialog, open_delete_dialog,
     open_trash_unsupported_dialog, plan_delete_target, toggle_dont_ask_again,
 };
-use crate::dialogs::group_labels::companions_with_fallback;
+use crate::dialogs::group_labels::companions_with_fallback_with_preference;
+use crate::i18n::Translator;
+use crate::ui_actions::ShellUiState;
 
-impl ViewerShell {
-    /// Apply `Effect::DeleteCurrent { path, mode }` by opening the confirmation dialog or
-    /// executing immediately when confirmation is disabled for Recycle Bin deletion.
-    pub(super) fn handle_delete_effect(
-        &mut self,
-        path: PathBuf,
-        mode: DeleteMode,
-        window: Option<&mut Window>,
-        cx: &mut Context<Self>,
-    ) {
+struct DeleteSuccessFollowUp {
+    source_dir: PathBuf,
+    ordered_files: Vec<PathBuf>,
+    current_index: usize,
+    deleted_path: PathBuf,
+    toast: String,
+}
+
+enum DeletePostAction {
+    Success(DeleteSuccessFollowUp),
+    Toast(String),
+}
+
+struct DeleteFollowUp {
+    notify: bool,
+    post: Option<DeletePostAction>,
+}
+
+struct DeleteRuntime<'a> {
+    session: &'a mut ViewerSession,
+    ui_state: &'a mut ShellUiState,
+    media_jobs: &'a mut MediaJobTracker,
+    render: &'a mut RenderCoordinator,
+    prefetch_pool: &'a Option<Arc<dyn NeighborPrefetcher>>,
+    host: &'a Arc<dyn HostPlatform>,
+    translator: &'a Translator,
+    debug_log: bool,
+}
+
+impl DeleteRuntime<'_> {
+    fn handle_delete_effect(&mut self, path: PathBuf, mode: DeleteMode) -> DeleteFollowUp {
         let target = self.capture_delete_target(&path, mode);
         let plan = plan_delete_target(
-            &self.ui_state,
+            self.ui_state,
             target,
             self.session.config().confirm_delete_to_trash,
         );
         match plan {
-            DeletePlan::Ignore => {}
-            DeletePlan::Open(dialog) => self.present_delete_dialog(dialog, cx),
-            DeletePlan::Execute(target) => self.execute_delete(target, window, cx),
+            DeletePlan::Ignore => DeleteFollowUp {
+                notify: false,
+                post: None,
+            },
+            DeletePlan::Open(dialog) => self.present_delete_dialog(dialog),
+            DeletePlan::Execute(target) => self.execute_delete(target),
         }
     }
 
@@ -51,8 +78,12 @@ impl ViewerShell {
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-        let linked_companions =
-            companions_with_fallback(&self.ui_state.paired_index, path, snap.group_paired_files);
+        let linked_companions = companions_with_fallback_with_preference(
+            &self.ui_state.paired_index,
+            path,
+            snap.group_paired_files,
+            snap.grouping_preference,
+        );
         DeleteTarget {
             path: path.to_path_buf(),
             mode,
@@ -70,54 +101,23 @@ impl ViewerShell {
         self.media_jobs.slideshow_tick_task = None;
     }
 
-    fn present_delete_dialog(&mut self, dialog: DeleteDialog, cx: &mut Context<Self>) {
-        if !open_delete_dialog(&mut self.ui_state, dialog) {
-            return;
+    fn present_delete_dialog(&mut self, dialog: DeleteDialog) -> DeleteFollowUp {
+        if !open_delete_dialog(self.ui_state, dialog) {
+            return DeleteFollowUp {
+                notify: false,
+                post: None,
+            };
         }
         self.stop_slideshow_for_delete();
         self.ui_state.active_top_panel = None;
         let _ = self.session.dispatch(Command::CloseOverlays);
-        cx.notify();
-    }
-
-    /// Accept the active delete dialog. `TrashUnsupported` confirms the one-step permanent
-    /// alternative directly without a nested second dialog.
-    pub(super) fn confirm_delete_ui(
-        &mut self,
-        mut window: Option<&mut Window>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(confirmed) = confirm_delete_dialog(&mut self.ui_state) else {
-            return;
-        };
-        if confirmed.disable_trash_confirmation {
-            let effects = self
-                .session
-                .dispatch(Command::SetConfirmDeleteToTrash(false));
-            self.apply_effects_opt(effects, window.as_deref_mut(), cx);
-        }
-        self.execute_delete(confirmed.target, window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn toggle_delete_dont_ask_ui(&mut self, cx: &mut Context<Self>) {
-        if toggle_dont_ask_again(&mut self.ui_state) {
-            cx.notify();
+        DeleteFollowUp {
+            notify: true,
+            post: None,
         }
     }
 
-    pub(super) fn cancel_delete_ui(&mut self, cx: &mut Context<Self>) {
-        if cancel_delete_dialog(&mut self.ui_state) {
-            cx.notify();
-        }
-    }
-
-    fn execute_delete(
-        &mut self,
-        target: DeleteTarget,
-        window: Option<&mut Window>,
-        cx: &mut Context<Self>,
-    ) {
+    fn execute_delete(&mut self, target: DeleteTarget) -> DeleteFollowUp {
         let DeleteTarget {
             path,
             mode,
@@ -127,7 +127,7 @@ impl ViewerShell {
             linked_companions,
         } = target;
 
-        self.prepare_for_delete(&path, cx);
+        self.prepare_for_delete(&path);
 
         let outcome =
             classify_delete_result(path.clone(), mode, self.host.delete_file(&path, mode));
@@ -149,20 +149,20 @@ impl ViewerShell {
                 path: deleted_path,
                 mode,
             } => {
-                self.refresh_after_move(
-                    &source_dir,
-                    &ordered_files,
-                    current_index,
-                    &deleted_path,
-                    window,
-                    cx,
-                );
-                self.invalidate_paired_index(cx);
-                let msg = self.translator.t(match mode {
+                let toast = self.translator.t(match mode {
                     DeleteMode::RecycleBin => "delete-moved-to-trash-toast",
                     DeleteMode::Permanent => "delete-permanently-toast",
                 });
-                self.show_ui_toast(msg, cx);
+                DeleteFollowUp {
+                    notify: true,
+                    post: Some(DeletePostAction::Success(DeleteSuccessFollowUp {
+                        source_dir,
+                        ordered_files,
+                        current_index,
+                        deleted_path,
+                        toast,
+                    })),
+                }
             }
             DeleteOutcome::TrashUnsupported { reason, .. } => {
                 let rejected_target = DeleteTarget {
@@ -173,18 +173,20 @@ impl ViewerShell {
                     source_dir,
                     linked_companions,
                 };
-                if !open_trash_unsupported_dialog(
-                    &mut self.ui_state,
-                    rejected_target,
-                    reason.clone(),
-                ) {
+                if !open_trash_unsupported_dialog(self.ui_state, rejected_target, reason.clone()) {
                     let msg = self.translator.t_args(
                         "delete-failed-toast",
                         &[("error", fluent_bundle::FluentValue::from(reason))],
                     );
-                    self.show_ui_toast(msg, cx);
+                    DeleteFollowUp {
+                        notify: true,
+                        post: Some(DeletePostAction::Toast(msg)),
+                    }
                 } else {
-                    cx.notify();
+                    DeleteFollowUp {
+                        notify: true,
+                        post: None,
+                    }
                 }
             }
             DeleteOutcome::Failed { message, .. } => {
@@ -192,15 +194,20 @@ impl ViewerShell {
                     "delete-failed-toast",
                     &[("error", fluent_bundle::FluentValue::from(message))],
                 );
-                self.show_ui_toast(msg, cx);
+                DeleteFollowUp {
+                    notify: true,
+                    post: Some(DeletePostAction::Toast(msg)),
+                }
             }
         }
     }
 
     /// Stop timers and release presenter/prefetch references before deletion.
-    fn prepare_for_delete(&mut self, path: &Path, cx: &mut Context<Self>) {
+    fn prepare_for_delete(&mut self, path: &Path) {
         self.stop_slideshow_for_delete();
-        self.clear_animation_state();
+        self.media_jobs.active_animation = None;
+        self.media_jobs.active_anim_probe_task = None;
+        self.media_jobs.anim_tick_task = None;
         if let Some(id) = self.render.last_primary_id.take() {
             self.render.presenter.evict_image(id);
         }
@@ -208,13 +215,352 @@ impl ViewerShell {
             self.render.presenter.evict_image(id);
         }
         self.render.last_render_key = None;
-        if let Some(pool) = &self.media.prefetch_pool {
+        if let Some(pool) = self.prefetch_pool {
             self.media_jobs.prefetch_generation =
                 self.media_jobs.prefetch_generation.wrapping_add(1);
             pool.cancel_older_than(self.media_jobs.prefetch_generation);
             let _ = pool.take_if_ready(path);
         }
         self.media_jobs.prefetched = None;
+    }
+}
+
+impl ViewerShell {
+    fn delete_runtime(&mut self) -> DeleteRuntime<'_> {
+        DeleteRuntime {
+            session: &mut self.session,
+            ui_state: &mut self.ui_state,
+            media_jobs: &mut self.media_jobs,
+            render: &mut self.render,
+            prefetch_pool: &self.media.prefetch_pool,
+            host: &self.host,
+            translator: &self.translator,
+            debug_log: self.debug_log,
+        }
+    }
+
+    fn finish_delete_follow_up(
+        &mut self,
+        follow_up: DeleteFollowUp,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        if follow_up.notify {
+            cx.notify();
+        }
+        match follow_up.post {
+            Some(DeletePostAction::Success(success)) => {
+                self.refresh_after_move(
+                    &success.source_dir,
+                    &success.ordered_files,
+                    success.current_index,
+                    &success.deleted_path,
+                    window,
+                    cx,
+                );
+                self.invalidate_paired_index(cx);
+                self.show_ui_toast(success.toast, cx);
+            }
+            Some(DeletePostAction::Toast(msg)) => {
+                self.show_ui_toast(msg, cx);
+            }
+            None => {}
+        }
+    }
+
+    /// Apply `Effect::DeleteCurrent { path, mode }` by opening the confirmation dialog or
+    /// executing immediately when confirmation is disabled for Recycle Bin deletion.
+    pub(super) fn handle_delete_effect(
+        &mut self,
+        path: PathBuf,
+        mode: DeleteMode,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        let follow_up = self.delete_runtime().handle_delete_effect(path, mode);
+        self.finish_delete_follow_up(follow_up, window, cx);
+    }
+
+    /// Accept the active delete dialog. `TrashUnsupported` confirms the one-step permanent
+    /// alternative directly without a nested second dialog.
+    pub(super) fn confirm_delete_ui(
+        &mut self,
+        mut window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(confirmed) = confirm_delete_dialog(&mut self.ui_state) else {
+            return;
+        };
+        if confirmed.disable_trash_confirmation {
+            let effects = self
+                .session
+                .dispatch(Command::SetConfirmDeleteToTrash(false));
+            self.apply_effects_opt(effects, window.as_deref_mut(), cx);
+        }
+        let follow_up = self.delete_runtime().execute_delete(confirmed.target);
+        self.finish_delete_follow_up(follow_up, window, cx);
         cx.notify();
+    }
+
+    pub(super) fn toggle_delete_dont_ask_ui(&mut self, cx: &mut Context<Self>) {
+        if toggle_dont_ask_again(&mut self.ui_state) {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn cancel_delete_ui(&mut self, cx: &mut Context<Self>) {
+        if cancel_delete_dialog(&mut self.ui_state) {
+            cx.notify();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    use gpui::{App, Task, Window};
+    use rv_core::{
+        AppConfig, BookmarkEntry, Command, DeleteFileError, DeleteMode, DocumentList,
+        GroupingPreference, ViewerSession,
+    };
+
+    use super::{DeletePostAction, DeleteRuntime};
+    use crate::dialogs::group_labels::PairedIndex;
+    use crate::i18n::Translator;
+    use crate::shell::{HostPlatform, MediaJobTracker, MoveFileFailure, RenderCoordinator};
+    use crate::ui_actions::{ShellUiState, UiModalKind};
+
+    struct RecordingDeleteHost {
+        deleted: Mutex<Vec<(PathBuf, DeleteMode)>>,
+        fail_delete: bool,
+    }
+
+    impl RecordingDeleteHost {
+        fn new(fail_delete: bool) -> Self {
+            Self {
+                deleted: Mutex::new(Vec::new()),
+                fail_delete,
+            }
+        }
+
+        fn deleted_calls(&self) -> Vec<(PathBuf, DeleteMode)> {
+            self.deleted.lock().expect("lock deleted").clone()
+        }
+    }
+
+    impl HostPlatform for RecordingDeleteHost {
+        fn persist_config(&self, _config: &AppConfig) {}
+        fn persist_bookmarks(&self, _bookmarks: &[BookmarkEntry]) {}
+
+        fn delete_file(
+            &self,
+            path: &std::path::Path,
+            mode: DeleteMode,
+        ) -> Result<(), DeleteFileError> {
+            self.deleted
+                .lock()
+                .expect("lock deleted")
+                .push((path.to_path_buf(), mode));
+            if self.fail_delete {
+                Err(DeleteFileError::Io {
+                    kind: std::io::ErrorKind::PermissionDenied,
+                    message: "denied".to_owned(),
+                })
+            } else {
+                Ok(())
+            }
+        }
+
+        fn copy_file(
+            &self,
+            _src: &std::path::Path,
+            _dest_dir: &std::path::Path,
+        ) -> std::io::Result<std::path::PathBuf> {
+            Err(std::io::Error::other("unused"))
+        }
+
+        fn move_file(
+            &self,
+            _src: &std::path::Path,
+            _dest_dir: &std::path::Path,
+        ) -> Result<std::path::PathBuf, MoveFileFailure> {
+            Err(MoveFileFailure::Failed("unused".to_owned()))
+        }
+
+        fn find_sibling_folder(
+            &self,
+            _path: &std::path::Path,
+            _next: bool,
+        ) -> Option<std::path::PathBuf> {
+            None
+        }
+        fn open_logs_dir(&self) {}
+        fn reveal_in_file_manager(&self, _path: &std::path::Path) {}
+        fn open_external_target(&self, _target: &str) {}
+        fn open_directory(&self, _path: &std::path::Path) {}
+        fn set_always_on_top(&self, _window: &mut Window, _on_top: bool) {}
+        fn toggle_maximize(&self, _window: &mut Window) {}
+        fn spawn_window(&self, _path: Option<std::path::PathBuf>, _cx: &mut App) {}
+    }
+
+    fn active_slideshow_session(confirm_delete_to_trash: bool) -> ViewerSession {
+        let files = vec![
+            std::path::PathBuf::from("album/a.png"),
+            std::path::PathBuf::from("album/b.png"),
+        ];
+        let mut session = ViewerSession::with_config(AppConfig {
+            confirm_delete_to_trash,
+            ..AppConfig::default()
+        });
+        let _ = session.with_open_list(DocumentList::from_paths(files, Some(0)));
+        let _ = session.dispatch(Command::SlideshowStart { interval_secs: 2 });
+        assert!(session.snapshot().slideshow.active);
+        session
+    }
+
+    #[test]
+    fn handle_delete_effect_confirm_dialog_path_stops_active_slideshow_and_clears_tick_task() {
+        let mut session = active_slideshow_session(true);
+        let mut ui_state = ShellUiState::default();
+        let mut media_jobs = MediaJobTracker {
+            slideshow_tick_task: Some(Task::ready(())),
+            ..MediaJobTracker::default()
+        };
+        let mut render = RenderCoordinator::new(None);
+        let host_impl = Arc::new(RecordingDeleteHost::new(false));
+        let host: Arc<dyn HostPlatform> = host_impl.clone();
+        let translator = Translator::new("en");
+
+        assert!(session.snapshot().slideshow.active);
+        assert!(media_jobs.slideshow_tick_task.is_some());
+
+        let follow_up = {
+            let mut runtime = DeleteRuntime {
+                session: &mut session,
+                ui_state: &mut ui_state,
+                media_jobs: &mut media_jobs,
+                render: &mut render,
+                prefetch_pool: &None,
+                host: &host,
+                translator: &translator,
+                debug_log: false,
+            };
+            runtime.handle_delete_effect(
+                std::path::PathBuf::from("album/a.png"),
+                DeleteMode::RecycleBin,
+            )
+        };
+
+        assert!(follow_up.notify);
+        assert!(follow_up.post.is_none());
+        assert_eq!(ui_state.active_modal, UiModalKind::DeleteConfirm);
+        assert!(
+            !session.snapshot().slideshow.active,
+            "confirm dialog delete path must stop active slideshow"
+        );
+        assert!(
+            media_jobs.slideshow_tick_task.is_none(),
+            "confirm dialog delete path must clear slideshow_tick_task"
+        );
+        assert!(host_impl.deleted_calls().is_empty());
+    }
+
+    #[test]
+    fn handle_delete_effect_skip_confirm_direct_delete_stops_active_slideshow_and_clears_tick_task()
+    {
+        for fail_delete in [false, true] {
+            let mut session = active_slideshow_session(false);
+            let mut ui_state = ShellUiState::default();
+            let mut media_jobs = MediaJobTracker {
+                slideshow_tick_task: Some(Task::ready(())),
+                ..MediaJobTracker::default()
+            };
+            let mut render = RenderCoordinator::new(None);
+            let host_impl = Arc::new(RecordingDeleteHost::new(fail_delete));
+            let host: Arc<dyn HostPlatform> = host_impl.clone();
+            let translator = Translator::new("en");
+
+            assert!(session.snapshot().slideshow.active);
+            assert!(media_jobs.slideshow_tick_task.is_some());
+
+            let target_path = std::path::PathBuf::from("album/a.png");
+            let follow_up = {
+                let mut runtime = DeleteRuntime {
+                    session: &mut session,
+                    ui_state: &mut ui_state,
+                    media_jobs: &mut media_jobs,
+                    render: &mut render,
+                    prefetch_pool: &None,
+                    host: &host,
+                    translator: &translator,
+                    debug_log: false,
+                };
+                runtime.handle_delete_effect(target_path.clone(), DeleteMode::RecycleBin)
+            };
+
+            assert!(follow_up.notify);
+            assert_eq!(ui_state.active_modal, UiModalKind::None);
+            assert!(
+                !session.snapshot().slideshow.active,
+                "direct delete path (fail={fail_delete}) must stop active slideshow"
+            );
+            assert!(
+                media_jobs.slideshow_tick_task.is_none(),
+                "direct delete path (fail={fail_delete}) must clear slideshow_tick_task"
+            );
+            assert_eq!(
+                host_impl.deleted_calls(),
+                vec![(target_path, DeleteMode::RecycleBin)]
+            );
+            if fail_delete {
+                assert!(matches!(follow_up.post, Some(DeletePostAction::Toast(_))));
+            } else {
+                assert!(matches!(follow_up.post, Some(DeletePostAction::Success(_))));
+            }
+        }
+    }
+
+    #[test]
+    fn capture_delete_target_uses_snapshot_grouping_preference_for_linked_companions() {
+        let dir = std::path::PathBuf::from("album");
+        let jpg = dir.join("shot.JPG");
+        let cr2 = dir.join("shot.CR2");
+        let dng = dir.join("shot.DNG");
+        let dirs = std::collections::BTreeSet::from([dir]);
+        let candidates = vec![jpg.clone(), cr2.clone(), dng.clone()];
+
+        let mut session = ViewerSession::with_config(AppConfig {
+            group_paired_files: true,
+            grouping_preference: GroupingPreference::RawFirst,
+            ..AppConfig::default()
+        });
+        let _ = session.with_open_list(DocumentList::from_paths(candidates.clone(), Some(1)));
+        let mut ui_state = ShellUiState {
+            paired_index: PairedIndex::build_with_preference(
+                &candidates,
+                dirs,
+                GroupingPreference::RawFirst,
+            ),
+            ..ShellUiState::default()
+        };
+        let mut media_jobs = MediaJobTracker::default();
+        let mut render = RenderCoordinator::new(None);
+        let host: Arc<dyn HostPlatform> = Arc::new(RecordingDeleteHost::new(false));
+        let translator = Translator::new("en");
+
+        let runtime = DeleteRuntime {
+            session: &mut session,
+            ui_state: &mut ui_state,
+            media_jobs: &mut media_jobs,
+            render: &mut render,
+            prefetch_pool: &None,
+            host: &host,
+            translator: &translator,
+            debug_log: false,
+        };
+        let target = runtime.capture_delete_target(&cr2, DeleteMode::RecycleBin);
+        assert_eq!(target.linked_companions, vec![dng, jpg]);
     }
 }
