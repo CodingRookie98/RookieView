@@ -22,12 +22,13 @@ RookieView 在 Windows（64 位 `x86_64`）上提供三种互不冲突的部署�
 ### 1.3 绿色便携版（Portable 模式）
 - **启用方式**：将可执行文件解压到任意目录 `<exe_dir>\`，并在同一目录下创建一个名为 `portable.flag` 的空文件即可激活便携模式。
 - **互不干扰约束**：官方安装器（`.exe` 安装包）**故意不创建** `portable.flag`，因此安装版与绿色便携版可以在同一台电脑上安全共存，彼此配置与日志完全隔离。
-- **便携版更新（v0.1.2）**：官方便携 ZIP 额外包含 `rookieview-updater.exe`。应用内下载的 ZIP 仅会暂存在 `<exe_dir>\.update\`（绝不写入 `%TEMP%`）；校验与解压到 `<exe_dir>\.update\staged\` 后，由辅助进程等待旧进程退出，按白名单仅替换程序与合规文档文件（`rookieview.exe`、`rookieview-cli.exe`、`rookieview-updater.exe`、`LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`THIRD_PARTY_LICENSES.txt`、`ATTRIBUTION.md`），失败自动回滚。**绝不触碰** `portable.flag`、`data\` 目录或任何用户文件；若目录只读则禁用原地更新并回退为打开 Release 页面。
+- **便携版更新（v0.1.2 / v0.2.3）**：官方便携 ZIP 额外包含 `rookieview-updater.exe`、`rv-codec-host.exe` 与 `raw_r.dll`。应用内下载的 ZIP 仅会暂存在 `<exe_dir>\.update\`（绝不写入 `%TEMP%`）；校验与解压到 `<exe_dir>\.update\staged\` 后，由辅助进程等待旧进程退出，按白名单仅替换程序、原生动态库与合规文档文件（`rookieview.exe`、`rookieview-cli.exe`、`rookieview-updater.exe`、`rv-codec-host.exe`、`raw_r.dll`、`LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`THIRD_PARTY_LICENSES.txt`、`ATTRIBUTION.md`），失败自动回滚。**绝不触碰** `portable.flag`、`data\` 目录或任何用户文件；若目录只读则禁用原地更新并回退为打开 Release 页面。
+  - **一次性升级过渡说明（`v0.2.2 → v0.2.3`）**：由于 `v0.2.2` 旧版便携自更新白名单不含新增的 `rv-codec-host.exe` 与 `raw_r.dll`，`v0.2.2` 便携版从应用内升级到 `v0.2.3` 时会安全拒绝并提示前往 Releases 页面手动覆盖更新一次；Windows 安装版升级及 `v0.2.3 → v0.2.4+` 便携版升级均支持应用内无缝更新。
 
 ### 1.4 可选 Shell 集成（Open with 候选与经典右键菜单）
 安装向导在「附加任务」页提供两个**默认勾选、可取消**的任务（静默安装可用 `/TASKS=` 控制；它们属于同一「系统集成 / Shell integration」分组）：
-- **`associations`（注册 Open with / 默认应用候选，不改变当前默认值）**：写入 `Applications\rookieview.exe`、`RookieView.Image.<fmt>` ProgID（10 种已支持格式）、16 个扩展名别名的 `OpenWithProgids`、`RegisteredApplications` 与 `Capabilities\FileAssociations`。**绝不修改任何扩展名的默认关联值**；RookieView 只会出现在「打开方式」与 Windows「设置 → 默认应用」候选中。
-- **`contextmenu`（经典 RookieView 级联右键菜单）**：为全部 16 个已支持扩展名与文件夹添加静态级联菜单 `RookieView >`（`Open with RookieView` / `Browse folder in RookieView`）；Windows 11 中位于「显示更多选项（More options）」，Windows 10 位于主右键菜单。不注册任何未实现的菜单动作。
+- **`associations`（注册 Open with / 默认应用候选，不改变当前默认值）**：写入 `Applications\rookieview.exe`、`RookieView.Image.<fmt>` ProgID（20 类已支持格式，含 `RookieView.Image.raw`）、47 个扩展名别名（含 19 个相机 RAW 扩展名）的 `OpenWithProgids`、`RegisteredApplications` 与 `Capabilities\FileAssociations`。**绝不修改任何扩展名的默认关联值**；RookieView 只会出现在「打开方式」与 Windows「设置 → 默认应用」候选中。`.heic`/`.heif`/`.psb`/`.clip` 不注册。
+- **`contextmenu`（经典 RookieView 级联右键菜单）**：为全部 47 个已支持扩展名与文件夹添加静态级联菜单 `RookieView >`（`Open with RookieView` / `Browse folder in RookieView`）；Windows 11 中位于「显示更多选项（More options）」，Windows 10 位于主右键菜单。不注册任何未实现的菜单动作。
 - **Per-User / Per-Machine 根键**：`[Registry]` 使用 Inno Setup `HKA`，默认 Per-User 安装写入 `HKCU\Software\...`，全机 Per-Machine 安装写入 `HKLM\Software\...`。
 - **便携版零写入**：绿色便携版不写任何注册表键（`portable.flag` 解压即用）。
 - **卸载清理**：由 RookieView 写入的键/值在卸载时完整移除（共享的 `.ext` 键与既有其他应用的 `OpenWithProgids` 值不受影响），详见 §5.1。
@@ -94,9 +95,10 @@ Linux 版本通过仓库内置的用户级安装脚本 [`installer/linux/install
 - **`data_dir`**：本地书签、收藏及持久化应用状态数据。
 - **`cache_dir`**：缩略图与解码缓存（可安全随时清理，不影响设置与书签）。
 - **`logs_dir`**：
-  - 常规运行日志 `rookieview.log`（按 `5 MiB` 自动轮转，最多保留 `5` 份，总占用上限约 `25 MiB`）；
-  - 崩溃诊断文件 `crash-YYYYMMDD-HHMMSS.log`（遇到未捕获异常时同步落盘，自动保留最近 `10` 份）。
-  - 可在应用顶部 **File（文件）** 菜单或 **About（关于）** 窗口点击 **Open Logs Folder（打开日志文件夹）** 直达此目录。
+  - 常规运行日志 `rookieview.log`（`v0.2.3` 起升级为**按日 + `5 MiB` 双维度自动轮转**，最多保留 **`14` 份**历史分片，总占用上限约 `70 MiB`）；
+  - 崩溃诊断文件 `crash-YYYYMMDD-HHMMSS.log`（遇到未捕获异常时同步落盘，自动保留最近 `10` 份）；
+  - 一键脱敏诊断包 `rookieview-diagnostics-YYYYMMDD-HHMMSS.zip`（可在**设置 → 诊断**点击「导出脱敏诊断包」在本地后台生成，包含环境摘要、脱敏后的配置摘要（不含 `photo_folders` 原始路径）以及最近 14 份运行日志与 10 份崩溃报告，绝不联网上传）。
+  - 可在应用顶部 **File（文件）** 菜单、**设置 → 诊断** 或 **About（关于）** 窗口点击 **Open Logs Folder（打开日志文件夹）** 直达此目录。
 
 ---
 
@@ -106,7 +108,7 @@ RookieView 坚持**纯本地运行、零自动上传、零云端遥测**：
 
 1. **默认严格脱敏**：在默认日志级别（`INFO` / `WARN` / `ERROR`）下，所有涉及本地图片或文件夹的路径都会经过脱敏处理，仅记录 `<redacted>.<ext>`（无扩展名时记为 `<redacted>`），**绝不写入原始目录名或文件名**，防止无意泄露隐私路径。
 2. **按需开启诊断路径**：仅当用户主动传入 `--debug-log`、设置环境变量 `RV_LOG=debug` 或在配置中设置 `debug_log = true` 时，才会记录详细诊断路径以便本地排错（启动日志顶部会给出明显提示）。`--debug-log` 仅将 RookieView 自身的 `rv_*` 目标提升为 `Debug`，第三方依赖（`wgpu`/`naga` 等）仍保持 `Warn`，避免日志膨胀。
-3. **反馈建议**：在 [GitHub Issues](https://github.com/CodingRookie98/RookieView/issues) 提交问题报告时，建议附上相关时间段的 `rookieview.log` 或 `crash-*.log`，并在上传前再次确认未手动开启 `--debug-log` 或已剔除敏感路径信息。
+3. **反馈建议与脱敏诊断包**：在 [GitHub Issues](https://github.com/CodingRookie98/RookieView/issues) 提交问题报告时，可使用**设置 → 诊断**的「导出脱敏诊断包」或附上相关时间段的 `rookieview.log` / `crash-*.log`，并在上传前再次确认未手动开启 `--debug-log` 或已剔除敏感路径信息。导出功能纯本地打包 `.zip`，自动剔除 `photo_folders` 原始路径且跳过符号链接。
 4. **网络访问范围**：除更新检查/下载（访问 GitHub Releases 与配置的 HTTPS 清单地址）外，RookieView 不发送任何遥测、统计或崩溃上报数据；更新状态与退避仅保存在本地 `config.json`。
 
 ---

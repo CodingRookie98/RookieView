@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.2.2-blue" alt="Version v0.2.2" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.2.3-blue" alt="Version v0.2.3" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** is an open-source local image viewer focused on fast startup, sharp GPU-accelerated rendering, keyboard-first workflows, and zero telemetry. Its long-term clean-room feature baseline targets **BandiView v8.06 Professional** (`Build 35311`, see [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)).
 
 - **Author**: `CodingRookie98` · **Repository**: [https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **Stage**: `v0.2.0` (Windows x64 minor feature release; evolves through `0.x.0` until `1.0.0` stability)
+- **Stage**: `v0.2.3` (Windows x64 feature release; evolves through `0.x.0` until `1.0.0` stability)
 
 ---
 
@@ -57,21 +57,21 @@
 
 | Platform | Status | Notes |
 | :--- | :---: | :--- |
-| **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User installer, portable zip, CLI companion, 19 built-in image formats, and shell registration verified for `v0.2.0` |
+| **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User installer, portable zip, CLI companion, 19 built-in formats + 19 camera RAW extensions (`rv-codec-host` + `LibRaw 0.22.3`), and shell registration verified for `v0.2.3` |
 | **Linux (`x86_64`)** | **Paused / Experimental** | No official Linux support in `v0.2.0`. Build, tests, `cargo-deny`, fuzz smoke, and XDG install scripts (`K1`/`K2`) passed in WSL2, while GUI visual/interaction acceptance (`K3`) is deferred (`BL-024`) |
 | **macOS** | **Not yet supported** | No test hardware yet; core crates (`rv-core` / `rv-image`) remain pure Rust and platform-free |
 
 ---
 
-## Implemented Features (`v0.2.0`)
+## Implemented Features (`v0.2.3`)
 
 ### Image Decoding & Browsing
-- **19 built-in image formats**: the original 10 formats — PNG, JPEG (`.jpg` / `.jpeg`), BMP, WebP, GIF, TIFF, ICO, TGA, QOI, and PNM (via `image 0.25.10`) — plus nine pure-Rust decoders added in `v0.2.0`: **Radiance HDR** (`.hdr`), **OpenEXR** (`.exr`, non-deep RGB), **DDS** (`.dds`, BC1/BC3/BC5 subset), **JPEG XL** (`.jxl`), **PSD** (`.psd`, flattened 8-bit RGB/RGBA; no `.psb`, 16-bit, or ZIP layers), **SVG** (`.svg`), **JPEG 2000** (`.jp2` / `.j2k` / `.j2c`), **PCX** (`.pcx`), and **AVIF** (`.avif` / `.avifs`). Every path validates magic bytes, enforces pre-decode dimension/pixel/memory limits, and contains decoder panics; automatic **EXIF orientation** correction and non-crashing errors for corrupted, empty, fake, or oversized inputs apply to the built-in formats.
-- **Format limits & honest boundaries**: AVIF accepts only a single reduced still-picture sequence header with strict size-delimited OBU framing; JPEG XL applies conservative working-set limits to all encodings, including Modular/lossless (VarDCT 32 B/px, Modular 24 B/px, 32 B/px fallback), plus decoded output-buffer headroom. **HEIC/HEIF** pixels are not decoded in-process and no HEVC soft decoder is bundled — on Windows a WIC runtime probe reports whether the Microsoft HEIF Decoder extension is installed and returns a readable hint. RAW (`.cr2`/`.arw`/`.nef`/`.dng`), `.psb`, and `.clip` are not decoded in `v0.2.2`; RAW is planned as an optional out-of-process plugin in `v0.2.3`.
+- **19 built-in image formats + 19 camera RAW extensions**: the original 10 formats — PNG, JPEG (`.jpg` / `.jpeg`), BMP, WebP, GIF, TIFF, ICO, TGA, QOI, and PNM (via `image 0.25.10`) — nine pure-Rust decoders added in `v0.2.0` (**Radiance HDR**, **OpenEXR**, **DDS**, **JPEG XL**, **PSD**, **SVG**, **JPEG 2000**, **PCX**, and **AVIF**), plus **19 camera RAW extensions** (`.dng`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.orf`, `.rw2`, `.raf`, `.pef`, `.srw`, `.3fr`, `.erf`, `.kdc`, `.dcr`, `.mrw`, `.x3f`) decoded out-of-process by the sandboxed `rv-codec-host` binary via bundled replaceable `LibRaw 0.22.3` (`LGPL-2.1-only`, lazy-started only for RAW files, 128 MiB file cap, embedded-thumbnail fast path). Every path validates magic bytes, enforces pre-decode dimension/pixel/memory limits, and contains panics/crashes; automatic **EXIF orientation** correction and structured bilingual (`en` / `zh-CN`) errors apply across formats.
+- **Format limits & honest boundaries**: AVIF accepts only a single reduced still-picture sequence header with strict size-delimited OBU framing; JPEG XL applies conservative working-set limits to all encodings, including Modular/lossless (VarDCT 32 B/px, Modular 24 B/px, 32 B/px fallback), plus decoded output-buffer headroom. **HEIC/HEIF** pixels are not decoded in-process and no HEVC soft decoder is bundled — on Windows a WIC runtime probe reports whether the Microsoft HEIF Decoder extension is installed and returns a readable hint. `.psb` and `.clip` are not decoded in `v0.2.3`.
 - **Fast directory browsing**: Single-level directory scanning with natural filename sorting, `Left`/`Right`, `Home`/`End`, `PageUp`/`PageDown`, native `Ctrl+O` file dialog, and drag-and-drop opening.
 - **Instant File Navigator (`Enter`) with thumbnail filmstrip**: List/Grid view toggle, sorting by Name, Date, Size, or Type, and quick jump, plus a bounded top filmstrip backed by an isolated 64 MiB `ThumbnailPool` (160x120 fitted thumbnails, click-to-select synchronization, file-stamp cache invalidation on hot replacement).
 - **Meta Information dialog**: read-only categorized modal opened from the EXIF overlay's third document button or the context menu; lists file, image, capture/EXIF, and copyright/notes fields (bit depth, pixel format, color space, orientation, lens, exposure program, metering, flash, white balance, artist, copyright, GPS when present) and offers one-click **Copy All**.
-- **Optional same-name paired-file grouping**: off by default (`group_paired_files`); when enabled pairs same-directory same-stem `RAW+JPG` and `PSD+CLIP` files, shows lightweight group badges in the navigator and EXIF overlay, marks `.clip` companions as not previewable, and lists every affected member in delete confirmation while deleting only the displayed primary image and preserving companion RAW/`.clip` files.
+- **Optional same-name paired-file grouping (`JPEG First` / `RAW First`)**: off by default (`group_paired_files`); when enabled pairs same-directory same-stem `RAW+JPG` and `PSD+CLIP` files, lets you pick `JPEG First` or `RAW First` under **Settings → View & Input**, shows lightweight group badges in the navigator and EXIF overlay, marks `.clip` companions as not previewable, and lists every affected member in delete confirmation while deleting only the displayed primary image and preserving companion files.
 - **Bookmarks & Photo Folders**: Local bookmarks panel (`Ctrl+B`) and `Copy to Photo Folder` (`1..=20` configurable slots) with per-slot **Move** and **Open folder** actions.
 - **Navigation polish**: Top-bar `GPS` button opens the current photo's EXIF coordinates in OpenStreetMap; a draggable bottom **Scrubber** jumps across large folders; the Sort panel adds `Date taken` / `Date created` ascending and descending (images without a date sort last).
 
@@ -96,10 +96,10 @@
 ### Deployment, CLI, Updates & Privacy
 - **Three Windows modes**: Per-User default installer (no UAC), Per-Machine installer (optional), and portable `.zip` (`portable.flag`) — installed and portable copies coexist without mixing state.
 - **Dual executables**: `rookieview.exe` (GUI subsystem, no console flash on Explorer launch) + `rookieview-cli.exe` (console subsystem companion for scripted `--version` capture and exit-code forwarding).
-- **Privacy-first diagnostics & updates**: Zero telemetry; default log redaction (`<redacted>.<ext>`), rotating logs (`5 MiB × 5`), and standalone `crash-*.log` reports (`--debug-log` only elevates `rv_*` targets); HTTPS dual-channel (`Stable` / `Preview`) update checker with 24h cooldown and `Skip Version`.
-- **Ed25519-signed in-app updates (Windows)**: Fail-Closed signature verification of `channels.json.sig`, per-hop HTTPS host allow-list, exact size + SHA-256 checks, streaming progress/cancel, `UpdateMode` four-level automation (default `CheckOnly`, with 1h → 6h → 24h failure backoff), silent installer updates (`/CURRENTUSER` / `/ALLUSERS`) and portable whitelist rename-swap via `rookieview-updater.exe` with rollback; Per-Machine exit-time auto-apply downgrades to a prompt instead of popping UAC.
+- **Privacy-first diagnostics & updates**: Zero telemetry; default log redaction (`<redacted>.<ext>`), daily + 5 MiB rotating logs keeping 14 files (`rookieview.log`), standalone `crash-*.log` reports, and one-click local export of a sanitized diagnostics `.zip` bundle under **Settings → Diagnostics** (`--debug-log` only elevates `rv_*` targets); HTTPS dual-channel (`Stable` / `Preview`) update checker with 24h cooldown and `Skip Version`.
+- **Ed25519-signed in-app updates (Windows)**: Fail-Closed signature verification of `channels.json.sig`, per-hop HTTPS host allow-list, exact size + SHA-256 checks, streaming progress/cancel, `UpdateMode` four-level automation (default `CheckOnly`, with 1h → 6h → 24h failure backoff), silent installer updates (`/CURRENTUSER` / `/ALLUSERS`) and portable whitelist rename-swap via `rookieview-updater.exe` with rollback (`v0.2.2 → v0.2.3` portable copies need a one-time manual update because `rv-codec-host.exe` and `raw_r.dll` were added to the whitelist); Per-Machine exit-time auto-apply downgrades to a prompt instead of popping UAC.
 - **Bilingual What's New**: Embedded offline `release-notes/vX.Y.Z.json` highlights in English/Simplified Chinese shown in the update dialog and once after an upgrade (modal on empty/`--post-update` launch, non-blocking banner when launched with an image; fresh installs never see it).
-- **Windows shell integration (installer tasks)**: Classic `RookieView >` cascading context menu for files and folders, plus `Open with` / Default Apps candidate registration for all 19 built-in formats (19 ProgIDs, 28 extension aliases; 12 new extensions and 9 new ProgIDs added in `v0.2.0`) — never changes your current default apps, fully removed on uninstall, and portable builds never write the registry. `.psb`, RAW, `.clip`, and HEIC/HEIF are not registered.
+- **Windows shell integration (installer tasks)**: Classic `RookieView >` cascading context menu for files and folders, plus `Open with` / Default Apps candidate registration for all 19 built-in formats and 19 camera RAW extensions (`RookieView.Image.raw`, totaling 20 ProgIDs and 47 extension aliases) — never changes your current default apps, fully removed on uninstall, and portable builds never write the registry. `.psb`, `.clip`, and HEIC/HEIF are not registered.
 
 > Full changelog: [CHANGELOG.md](CHANGELOG.md).
 
@@ -107,11 +107,10 @@
 
 ## Roadmap (Planned Features)
 
-`v0.2.2` delivers UI resource-lifecycle fixes and the deep-module refactor on top of `v0.2.1`. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
+`v0.2.3` delivers bundled replaceable `LibRaw 0.22.3` out-of-process RAW decoding, `RawFirst` grouping, daily + 5 MiB × 14 log rotation, one-click sanitized diagnostics export, and structured bilingual error localization on top of `v0.2.2`. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
-| **`v0.2.3`** | Optional Native RAW Plugin | Optional out-of-process `LibRaw` plugin package for RAW files (isolated process, native license notices, plugin directory hardening) and synchronized `GroupingPreference::RawFirst` UI |
 | **`v0.3.0`** | Image Effects, Color & HDR | `Image` panel (interpolation selector, soften/sharpen, invert/gamma/brightness/grayscale/sepia, stretch small, fit W/H), `Zoom` panel (`Ctrl+K` lock, scroll lock), `lcms2` ICC & `HDR Settings` panel |
 | **`v0.4.0`** | Archives & Webtoon | Direct archive viewing (ZIP/CBZ/7Z/RAR… + nested/passwords), Webtoon vertical scroll + floating Minimap, archive/folder sort options, optional archive associations |
 | **`v0.5.0`** | File Ops & Slideshow Polish | In-app context-menu quick icons, clipboard copy/paste, rename, reveal in Explorer, external editor (`Ctrl+E`), Slideshow intervals (`Ctrl+1~9`)/repeat/random/transitions |
@@ -125,8 +124,8 @@
 
 - **Requirements**: Windows 10 / Windows 11 (`x86_64`) with **Microsoft Visual C++ 2015–2022 Redistributable (x64)** (`VCRUNTIME140.dll`); setup detects missing runtime and guides you to Microsoft's official download page.
   - *Why dynamic CRT (`/MD`)?* Most Windows PCs already have it installed, and keeping `/MD` avoids cross-DLL heap conflicts with the MSVC runtime toolchain and any future out-of-process native plugin companion binaries.
-- **Installer** (`RookieView-v0.2.0-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall, and upgrades `v0.1.4` installations in place with config preserved. **Shell integration** tasks (enabled by default) add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate for 19 built-in formats (28 extension aliases); existing default associations are never taken over. The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
-- **Portable** (`RookieView-v0.2.0-win-x64.zip`): Unzip anywhere; ships with `portable.flag` and `rookieview-updater.exe` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries.
+- **Installer** (`RookieView-v0.2.3-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall, and upgrades previous installations in place with config preserved. **Shell integration** tasks (enabled by default) add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate for 20 formats (47 extension aliases, including 19 camera RAW extensions); existing default associations are never taken over. The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
+- **Portable** (`RookieView-v0.2.3-win-x64.zip`): Unzip anywhere; ships with `portable.flag`, `rookieview-updater.exe`, `rv-codec-host.exe`, and `raw_r.dll` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries. (Note: `v0.2.2` portable users need a one-time manual download to `v0.2.3`; `v0.2.3+` portable updates seamlessly in-app.)
 - **Scripted version check**: Use `rookieview-cli.exe --version`.
 
 Full directory layout, log redaction rules, and uninstall behavior: [docs/guides/installation-and-data.md](docs/guides/installation-and-data.md).
@@ -152,7 +151,13 @@ On Windows, run the repository verification script (loads MSVC `vcvars64.bat` au
 .\scripts\ci\local-check.ps1
 ```
 
-This runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`, `cargo test --workspace --locked`, and `cargo build --release -p rv-app --locked`.
+This runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`, `cargo test --workspace --locked`, and `cargo build --release -p rv-app --locked`. To also build the bundled `LibRaw 0.22.3` dynamic library and isolated codec host:
+
+```powershell
+.\scripts\native\build-libraw.ps1
+# Then build rv-codec-host via MSVC vcvars64.bat + nasm-2.16.03 on PATH:
+cargo build --release -p rv-app -p rv-codec-host --locked
+```
 
 Dependency license and advisory audit:
 

@@ -72,6 +72,22 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
+      - name: Cache bundled LibRaw 0.22.3
+        id: cache-libraw
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/native-libraw
+          key: ${{ runner.os }}-libraw-${{ hashFiles('scripts/native/build-libraw.ps1', 'native/THIRD_PARTY_NATIVE.json') }}
+
+      - name: Build bundled LibRaw 0.22.3 (raw_r.dll)
+        shell: pwsh
+        env:
+          LIBRAW_CACHE_HIT: ${{ steps.cache-libraw.outputs.cache-hit }}
+        run: |
+          if ($env:LIBRAW_CACHE_HIT -ne 'true' -or -not (Test-Path -LiteralPath 'target/native-libraw/raw_r.dll' -PathType Leaf)) {
+            ./scripts/native/build-libraw.ps1
+          }
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -82,7 +98,7 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build release app
-        run: cargo build --release -p rv-app --locked
+        run: cargo build --release -p rv-app -p rv-codec-host --locked
 
   linux-x64:
     name: Linux x64
@@ -155,6 +171,21 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
+      - name: Cache bundled LibRaw 0.22.3
+        id: cache-libraw
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: target/native-libraw
+          key: ${{ runner.os }}-libraw-${{ hashFiles('scripts/native/build-libraw.sh', 'native/THIRD_PARTY_NATIVE.json') }}
+
+      - name: Build bundled LibRaw 0.22.3 (libraw_r.so)
+        env:
+          LIBRAW_CACHE_HIT: ${{ steps.cache-libraw.outputs.cache-hit }}
+        run: |
+          if [ "${LIBRAW_CACHE_HIT:-}" != "true" ] || [ ! -f target/native-libraw/libraw_r.so ]; then
+            ./scripts/native/build-libraw.sh
+          fi
+
       - name: Check formatting
         run: cargo fmt --all -- --check
 
@@ -165,7 +196,7 @@ jobs:
         run: cargo test --workspace --locked
 
       - name: Build release app
-        run: cargo build --release -p rv-app --locked
+        run: cargo build --release -p rv-app -p rv-codec-host --locked
 
   compliance:
     name: License & Advisory Gate

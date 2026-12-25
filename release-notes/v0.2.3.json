@@ -1,0 +1,40 @@
+{
+  "version": "0.2.3",
+  "published_at": "2026-12-25T00:00:00Z",
+  "en": {
+    "added": [
+      "Added out-of-process camera RAW decoding via bundled replaceable LibRaw 0.22.3 (LGPL-2.1-only) inside the sandboxed rv-codec-host process, supporting 19 camera RAW extensions (.dng, .cr2, .cr3, .nef, .nrw, .arw, .srf, .sr2, .orf, .rw2, .raf, .pef, .srw, .3fr, .erf, .kdc, .dcr, .mrw, .x3f) along with Windows installer Open with and context menu registration (RookieView.Image.raw).",
+      "Added RAW-first (RawFirst) preference for paired RAW+JPEG grouping under Settings -> View & Input, updating navigator collapse badges and grouped delete confirmations.",
+      "Added one-click local export of a sanitized diagnostics bundle (.zip) under Settings -> Diagnostics (environment summary, sanitized config, and recent logs/crash reports; zero network upload)."
+    ],
+    "changed": [
+      "Upgraded regular local log rotation (rookieview.log) to daily + 5 MiB dual-criterion rotation keeping up to 14 files.",
+      "Structured image decode/I/O errors (ImageErrorKind) with full English and Simplified Chinese Fluent localization, removing English technical details from the Chinese UI.",
+      "Portable v0.2.2 -> v0.2.3 one-time manual update notice: because v0.2.2's older portable update whitelist does not include the newly added rv-codec-host.exe and raw_r.dll, v0.2.2 portable copies require a one-time manual update from the Releases page; Windows installer upgrades and portable upgrades from v0.2.3 -> v0.2.4+ support seamless in-app updates.",
+      "Bumped workspace and Windows installer version to 0.2.3 and distributed LibRaw-0.22.3.tar.gz source alongside release artifacts."
+    ],
+    "fixed": [
+      "Refined Linux trash::Error classification to distinguish missing trash support (TrashUnsupported) from general I/O failures.",
+      "Added headless regression coverage verifying that deleting an image while a slideshow is active immediately stops the slideshow.",
+      "Contained LibRaw child-process crashes, timeouts, and malformed RAW/IPC inputs inside rv-codec-host without affecting the main viewer process."
+    ]
+  },
+  "zh-CN": {
+    "added": [
+      "主包随附可替换的 LibRaw 0.22.3（LGPL-2.1-only）动态库，并通过独立进程隔离沙箱 rv-codec-host 原生支持 19 种主流相机 RAW 格式（.dng、.cr2、.cr3、.nef、.nrw、.arw、.srf、.sr2、.orf、.rw2、.raf、.pef、.srw、.3fr、.erf、.kdc、.dcr、.mrw、.x3f），同时在 Windows 安装器中增量注册 Open with 候选与右键菜单（RookieView.Image.raw）。",
+      "在「设置 → 查看与交互」新增 RAW+JPEG 分组的「RAW 优先（RawFirst）」偏好设置，联动导航器分组折叠徽章与删除确认清单。",
+      "在「设置 → 诊断」新增一键导出脱敏诊断包（.zip），在纯本地打包环境摘要、脱敏配置与最近日志/崩溃报告（零网络上传）。"
+    ],
+    "changed": [
+      "常规本地日志（rookieview.log）升级为按日 + 5 MiB 双维度轮转且保留 14 份历史文件。",
+      "解码与 I/O 错误全量结构化（ImageErrorKind）并接入中英双语 Fluent 本地化，消除中文界面下的英文技术错误详情。",
+      "便携版 v0.2.2 → v0.2.3 一次性手动更新说明：由于 v0.2.2 旧版便携自更新白名单不含新增的 rv-codec-host.exe 与 raw_r.dll，v0.2.2 便携版需从 Releases 页面手动覆盖更新一次；Windows 安装版升级及 v0.2.3 → v0.2.4+ 便携版升级均支持应用内无缝更新。",
+      "工作区与 Windows 安装器版本升至 0.2.3，并在 GitHub Release 同页随附 LibRaw-0.22.3.tar.gz 对应源码包。"
+    ],
+    "fixed": [
+      "细化 Linux 回收站 trash::Error 分类，准确区分回收站不可用（TrashUnsupported）与普通 I/O 错误。",
+      "补齐激活幻灯片时触发删除操作立即停止幻灯片的无头回归测试覆盖。",
+      "在 rv-codec-host 沙箱内隔离 LibRaw 子进程崩溃、超时与畸形 RAW/IPC 输入，确保主界面进程安全。"
+    ]
+  }
+}

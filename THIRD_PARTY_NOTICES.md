@@ -1,5 +1,5 @@
 # Third-Party Notices
-This document lists the third-party Rust crates and bundled assets used by **RookieView (`v0.2.0`)**, verified directly from `Cargo.lock` via `cargo metadata --locked` and `cargo tree --locked` on **2026-12-21**. Full verbatim copyright, `NOTICE`, and license texts are collected in [`THIRD_PARTY_LICENSES.txt`](./THIRD_PARTY_LICENSES.txt) (regenerated via `python3 scripts/release/generate-third-party-licenses.py`).
+This document lists the third-party Rust crates, bundled assets, and bundled native dynamic libraries used by **RookieView (`v0.2.3`)**, verified directly from `Cargo.lock` via `cargo metadata --locked` and `cargo tree --locked` on **2026-12-25** and [`native/THIRD_PARTY_NATIVE.json`](./native/THIRD_PARTY_NATIVE.json). Full verbatim copyright, `NOTICE`, and license texts are collected in [`THIRD_PARTY_LICENSES.txt`](./THIRD_PARTY_LICENSES.txt) (regenerated via `python3 scripts/release/generate-third-party-licenses.py`).
 ## Verification & Reproducibility
 You can reproduce and audit the exact dual-platform dependency and license inventory from the repository root using:
 ```powershell
@@ -13,8 +13,9 @@ cargo tree --locked --target x86_64-unknown-linux-gnu -e normal,build --prefix n
 cargo metadata --format-version 1 --locked
 ```
 ### Summary & Dual-Platform License Compliance Audit
-- **Workspace crates**: `5` (`rv-app`, `rv-core`, `rv-image`, `rv-render`, `rv-ui`, all `0.2.0`, `GPL-3.0-only`).
-- **Direct third-party crates**: `31` across `rv-app`, `rv-image`, `rv-render`, and `rv-ui` (including `rv-app` build-dependency `embed-resource` and Windows-only `windows-sys`; `rv-core` remains pure `std` with **0** third-party crates).
+- **Workspace crates**: `6` (`rv-app`, `rv-codec-host`, `rv-core`, `rv-image`, `rv-render`, `rv-ui`, all `0.2.3`, `GPL-3.0-only`).
+- **Direct third-party crates**: `32` across `rv-app`, `rv-codec-host`, `rv-image`, `rv-render`, and `rv-ui` (including `rv-app` build-dependency `embed-resource`, Windows-only `windows-sys`, and Unix-only `libc`; `rv-core` remains pure `std` with **0** third-party crates).
+- **Bundled native dynamic libraries**: `1` (`LibRaw 0.22.3` under elected `LGPL-2.1-only`, runtime-loaded via `dlopen` / `LoadLibraryExW` inside the isolated `rv-codec-host` process, user-replaceable `raw_r.dll` / `libraw_r.so`, zero compile-time static linking; corresponding source archive `LibRaw-0.22.3.tar.gz` is distributed alongside GitHub Releases).
 - **Windows x64 (`x86_64-pc-windows-msvc`) built third-party crates**: **407** (`0` unspecified licenses, `0` copyleft-only GPL/LGPL/AGPL, `0` active `tokio`).
 - **Linux x64 (`x86_64-unknown-linux-gnu`) built third-party crates**: **447** (`0` unspecified licenses, `0` copyleft-only GPL/LGPL/AGPL, `0` active `tokio`).
 - **Full cross-platform `Cargo.lock` inventory**: **676** third-party crates (`0` unspecified).
@@ -26,6 +27,14 @@ cargo metadata --format-version 1 --locked
 | Lucide UI icons (`*.svg`) | `assets/icons/ui/*.svg` | Lucide Contributors, `https://github.com/lucide-icons/lucide` (official `icons/` SVGs from `main`, fetched 2026-12-19) | `ISC` (Feather-derived icons also carry Feather's `MIT` notice; `Copyright (c) 2026 Lucide Icons and Contributors`; verbatim text in [`assets/icons/ui/LICENSE-lucide.txt`](./assets/icons/ui/LICENSE-lucide.txt) and [`THIRD_PARTY_LICENSES.txt`](./THIRD_PARTY_LICENSES.txt)) |
 
 > **Scope:** The Lucide ISC/MIT terms apply only to the SVG assets under `assets/icons/ui/` (their file headers record the original Lucide icon names). They do not cover the RookieView application as a whole, which remains licensed under `GPL-3.0-only`.
+
+## Bundled Native Dynamic Libraries
+
+| Component | Version | Elected License | Linkage & Replaceability | Manifest & License Texts |
+|:---|:---|:---|:---|:---|
+| **LibRaw** (`raw_r.dll` / `libraw_r.so`) | `0.22.3` | `LGPL-2.1-only` (elected from `(LGPL-2.1-only OR CDDL-1.0) AND BSD-3-Clause`; MIT Adobe DNG SDK excerpt in copyright notice) | Runtime dynamic loading (`LoadLibraryExW` / `dlopen`) inside the out-of-process sandbox `rv-codec-host`; zero compile-time static linking; user-replaceable shared library; built from verified upstream source with GPL Demosaic Packs (`GPL2`/`GPL3`), `RawSpeed`, `OpenMP`, `LCMS2`, `JasPer`, `DNGSDK`, `ZLIB`, and `JPEG` disabled | [`native/THIRD_PARTY_NATIVE.json`](./native/THIRD_PARTY_NATIVE.json) · [`LibRaw-0.22.3-COPYRIGHT`](./native/licenses/LibRaw-0.22.3-COPYRIGHT) · [`LibRaw-0.22.3-LICENSE.LGPL`](./native/licenses/LibRaw-0.22.3-LICENSE.LGPL) · [`THIRD_PARTY_LICENSES.txt`](./THIRD_PARTY_LICENSES.txt) |
+
+> **LGPL-2.1 §6 Replaceability & Corresponding Source:** `rv-codec-host` dynamically loads `raw_r.dll` (Windows) or `libraw_r.so` (Linux) from the application directory at runtime, allowing users to replace the dynamic library with a compatible `LibRaw` build. The exact corresponding source archive (`LibRaw-0.22.3.tar.gz`, SHA-256 `7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c`, upstream `https://github.com/LibRaw/LibRaw/archive/refs/tags/0.22.3.tar.gz`) is published alongside every RookieView GitHub Release.
 
 ## Direct Third-Party Dependencies
 | Crate | Version | SPDX License | Used By | Repository / Homepage |
@@ -44,6 +53,7 @@ cargo metadata --format-version 1 --locked
 | `image` | `0.25.10` | `MIT OR Apache-2.0` | `rv-image`, `rv-ui` | [https://github.com/image-rs/image](https://github.com/image-rs/image) |
 | `jxl-oxide` | `0.12.6` | `MIT OR Apache-2.0` | `rv-image` | [https://github.com/tirr-c/jxl-oxide.git](https://github.com/tirr-c/jxl-oxide.git) |
 | `kamadak-exif` | `0.6.2` | `BSD-2-Clause` | `rv-image` | [https://github.com/kamadak/exif-rs](https://github.com/kamadak/exif-rs) |
+| `libc` | `0.2.191` | `MIT OR Apache-2.0` | `rv-codec-host` (Unix) | [https://github.com/rust-lang/libc](https://github.com/rust-lang/libc) |
 | `log` | `0.4.35` | `MIT OR Apache-2.0` | `rv-app`, `rv-ui` | [https://github.com/rust-lang/log](https://github.com/rust-lang/log) |
 | `pcx` | `0.2.5` | `MIT OR Apache-2.0 OR WTFPL` | `rv-image` | [https://github.com/kryptan/pcx](https://github.com/kryptan/pcx) |
 | `psd` | `0.3.5` | `MIT/Apache-2.0` | `rv-image` | [https://github.com/chinedufn/psd](https://github.com/chinedufn/psd) |
@@ -59,7 +69,7 @@ cargo metadata --format-version 1 --locked
 | `ureq` | `3.6.0` | `MIT OR Apache-2.0` | `rv-app` | [https://github.com/algesten/ureq](https://github.com/algesten/ureq) |
 | `url` | `2.5.9` | `MIT OR Apache-2.0` | `rv-app` | [https://github.com/servo/rust-url](https://github.com/servo/rust-url) |
 | `wgpu` | `31.0.1` | `MIT OR Apache-2.0` | `rv-render` | [https://github.com/gfx-rs/wgpu](https://github.com/gfx-rs/wgpu) |
-| `windows-sys` | `0.61.2` | `MIT OR Apache-2.0` | `rv-app` (Windows) | [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs) |
+| `windows-sys` | `0.61.2` | `MIT OR Apache-2.0` | `rv-app`, `rv-codec-host` (Windows) | [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs) |
 | `zip` | `9.10.0` | `MIT` | `rv-app` | [https://github.com/zip-rs/zip2](https://github.com/zip-rs/zip2) |
 
 ## License Distribution

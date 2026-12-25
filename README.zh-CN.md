@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.2.2-blue" alt="Version v0.2.2" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.2.3-blue" alt="Version v0.2.3" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** 旨在提供一个启动快、渲染锐利、键盘优先、零遥测的开源本地看图器，长期功能基线对标 **BandiView v8.06 Professional**（`Build 35311`，详见 [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)）。
 
 - **作者**：`CodingRookie98` · **官方仓库**：[https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **项目阶段**：`v0.2.0`（Windows x64 功能小版本；遵循 SemVer `0.x.0` 持续演进，成熟后发布 `1.0.0`）
+- **项目阶段**：`v0.2.3`（Windows x64 功能版本；遵循 SemVer `0.x.0` 持续演进，成熟后发布 `1.0.0`）
 
 ---
 
@@ -57,21 +57,21 @@
 
 | 平台 | 状态 | 说明 |
 | :--- | :---: | :--- |
-| **Windows 10 / 11 (`x86_64`)** | **主力支持** | 默认 Per-User 安装版、绿色便携版、CLI 伴随程序、19 种内置图像格式与 Shell 关联均已实测通过 |
+| **Windows 10 / 11 (`x86_64`)** | **主力支持** | 默认 Per-User 安装版、绿色便携版、CLI 伴随程序、19 种内置格式 + 19 种相机 RAW 格式（`rv-codec-host` + `LibRaw 0.22.3`）与 Shell 关联均已实测通过 |
 | **Linux (`x86_64`)** | **暂缓 / 实验性** | `v0.2.0` **暂不提供官方 Linux 支持**；编译、测试、`cargo-deny`、fuzz 冒烟与 XDG 安装脚本（K1/K2）已通过 WSL2 验证，但 **GUI 视觉与交互验收（K3）已暂缓豁免**（跟踪项：`BL-024`） |
 | **macOS** | **暂未支持** | 暂无实测设备，仅保持核心模块（`rv-core` / `rv-image`）纯 Rust 零平台污染 |
 
 ---
 
-## 已实现功能（`v0.2.0`）
+## 已实现功能（`v0.2.3`）
 
 ### 图像解码与浏览
-- **19 种内置图像格式解码**：原有 10 种格式 —— PNG、JPEG（`.jpg` / `.jpeg`）、BMP、WebP、GIF、TIFF、ICO、TGA、QOI、PNM（基于 `image 0.25.10`）—— 加上 `v0.2.0` 新增的 9 个纯 Rust 解码器：**Radiance HDR**（`.hdr`）、**OpenEXR**（`.exr`，非 deep RGB）、**DDS**（`.dds`，BC1/BC3/BC5 子集）、**JPEG XL**（`.jxl`）、**PSD**（`.psd`，扁平化 8-bit RGB/RGBA；不支持 `.psb`、16-bit 或 ZIP 层）、**SVG**（`.svg`）、**JPEG 2000**（`.jp2` / `.j2k` / `.j2c`）、**PCX**（`.pcx`）与 **AVIF**（`.avif` / `.avifs`）。每条解码路径均做魔数校验、解码前尺寸/像素/内存限额与 panic 隔离；内置格式同时具备自动 **EXIF 方向**修正以及对损坏/空/伪造/超限文件的非崩溃错误保护。
-- **格式边界（如实披露）**：AVIF 仅接受严格 size-delimited OBU framing 的单序列头 reduced 静帧；JPEG XL 对所有编码（含 Modular/lossless）统一适用保守工作集上限（VarDCT 32 B/px、Modular 24 B/px，回退 32 B/px）及解码输出缓冲余量。**HEIC/HEIF** 暂不在进程内解码像素，也不内置 HEVC 软解 —— Windows 上通过 WIC 运行时探测检测系统是否安装 Microsoft HEIF 解码扩展，并返回清晰可读的提示。`v0.2.2` 不解码 RAW（`.cr2`/`.arw`/`.nef`/`.dng`）、`.psb` 与 `.clip`；RAW 计划在 `v0.2.3` 以可选的进程外插件形式提供。
+- **19 种内置图像格式 + 19 种相机 RAW 格式**：原有 10 种格式 —— PNG、JPEG（`.jpg` / `.jpeg`）、BMP、WebP、GIF、TIFF、ICO、TGA、QOI、PNM（基于 `image 0.25.10`）—— 加上 `v0.2.0` 新增的 9 个纯 Rust 解码器（**Radiance HDR**、**OpenEXR**、**DDS**、**JPEG XL**、**PSD**、**SVG**、**JPEG 2000**、**PCX**、**AVIF**），以及 `v0.2.3` 主包随附可替换 `LibRaw 0.22.3`（`LGPL-2.1-only`）与独立隔离沙箱 `rv-codec-host` 支持的 **19 种主流相机 RAW 格式**（`.dng`、`.cr2`、`.cr3`、`.nef`、`.nrw`、`.arw`、`.srf`、`.sr2`、`.orf`、`.rw2`、`.raf`、`.pef`、`.srw`、`.3fr`、`.erf`、`.kdc`、`.dcr`、`.mrw`、`.x3f`；按需懒启动、128 MiB 单文件上限、优先内嵌缩略图快速路径）。每条解码路径均做魔数校验、解码前尺寸/像素/内存限额与崩溃/panic 隔离；全格式具备自动 **EXIF 方向**修正以及全量结构化双语（`en` / `zh-CN`）错误本地化提示。
+- **格式边界（如实披露）**：AVIF 仅接受严格 size-delimited OBU framing 的单序列头 reduced 静帧；JPEG XL 对所有编码（含 Modular/lossless）统一适用保守工作集上限（VarDCT 32 B/px、Modular 24 B/px，回退 32 B/px）及解码输出缓冲余量。**HEIC/HEIF** 暂不在进程内解码像素，也不内置 HEVC 软解 —— Windows 上通过 WIC 运行时探测检测系统是否安装 Microsoft HEIF 解码扩展，并返回清晰可读的提示。`v0.2.3` 不解码 `.psb` 与 `.clip`。
 - **高速同目录浏览**：单层目录扫描与自然文件名排序，支持 `Left`/`Right`、`Home`/`End`、`PageUp`/`PageDown`、`Ctrl+O` 原生文件对话框与拖拽打开。
 - **即时文件导航器（`Enter`）与顶部缩略图胶片条**：支持列表/网格双视图切换，按名称/日期/大小/类型排序与快速跳转；新增由独立 64 MiB `ThumbnailPool` 驱动的有界顶部胶片条（160×120 等比缩略图、点击同步选中、文件热替换后按文件戳自动失效缓存）。
 - **元数据信息弹窗**：只读分类模态框，可从 EXIF 浮层第 3 个文档按钮或右键菜单打开；按文件、图像、拍摄/EXIF、版权与备注列出字段（位深、像素格式、色彩空间、方向、镜头、曝光程序、测光、闪光灯、白平衡、作者、版权、GPS 等），支持一键**复制全部**。
-- **可选同名文件分组**：默认关闭（`group_paired_files`）；开启后按目录与同名主干配对 `RAW+JPG` 与 `PSD+CLIP`，在导航器与 EXIF 浮层显示轻量组标签，明确标注 `.clip` 伴生文件暂不支持预览，并在删除确认框中列出全部同组受影响文件 —— 实际仅删除主显示图片，RAW/`.clip` 等伴生文件安全保留。
+- **可选同名文件分组（`JPEG 优先` / `RAW 优先`）**：默认关闭（`group_paired_files`）；开启后按目录与同名主干配对 `RAW+JPG` 与 `PSD+CLIP`，可在**设置 → 查看与交互**切换 `JPEG 优先` 或 `RAW 优先`，在导航器与 EXIF 浮层显示轻量组标签，明确标注 `.clip` 伴生文件暂不支持预览，并在删除确认框中列出全部同组受影响文件 —— 实际仅删除主显示图片，伴生文件安全保留。
 - **书签与照片文件夹**：`Ctrl+B` 本地书签面板，以及 `1..=20` 可配置槽位的「复制到照片文件夹（Copy to Photo Folder）」，每个槽位新增 **Move（移动）** 与 **Open（打开目标文件夹）**。
 - **导航细节补齐**：顶栏 `GPS` 按钮用当前图 EXIF 坐标打开 OpenStreetMap；底部可拖拽 **Scrubber** 进度条便于大目录快速跳转；排序面板新增 `Date taken`（拍摄日期）/ `Date created`（创建日期）升降序（无日期项排在最后）。
 
@@ -96,10 +96,10 @@
 ### 部署、CLI、更新与隐私
 - **三种 Windows 部署模式**：Per-User 默认安装（免 UAC）、Per-Machine 全机安装（可选）、绿色便携版（`portable.flag`），安装版与便携版完全隔离、互不干扰。
 - **双可执行程序**：主程序 `rookieview.exe`（GUI 子系统，双击启动无控制台黑框）+ 伴随命令行 `rookieview-cli.exe`（控制台子系统，用于脚本可靠捕获 `--version` 与退出码）。
-- **隐私优先本地诊断与更新**：纯本地运行、零遥测；默认日志路径脱敏（`<redacted>.<ext>`），支持 `5 MiB × 5` 轮转与崩溃报告（`crash-*.log`，`--debug-log` 仅放开 `rv_*` 目标）；HTTPS 双频道（`Stable` / `Preview`）更新提示（带 24h 冷却与跳过版本）。
-- **Ed25519 签名应用内更新（Windows）**：对 `channels.json.sig` 进行 Fail-Closed 验签、逐跳 HTTPS 域名白名单校验、精确大小与 SHA-256 校验、流式进度与取消；`UpdateMode` 四档自动化（默认 `CheckOnly`，失败按 1h → 6h → 24h 退避），安装版静默更新（`/CURRENTUSER` / `/ALLUSERS`），便携版通过 `rookieview-updater.exe` 执行白名单 rename-swap 并支持自动回滚；Per-Machine 安装的退出自动应用自动降级为提示，不弹出 UAC。
+- **隐私优先本地诊断与更新**：纯本地运行、零遥测；默认日志路径脱敏（`<redacted>.<ext>`），支持按日 + 5 MiB 双维度轮转且保留 14 份（`rookieview.log`）与崩溃报告（`crash-*.log`，`--debug-log` 仅放开 `rv_*` 目标），并在**设置 → 诊断**提供一键导出脱敏诊断包（`.zip`）；HTTPS 双频道（`Stable` / `Preview`）更新提示（带 24h 冷却与跳过版本）。
+- **Ed25519 签名应用内更新（Windows）**：对 `channels.json.sig` 进行 Fail-Closed 验签、逐跳 HTTPS 域名白名单校验、精确大小与 SHA-256 校验、流式进度与取消；`UpdateMode` 四档自动化（默认 `CheckOnly`，失败按 1h → 6h → 24h 退避），安装版静默更新（`/CURRENTUSER` / `/ALLUSERS`），便携版通过 `rookieview-updater.exe` 执行白名单 rename-swap 并支持自动回滚（`v0.2.2 → v0.2.3` 便携版因白名单新增 `rv-codec-host.exe` 与 `raw_r.dll` 需从 Releases 页手动覆盖升级一次）；Per-Machine 安装的退出自动应用自动降级为提示，不弹出 UAC。
 - **双语 What's New**：编译期内嵌离线 `release-notes/vX.Y.Z.json` 中英双语亮点，在更新弹窗与升级后首次启动展示一次（空屏 / `--post-update` 启动弹出窗口，带图片参数启动仅显示非阻塞顶部提示条；全新安装不弹出）。
-- **Windows Shell 集成（安装器任务）**：为文件与文件夹提供经典 `RookieView >` 级联右键菜单，并把 RookieView 注册为全部 19 种内置格式（19 个 ProgID、28 个扩展名别名；`v0.2.0` 增量新增 12 个扩展名与 9 个 ProgID）的 `Open with` / 默认应用候选——**不改变现有默认应用**，卸载完整清理，便携版不写注册表。`.psb`、RAW、`.clip` 与 HEIC/HEIF 不注册。
+- **Windows Shell 集成（安装器任务）**：为文件与文件夹提供经典 `RookieView >` 级联右键菜单，并把 RookieView 注册为全部 19 种内置格式及 19 种相机 RAW 格式（20 个 ProgID、47 个扩展名别名，含 `RookieView.Image.raw`）的 `Open with` / 默认应用候选——**不改变现有默认应用**，卸载完整清理，便携版不写注册表。`.psb`、`.clip` 与 HEIC/HEIF 不注册。
 
 > 完整版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -107,11 +107,10 @@
 
 ## 规划中功能（Roadmap）
 
-`v0.2.2` 在 `v0.2.1` 之上交付 UI 资源生命周期修复与深模块架构重构；以下能力**尚未实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
+`v0.2.3` 在 `v0.2.2` 之上交付主包随附可替换 `LibRaw 0.22.3` 进程外 RAW 解码、`RawFirst` 分组、按日 + 5 MiB × 14 日志轮转、一键脱敏诊断包与结构化双语错误本地化；以下能力**尚未实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
 
 | 计划版本 | 阶段主题 | 规划范围 |
 | :--- | :--- | :--- |
-| **`v0.2.3`** | 可选原生 RAW 插件 | 可选进程外 `LibRaw` 插件包（独立进程隔离、原生第三方许可声明、插件目录加固）及同步上线的 `GroupingPreference::RawFirst` UI |
 | **`v0.3.0`** | 图像效果、色彩与 HDR | `Image` 控制面板（插值切换/柔化锐化/反相/伽马/亮度/灰度/棕褐/拉伸小图/适应宽高）、`Zoom` 面板（固定缩放 `Ctrl+K`/固定滚动）、`lcms2` ICC 与 `HDR Settings` 面板 |
 | **`v0.4.0`** | 压缩包与 Webtoon 漫画 | ZIP/CBZ/7Z/RAR 等压缩包直看（含嵌套/密码）、Webtoon 纵向阅读 + 右下角 Minimap 小地图、压缩包/文件夹间切换排序、可选压缩包格式关联 |
 | **`v0.5.0`** | 文件操作与幻灯片增强 | 应用内右键 7 图标快捷栏、剪贴板复制/粘贴、重命名、在资源管理器中显示、外部编辑器 `Ctrl+E`、幻灯片 `Ctrl+1~9`/重复/随机/翻页特效 |
@@ -125,8 +124,8 @@
 
 - **运行环境**：Windows 10 / Windows 11（64 位 `x86_64`），需要 **Microsoft Visual C++ 2015–2022 Redistributable (x64)**（`VCRUNTIME140.dll`）；未安装时，安装向导会主动检测并引导下载。
   - *为何暂不静态链接 CRT（`/MT`）*：绝大多数 Windows PC 已预装该运行库；保持 `/MD` 避免与 MSVC 运行库工具链及未来进程外原生插件伴随程序产生跨 DLL 堆冲突。
-- **安装向导**（`RookieView-v0.2.0-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据，并可原地升级 `v0.1.4` 且保留配置。**Shell 集成** 任务（默认启用）会添加经典 `RookieView >` 级联右键菜单，并把 RookieView 注册为 19 种内置格式（28 个扩展名别名）的 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
-- **绿色便携版**（`RookieView-v0.2.0-win-x64.zip`）：解压即用，内置 `portable.flag` 与 `rookieview-updater.exe`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。
+- **安装向导**（`RookieView-v0.2.3-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据，并可原地升级旧版且保留配置。**Shell 集成** 任务（默认启用）会添加经典 `RookieView >` 级联右键菜单，并把 RookieView 注册为 20 类格式（47 个扩展名别名，含 19 种相机 RAW）的 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
+- **绿色便携版**（`RookieView-v0.2.3-win-x64.zip`）：解压即用，内置 `portable.flag`、`rookieview-updater.exe`、`rv-codec-host.exe` 与 `raw_r.dll`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。（注：`v0.2.2` 便携版升级至 `v0.2.3` 需从 Releases 页手动覆盖一次；`v0.2.3+` 起支持应用内无缝更新。）
 - **脚本查询版本**：请调用控制台伴随程序 `rookieview-cli.exe --version`。
 
 完整目录布局、日志脱敏规则与卸载说明见：[安装、目录布局与卸载指南](docs/guides/installation-and-data.md)。
@@ -152,7 +151,13 @@ Windows 下建议使用仓库内置脚本（自动加载 MSVC `vcvars64.bat`，�
 .\scripts\ci\local-check.ps1
 ```
 
-该脚本依次执行：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`、`cargo test --workspace --locked` 和 `cargo build --release -p rv-app --locked`。
+该脚本依次执行：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`、`cargo test --workspace --locked` 和 `cargo build --release -p rv-app --locked`。如需一并构建随包分发的 `LibRaw 0.22.3` 动态库与独立解码宿主：
+
+```powershell
+.\scripts\native\build-libraw.ps1
+# 加载 MSVC vcvars64.bat 并前置 nasm-2.16.03 到 PATH 后执行：
+cargo build --release -p rv-app -p rv-codec-host --locked
+```
 
 依赖合规与公告审计：
 

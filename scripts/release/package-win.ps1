@@ -6,6 +6,8 @@
     Release SemVer version (e.g. 0.1.0 or v0.1.0).
 .PARAMETER ExePath
     Path to the compiled release executable. Defaults to target\release\rookieview.exe (or rv-app.exe).
+.PARAMETER LibRawDllPath
+    Path to the compiled LibRaw 0.22.3 dynamic library. Defaults to target\native-libraw\raw_r.dll.
 .PARAMETER OutputDir
     Directory where artifacts and SHA256SUMS.txt are written. Defaults to <repo>\dist.
 #>
@@ -15,6 +17,8 @@ param(
     [string]$Version,
 
     [string]$ExePath = "",
+
+    [string]$LibRawDllPath = "",
 
     [string]$OutputDir = ""
 )
@@ -84,6 +88,21 @@ if (-not (Test-Path -LiteralPath $UpdaterExePath -PathType Leaf)) {
     throw "Portable update helper not found at '$UpdaterExePath'. Build the rv-app package to produce all binaries."
 }
 
+$CodecHostExePath = Join-Path (Split-Path -Parent $ResolvedExePath) "rv-codec-host.exe"
+if (-not (Test-Path -LiteralPath $CodecHostExePath -PathType Leaf)) {
+    throw "Isolated RAW codec host not found at '$CodecHostExePath'. Build the rv-codec-host package before packaging."
+}
+
+if ([string]::IsNullOrWhiteSpace($LibRawDllPath)) {
+    $LibRawDllPath = Join-Path $RepoRoot "target\native-libraw\raw_r.dll"
+} elseif (-not [System.IO.Path]::IsPathRooted($LibRawDllPath)) {
+    $LibRawDllPath = Join-Path $RepoRoot $LibRawDllPath
+}
+if (-not (Test-Path -LiteralPath $LibRawDllPath -PathType Leaf)) {
+    throw "Bundled LibRaw dynamic library not found at '$LibRawDllPath'. Run scripts\native\build-libraw.ps1 or pass -LibRawDllPath explicitly."
+}
+$ResolvedLibRawDllPath = (Resolve-Path -LiteralPath $LibRawDllPath).Path
+
 $HardeningScript = Join-Path $PSScriptRoot "check-release-hardening.ps1"
 if (-not (Test-Path -LiteralPath $HardeningScript -PathType Leaf)) {
     throw "Release hardening gate script missing: '$HardeningScript'"
@@ -127,6 +146,8 @@ try {
     Copy-Item -LiteralPath $ResolvedExePath -Destination (Join-Path $StageDir "rookieview.exe") -Force
     Copy-Item -LiteralPath $CliExePath -Destination (Join-Path $StageDir "rookieview-cli.exe") -Force
     Copy-Item -LiteralPath $UpdaterExePath -Destination (Join-Path $StageDir "rookieview-updater.exe") -Force
+    Copy-Item -LiteralPath $CodecHostExePath -Destination (Join-Path $StageDir "rv-codec-host.exe") -Force
+    Copy-Item -LiteralPath $ResolvedLibRawDllPath -Destination (Join-Path $StageDir "raw_r.dll") -Force
     foreach ($doc in $ComplianceFiles) {
         Copy-Item -LiteralPath (Join-Path $RepoRoot $doc) -Destination (Join-Path $StageDir $doc) -Force
     }
@@ -162,6 +183,8 @@ if ($null -ne $IsccExe) {
         "/DRepoRoot=$RepoRoot" `
         "/DSourceExe=$ResolvedExePath" `
         "/DSourceCliExe=$CliExePath" `
+        "/DSourceCodecHostExe=$CodecHostExePath" `
+        "/DSourceLibRawDll=$ResolvedLibRawDllPath" `
         "/DOutputDir=$ResolvedOutputDir" `
         "/DOutputBaseFilename=$SetupBaseName" `
         $IssPath

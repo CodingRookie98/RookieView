@@ -15,7 +15,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$SetupPath = 'dist\RookieView-v0.2.0-win-x64-setup.exe',
+    [string]$SetupPath = 'dist\RookieView-v0.2.3-win-x64-setup.exe',
     [string]$CliExe = 'target/release/rookieview-cli.exe',
     [string]$OutFile = 'scripts/qa/out/v011-shell-registration.json',
     [ValidateRange(5000, 600000)][int]$TimeoutMs = 120000
@@ -51,7 +51,9 @@ $Formats = @(
     [pscustomobject]@{ Fmt = 'jp2';  ProgId = 'RookieView.Image.jp2';  Description = 'RookieView JPEG 2000 image';  Extensions = @('.jp2', '.j2k', '.j2c') }
     [pscustomobject]@{ Fmt = 'pcx';  ProgId = 'RookieView.Image.pcx';  Description = 'RookieView PCX image';  Extensions = @('.pcx') }
     [pscustomobject]@{ Fmt = 'avif'; ProgId = 'RookieView.Image.avif'; Description = 'RookieView AVIF image'; Extensions = @('.avif', '.avifs') }
+    [pscustomobject]@{ Fmt = 'raw';  ProgId = 'RookieView.Image.raw';  Description = 'RookieView Camera RAW image'; Extensions = @('.dng', '.cr2', '.cr3', '.nef', '.nrw', '.arw', '.srf', '.sr2', '.orf', '.rw2', '.raf', '.pef', '.srw', '.3fr', '.erf', '.kdc', '.dcr', '.mrw', '.x3f') }
 )
+$ExcludedExtensions = @('.heic', '.heif', '.psb', '.clip')
 $Aliases = New-Object System.Collections.Generic.List[object]
 foreach ($fmt in $Formats) {
     foreach ($ext in $fmt.Extensions) {
@@ -378,6 +380,8 @@ $OutPath = Resolve-RepoPath -Path $OutFile -BaseDir $RepoRoot
 $InstallDir = Join-Path ([System.IO.Path]::GetTempPath()) ('RookieView-v011-shell-qa-' + [Guid]::NewGuid().ToString('N'))
 $ExpectedExe = Join-Path $InstallDir 'rookieview.exe'
 $InstalledCliExe = Join-Path $InstallDir 'rookieview-cli.exe'
+$InstalledCodecHostExe = Join-Path $InstallDir 'rv-codec-host.exe'
+$InstalledLibRawDll = Join-Path $InstallDir 'raw_r.dll'
 $UninsExe = Join-Path $InstallDir 'unins000.exe'
 $ExpectedIcon = $ExpectedExe + ',0'
 $ExpectedCommand = '"' + $ExpectedExe + '" "%1"'
@@ -484,7 +488,7 @@ try {
 
         $failures = New-Object System.Collections.Generic.List[string]
         $InstallFilesPresent = $true
-        foreach ($file in @($ExpectedExe, $InstalledCliExe, (Join-Path $InstallDir 'unins000.exe'))) {
+        foreach ($file in @($ExpectedExe, $InstalledCliExe, $InstalledCodecHostExe, $InstalledLibRawDll, (Join-Path $InstallDir 'unins000.exe'))) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
                 $InstallFilesPresent = $false
                 Add-Failure -Failures $failures -Message ('missing installed file ' + $file)
@@ -492,7 +496,7 @@ try {
         }
         if (Test-Path -LiteralPath (Join-Path $InstallDir 'portable.flag')) { Add-Failure -Failures $failures -Message 'installer must not create portable.flag' }
         $UninstallerPresent = Test-Path -LiteralPath $UninsExe -PathType Leaf
-        Complete-Check -Id 'install.files' -Failures $failures -PassDetail 'rookieview.exe, rookieview-cli.exe, and unins000.exe installed; no portable.flag'
+        Complete-Check -Id 'install.files' -Failures $failures -PassDetail 'rookieview.exe, rookieview-cli.exe, rv-codec-host.exe, raw_r.dll, and unins000.exe installed; no portable.flag'
 
         $failures = New-Object System.Collections.Generic.List[string]
         $appSub = 'Software\Classes\Applications\rookieview.exe'
@@ -533,6 +537,19 @@ try {
             Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($capSub + '\FileAssociations') -ValueName $alias.Ext -ExpectedAny @($alias.ProgId) -Label ('Capabilities FileAssociations ' + $alias.Ext)
         }
         Complete-Check -Id 'assoc.capabilities' -Failures $failures -PassDetail ('Capabilities metadata + ' + [string]$Aliases.Count + ' FileAssociations mappings')
+
+        $failures = New-Object System.Collections.Generic.List[string]
+        foreach ($ext in $ExcludedExtensions) {
+            Test-ValueAbsent -Failures $failures -Root $script:Hkcu -SubKey 'Software\Classes\Applications\rookieview.exe\SupportedTypes' -ValueName $ext -Label ('excluded SupportedTypes ' + $ext)
+            Test-ValueAbsent -Failures $failures -Root $script:Hkcu -SubKey 'Software\RookieView\Capabilities\FileAssociations' -ValueName $ext -Label ('excluded FileAssociations ' + $ext)
+            Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey ('Software\Classes\SystemFileAssociations\' + $ext + '\shell\RookieView') -Label ('excluded SystemFileAssociations ' + $ext)
+            foreach ($owName in @(Get-RegValueNames -Root $script:Hkcu -SubKey ('Software\Classes\' + $ext + '\OpenWithProgids'))) {
+                if ($owName -like 'RookieView.*') {
+                    Add-Failure -Failures $failures -Message ('excluded OpenWithProgids ' + $ext + ' [' + $owName + ']')
+                }
+            }
+        }
+        Complete-Check -Id 'assoc.excluded_extensions' -Failures $failures -PassDetail ('excluded extensions unregistered: ' + ($ExcludedExtensions -join ', '))
 
         $failures = New-Object System.Collections.Generic.List[string]
         foreach ($alias in $Aliases) {
@@ -661,8 +678,10 @@ try {
 
         $failures = New-Object System.Collections.Generic.List[string]
         if (Test-Path -LiteralPath $ExpectedExe) { Add-Failure -Failures $failures -Message 'installed rookieview.exe still exists after uninstall' }
+        if (Test-Path -LiteralPath $InstalledCodecHostExe) { Add-Failure -Failures $failures -Message 'installed rv-codec-host.exe still exists after uninstall' }
+        if (Test-Path -LiteralPath $InstalledLibRawDll) { Add-Failure -Failures $failures -Message 'installed raw_r.dll still exists after uninstall' }
         if (Test-Path -LiteralPath $UninsExe) { Add-Failure -Failures $failures -Message 'unins000.exe still exists after uninstall' }
-        Complete-Check -Id 'uninstall.files_removed' -Failures $failures -PassDetail 'installed executables and uninstaller removed'
+        Complete-Check -Id 'uninstall.files_removed' -Failures $failures -PassDetail 'installed executables, raw_r.dll, and uninstaller removed'
 
         $beforePresence = Get-ZeroWritePresence
         $cliResult = Invoke-CliVersion -FilePath $CliFull -TimeoutMs $TimeoutMs

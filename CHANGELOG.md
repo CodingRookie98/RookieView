@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.3] - 2026-12-25
+
+Minor feature release: bundled replaceable `LibRaw 0.22.3` (`LGPL-2.1-only`) out-of-process RAW decoding, daily + 5 MiB log rotation, one-click sanitized diagnostics export, structured bilingual error localization, and delete-flow test/classification hardening. Zero new or upgraded third-party Rust crates (`deny.toml` unchanged).
+
+### Added
+
+- **Out-of-process camera RAW decoding (`BL-047`, `BL-035`)**: added isolated workspace crate `crates/rv-codec-host` (`rv-codec-host.exe` / `rv-codec-host`) with OS sandbox boundaries (Windows Job Object `KILL_ON_JOB_CLOSE` + `768 MiB` memory limit + `CREATE_NO_WINDOW`; Linux `RLIMIT_AS = 768 MiB` + `RLIMIT_CORE = 0`), bounded binary IPC (`RVCH`/`RVCR`), and hardened runtime dynamic loading of bundled replaceable `LibRaw 0.22.3` (`raw_r.dll` / `libraw_r.so`, elected `LGPL-2.1-only`, zero extra third-party DLL dependencies). Lazy-started only for `FormatKind::Raw` (19 extensions: `.dng`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.orf`, `.rw2`, `.raf`, `.pef`, `.srw`, `.3fr`, `.erf`, `.kdc`, `.dcr`, `.mrw`, `.x3f`; 128 MiB file cap, embedded-thumbnail fast path, 15s full / 5s thumb / 2s probe timeouts). Windows installer registers `RookieView.Image.raw` and all 19 RAW extensions for `Open with` and the classic `RookieView >` context menu (now 20 ProgIDs, 47 extensions; `.heic`/`.heif`/`.psb`/`.clip` remain unregistered).
+- **`RAW+JPEG` RAW-first preference (`BL-047`)**: added `GroupingPreference::RawFirst` (`JPEG First` / `RAW First`) under **Settings → View & Input**, synchronized with `PairedIndex` navigator collapsing/badges and grouped delete confirmation dialogs.
+- **Sanitized diagnostics `.zip` export (`BL-006`)**: added one-click **Export Diagnostics Bundle** under **Settings → Diagnostics**, asynchronously packaging `summary.txt`, `config-sanitized.json` (with `photo_folders` paths omitted), and up to 14 recent `rookieview*.log` + 10 `crash-*.log` files into `<logs_dir>/rookieview-diagnostics-YYYYMMDD-HHMMSS.zip` locally with zero network upload.
+- **RAW/IPC safety regression tests & fuzz target (`BL-009`)**: added malformed RAW fixtures, process-isolation crash/timeout/oversize tests, and `fuzz_codec_host_protocol` target.
+
+### Changed
+
+- **Daily + size dual-dimension log rotation (`BL-063`, `ADR-0006` / `ADR-0011`)**: upgraded `rookieview.log` rotation from `5 MiB × 5` to `Criterion::AgeOrSize(Age::Day, 5 MiB)` with `Cleanup::KeepLogFiles(14)`.
+- **Structured bilingual error localization (`BL-013`)**: added `ImageErrorKind` in `rv-core` and mapped all image/I/O/HEIF/RAW errors in `rv-ui` to `en` and `zh-CN` Fluent `.ftl` entries, removing English technical details from the Chinese UI.
+- **Portable `v0.2.2 → v0.2.3` one-time manual update note (`ADR-0011`)**: `PORTABLE_UPDATE_WHITELIST` now includes `rv-codec-host.exe` and `raw_r.dll`. Because `v0.2.2` portable updaters use the older 8-file whitelist, `v0.2.2` portable copies require a one-time manual update from the Releases page; Windows installer upgrades and `v0.2.3 → v0.2.4+` portable upgrades support seamless in-app updates.
+- Workspace and Windows installer versions bumped to `0.2.3`; `THIRD_PARTY_NOTICES.md`, `THIRD_PARTY_LICENSES.txt`, `native/THIRD_PARTY_NATIVE.json`, and GitHub Release workflows updated to bundle `LibRaw-0.22.3.tar.gz` corresponding source alongside release binaries.
+
+### Fixed
+
+- **Delete-flow & Linux trash refinements (`BL-043`)**: distinguished Linux `trash::Error` unsupported-trash (`TrashUnsupported`) from general I/O errors, and added headless regression tests verifying active slideshows stop immediately when deleting an image.
+- **RAW fault containment (`BL-047`, `BL-009`)**: child-process crashes, timeouts, missing library, and oversized IPC responses in `rv-codec-host` converge cleanly to structured `ImageError` without crashing the main viewer.
+
 ## [0.2.2] - 2026-12-24
 
 Maintenance patch: UI resource-lifecycle fixes and deep-module architecture refactor. Pure Rust, no new or upgraded third-party dependencies, no bundled native libraries.

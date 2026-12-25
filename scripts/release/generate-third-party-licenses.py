@@ -189,6 +189,40 @@ def main() -> int:
         normalize_text(lucide_license_path),
     )
 
+    native_manifest_path = REPO_ROOT / "native" / "THIRD_PARTY_NATIVE.json"
+    if not native_manifest_path.is_file():
+        print(f"Missing native dependency manifest: {native_manifest_path}", file=sys.stderr)
+        return 1
+    native_manifest = json.loads(native_manifest_path.read_text(encoding="utf-8"))
+    native_entries: list[tuple[str, str, str, str, str, str, list[str]]] = []
+    for comp in native_manifest.get("components", []):
+        cname = comp["name"]
+        cver = comp["version"]
+        celected = comp.get("elected_license") or comp.get("spdx") or "UNSPECIFIED"
+        cupstream = comp.get("upstream_license") or celected
+        clinkage = comp.get("linkage") or "dynamic-runtime-dlopen"
+        artifacts = []
+        if comp.get("windows_artifact"):
+            artifacts.append(f"win:{comp['windows_artifact']}")
+        if comp.get("linux_artifact"):
+            artifacts.append(f"linux:{comp['linux_artifact']}")
+        crefs: list[str] = []
+        for rel_lic in comp.get("license_files", []):
+            lic_path = REPO_ROOT / rel_lic
+            if not lic_path.is_file():
+                print(f"Missing native component license file: {lic_path}", file=sys.stderr)
+                return 1
+            crefs.append(
+                register_text(
+                    f"{cname} {cver} (bundled native library)",
+                    lic_path.name,
+                    normalize_text(lic_path),
+                )
+            )
+        native_entries.append(
+            (cname, cver, ",".join(artifacts), celected, cupstream, clinkage, crefs)
+        )
+
     lines: list[str] = []
     lines.append("RookieView Third-Party License Texts")
     lines.append("=" * 80)
@@ -199,7 +233,10 @@ def main() -> int:
         "(Inno Setup ChineseSimplified.isl and Lucide UI icons)."
     )
     lines.append(
-        f"  2. Built third-party Rust crates for {TARGETS[0]} ({len(win_crates)} crates)"
+        f"  2. Bundled native dynamic libraries ({len(native_entries)} component: LibRaw 0.22.3)."
+    )
+    lines.append(
+        f"  3. Built third-party Rust crates for {TARGETS[0]} ({len(win_crates)} crates)"
     )
     lines.append(
         f"     and {TARGETS[1]} ({len(lin_crates)} crates) — {len(crate_entries)} unique crate versions."
@@ -225,6 +262,15 @@ def main() -> int:
         f"- assets/icons/ui/*.svg | ISC | "
         f"Copyright (c) 2026 Lucide Icons and Contributors | refs: {lucide_ref}"
     )
+    lines.append("")
+    lines.append("Bundled Native Dynamic Libraries")
+    lines.append("-" * 80)
+    for cname, cver, cartifacts, celected, cupstream, clinkage, crefs in native_entries:
+        ref_str = ", ".join(crefs) if crefs else "NO-LOCAL-FILE-FOUND"
+        lines.append(
+            f"- {cname} {cver} [{cartifacts}] | {celected} (upstream: {cupstream}) | "
+            f"{clinkage}, replaceable | refs: {ref_str}"
+        )
     lines.append("")
     lines.append("Section 2: Third-Party Rust Crate Index")
     lines.append("-" * 80)

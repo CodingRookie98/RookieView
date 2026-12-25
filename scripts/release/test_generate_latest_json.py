@@ -275,6 +275,34 @@ class GenerateLatestJsonTests(unittest.TestCase):
             self.assertEqual(assets["windows-x64-installer"]["size"], len(exe_bytes))
             self.assertEqual(assets["linux-x64-tarball"]["size"], len(tar_bytes))
 
+    def test_build_manifest_ignores_extra_libraw_source_tarball_in_checksums(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            zip_name = "RookieView-v0.2.3-win-x64.zip"
+            libraw_tar = "LibRaw-0.22.3.tar.gz"
+            zip_bytes = b"portable-0.2.3-payload"
+            libraw_bytes = b"libraw-source-tarball-payload"
+            (tmp_dir / zip_name).write_bytes(zip_bytes)
+            (tmp_dir / libraw_tar).write_bytes(libraw_bytes)
+
+            zip_sha = hashlib.sha256(zip_bytes).hexdigest()
+            libraw_sha = hashlib.sha256(libraw_bytes).hexdigest()
+            sums_path = tmp_dir / "SHA256SUMS.txt"
+            sums_path.write_text(
+                f"{libraw_sha}  {libraw_tar}\n{zip_sha}  {zip_name}\n",
+                encoding="utf-8",
+            )
+
+            manifest = self.mod.build_manifest(
+                version="0.2.3",
+                base_url="https://github.com/rookieview/RookieView/releases/download/v0.2.3",
+                published_at="2026-12-25T00:00:00Z",
+                checksums_path=sums_path,
+                artifacts_dir=tmp_dir,
+            )
+            self.mod.validate_manifest(manifest)
+            self.assertEqual(set(manifest["assets"].keys()), {"windows-x64-portable"})
+
     def test_rejects_checksum_mismatch_against_artifact_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
@@ -575,7 +603,7 @@ class GenerateLatestJsonTests(unittest.TestCase):
         self.assertIsNotNone(match, "workspace.package version not found in Cargo.toml")
         assert match is not None
         version = match.group(1)
-        self.assertEqual(version, "0.2.2")
+        self.assertEqual(version, "0.2.3")
         notes_path = repo_root / "release-notes" / f"v{version}.json"
         self.assertTrue(notes_path.is_file(), f"missing release notes: {notes_path}")
         notes = self.mod.load_release_notes(notes_path, expected_version=version)
