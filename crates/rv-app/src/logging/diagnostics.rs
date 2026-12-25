@@ -180,7 +180,7 @@ fn collect_diagnostic_logs(logs_dir: &Path) -> io::Result<Vec<PathBuf>> {
         }
     }
 
-    sort_newest_first(&mut rookieview_logs);
+    sort_rookieview_logs_newest_first(&mut rookieview_logs);
     sort_newest_first(&mut crash_logs);
 
     let mut selected = Vec::with_capacity(MAX_ROOKIEVIEW_LOG_FILES + MAX_CRASH_LOG_FILES);
@@ -197,6 +197,17 @@ fn collect_diagnostic_logs(logs_dir: &Path) -> io::Result<Vec<PathBuf>> {
             .map(|(_, _, path)| path),
     );
     Ok(selected)
+}
+
+fn sort_rookieview_logs_newest_first(items: &mut [(SystemTime, String, PathBuf)]) {
+    items.sort_by(|a, b| {
+        let a_active = a.1 == "rookieview.log";
+        let b_active = b.1 == "rookieview.log";
+        b_active
+            .cmp(&a_active)
+            .then_with(|| b.0.cmp(&a.0))
+            .then_with(|| b.1.cmp(&a.1))
+    });
 }
 
 fn sort_newest_first(items: &mut [(SystemTime, String, PathBuf)]) {
