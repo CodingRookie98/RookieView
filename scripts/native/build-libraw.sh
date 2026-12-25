@@ -81,7 +81,7 @@ verify_sha256() {
         echo "SHA-256 mismatch for ${label} (${file_path}): expected ${expected}, got ${actual}" >&2
         exit 1
     fi
-    echo "==> Verified SHA-256 for ${label}: ${actual}"
+    echo "==> Verified SHA-256 for ${label}: ${actual}" >&2
 }
 
 download_file() {
