@@ -5,6 +5,7 @@ use super::*;
 
 impl Render for ViewerShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_modal_views(window, cx);
         self.sync_resource_lifecycle(cx);
         self.sync_title_if_changed(window);
         let _ = self.poll_surface_provider();

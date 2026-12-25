@@ -5,11 +5,12 @@ use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px, rgb};
 use rv_core::{ImageMetadata, ViewSnapshot};
 
+use super::modal_controls::{
+    ButtonLayout, ButtonVariant, DialogActionHost, DialogActions, backdrop, card, text_button,
+};
 use crate::i18n::Translator;
-use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::UiAction;
-use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
 use crate::widgets::modal_frame;
 
 /// Stable section key for the file group.
@@ -311,17 +312,31 @@ pub fn meta_modal_size(view_w: f32, view_h: f32) -> (f32, f32) {
 }
 
 /// Render the read-only `MetaInformation` modal dialog.
-pub fn render_meta_info_modal(
+pub fn render_meta_info_modal<C: DialogActionHost>(
     snap: &ViewSnapshot<'_>,
     view_w: f32,
     view_h: f32,
     tr: &Translator,
     palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
+    cx: &mut Context<C>,
 ) -> AnyElement {
-    let (modal_w, modal_h) = meta_modal_size(view_w, view_h);
     let sections = build_meta_information(snap, tr);
     let map_coords = snap.document.metadata.and_then(map_coordinates);
+    let actions = DialogActions::from_context(cx);
+    render_meta_info_sections(sections, map_coords, view_w, view_h, tr, palette, &actions)
+}
+
+/// Render precomputed metadata sections (cached by the lazy `MetaInfoModalView` entity).
+pub(crate) fn render_meta_info_sections<C: DialogActionHost>(
+    sections: Vec<MetaSection>,
+    map_coords: Option<(f64, f64)>,
+    view_w: f32,
+    view_h: f32,
+    tr: &Translator,
+    palette: &ThemePalette,
+    actions: &DialogActions<C>,
+) -> AnyElement {
+    let (modal_w, modal_h) = meta_modal_size(view_w, view_h);
 
     let mut body = div()
         .id("rv-meta-scroll")
@@ -382,7 +397,7 @@ pub fn render_meta_info_modal(
                 ButtonLayout::Roomy,
                 palette,
                 UiAction::OpenMap { lat, lon },
-                cx,
+                actions,
             )));
         }
         body = body.child(section_col);
@@ -402,7 +417,7 @@ pub fn render_meta_info_modal(
             ButtonLayout::Roomy,
             palette,
             UiAction::CopyMetaInfoToClipboard,
-            cx,
+            actions,
         ))
         .child(text_button(
             "rv-meta-close",
@@ -411,16 +426,16 @@ pub fn render_meta_info_modal(
             ButtonLayout::Roomy,
             palette,
             UiAction::CloseModal,
-            cx,
+            actions,
         ));
 
-    let card = modal_frame::card("rv-meta-info-modal", modal_w, palette, cx)
+    let card = card("rv-meta-info-modal", modal_w, palette)
         .h(px(modal_h))
         .overflow_hidden()
         .child(modal_frame::title_bar(tr.t("meta-dialog-title"), None))
         .child(body)
         .child(footer);
-    modal_frame::backdrop("rv-meta-backdrop", palette, cx, card)
+    backdrop("rv-meta-backdrop", palette, actions, card)
 }
 
 #[cfg(test)]

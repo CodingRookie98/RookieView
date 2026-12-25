@@ -1,21 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! `General` Settings section: theme and language preferences.
 
-use gpui::{AnyElement, Context, div, prelude::*, rgb};
+use gpui::{AnyElement, div, prelude::*, rgb};
 use rv_core::{Command, LanguagePreference, ThemePreference, ViewSnapshot};
 
+use super::super::modal_controls::{
+    ButtonLayout, ButtonVariant, DialogActionHost, DialogActions, text_button,
+};
 use crate::i18n::Translator;
-use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::UiAction;
-use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
 use crate::widgets::section::{button_row, heading};
 
-pub(super) fn render_general_section(
+pub(super) fn render_general_section<C: DialogActionHost>(
     snap: &ViewSnapshot<'_>,
     tr: &Translator,
     palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
+    actions: &DialogActions<C>,
 ) -> AnyElement {
     let theme_buttons = vec![
         text_button(
@@ -25,7 +26,7 @@ pub(super) fn render_general_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetTheme(ThemePreference::System)),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-theme-dark",
@@ -34,7 +35,7 @@ pub(super) fn render_general_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetTheme(ThemePreference::Dark)),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-theme-light",
@@ -43,7 +44,7 @@ pub(super) fn render_general_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetTheme(ThemePreference::Light)),
-            cx,
+            actions,
         ),
     ];
     let is_auto = matches!(snap.config.language, LanguagePreference::Auto);
@@ -63,7 +64,7 @@ pub(super) fn render_general_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetLanguage(LanguagePreference::Auto)),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-lang-en",
@@ -74,7 +75,7 @@ pub(super) fn render_general_section(
             UiAction::Dispatch(Command::SetLanguage(LanguagePreference::Explicit(
                 "en".to_owned(),
             ))),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-lang-zh",
@@ -85,7 +86,7 @@ pub(super) fn render_general_section(
             UiAction::Dispatch(Command::SetLanguage(LanguagePreference::Explicit(
                 "zh-CN".to_owned(),
             ))),
-            cx,
+            actions,
         ),
     ];
     div()

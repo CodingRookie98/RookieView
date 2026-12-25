@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! `Diagnostics` Settings section: restart badge, debug log, cache budgets, and logs.
 
-use gpui::{AnyElement, Context, SharedString, div, prelude::*, rgb};
+use gpui::{AnyElement, SharedString, div, prelude::*, rgb};
 use rv_core::{Command, ViewSnapshot};
 
+use super::super::modal_controls::{
+    ButtonLayout, ButtonVariant, DialogActionHost, DialogActions, checkbox_row, text_button,
+};
 use crate::i18n::Translator;
-use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::UiAction;
-use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
-use crate::widgets::checkbox::checkbox_row;
 use crate::widgets::section::{button_row, heading};
 
 fn restart_badge(tr: &Translator, palette: &ThemePalette) -> AnyElement {
@@ -24,11 +24,11 @@ fn restart_badge(tr: &Translator, palette: &ThemePalette) -> AnyElement {
         .into_any_element()
 }
 
-pub(super) fn render_diagnostics_section(
+pub(super) fn render_diagnostics_section<C: DialogActionHost>(
     snap: &ViewSnapshot<'_>,
     tr: &Translator,
     palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
+    actions: &DialogActions<C>,
 ) -> AnyElement {
     let gpu_presets = [128u32, 256, 512];
     let mut gpu_buttons = Vec::new();
@@ -43,7 +43,7 @@ pub(super) fn render_diagnostics_section(
                 gpu_tile_budget_mib: preset,
                 prefetch_budget_mib: snap.config.prefetch_budget_mib,
             }),
-            cx,
+            actions,
         ));
     }
     let prefetch_presets = [64u32, 128, 192, 256];
@@ -59,7 +59,7 @@ pub(super) fn render_diagnostics_section(
                 gpu_tile_budget_mib: snap.config.gpu_tile_budget_mib,
                 prefetch_budget_mib: preset,
             }),
-            cx,
+            actions,
         ));
     }
     let debug_checked = snap.config.debug_log;
@@ -69,7 +69,7 @@ pub(super) fn render_diagnostics_section(
         debug_checked,
         palette,
         UiAction::Dispatch(Command::SetDebugLog(!debug_checked)),
-        cx,
+        actions,
     );
     let restart_button = text_button(
         "rv-settings-restart-now",
@@ -78,7 +78,7 @@ pub(super) fn render_diagnostics_section(
         ButtonLayout::Compact,
         palette,
         UiAction::Dispatch(Command::RestartApp),
-        cx,
+        actions,
     );
     div()
         .flex()
@@ -126,7 +126,7 @@ pub(super) fn render_diagnostics_section(
                         ButtonLayout::Compact,
                         palette,
                         UiAction::Dispatch(Command::OpenLogsDir),
-                        cx,
+                        actions,
                     ),
                     text_button(
                         "rv-settings-export-diagnostics",
@@ -135,7 +135,7 @@ pub(super) fn render_diagnostics_section(
                         ButtonLayout::Compact,
                         palette,
                         UiAction::Dispatch(Command::ExportDiagnostics),
-                        cx,
+                        actions,
                     ),
                 ])),
         )

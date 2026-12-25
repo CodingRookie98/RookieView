@@ -15,7 +15,6 @@ use gpui::{
 };
 use rv_core::{Command, LoadState, OverlayState, ViewSnapshot};
 
-use crate::dialogs::ThumbnailRenderCache;
 use crate::i18n::Translator;
 use crate::icons::{UiIcon, icon};
 use crate::input::InputAction;
@@ -337,7 +336,7 @@ pub(crate) fn render_empty_center(message: String, text_color: u32) -> AnyElemen
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "shell root forwards layers, snapshot, ui state, chrome params, thumbnail cache, window, and context"
+    reason = "shell root forwards layers, snapshot, ui state, chrome params, modal views, window, and context"
 )]
 pub(crate) fn compose_shell_root(
     mut root: Stateful<gpui::Div>,
@@ -345,7 +344,7 @@ pub(crate) fn compose_shell_root(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
     params: ChromeFrameParams<'_>,
-    cache: &mut ThumbnailRenderCache,
+    modal_views: crate::dialogs::ActiveModalViews<'_>,
     window: &mut Window,
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
@@ -365,12 +364,12 @@ pub(crate) fn compose_shell_root(
     if let Some(modal) = crate::dialogs::render_active_modal(
         snap,
         ui,
+        modal_views,
         params.version,
         params.view_w,
         params.view_h,
         params.translator,
         palette,
-        cache,
         window,
         cx,
     ) {

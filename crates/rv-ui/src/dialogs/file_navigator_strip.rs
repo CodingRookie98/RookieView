@@ -10,16 +10,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, ImageSource, MouseButton, MouseDownEvent, RenderImage, SharedString,
-    Window, div, img, prelude::*, px, rgb,
+    AnyElement, ImageSource, MouseButton, MouseDownEvent, RenderImage, SharedString, Window, div,
+    img, prelude::*, px, rgb,
 };
 use rv_core::ViewSnapshot;
 
-use crate::i18n::Translator;
 use crate::icons::{UiIcon, icon};
-use crate::shell::{ThumbnailFrame, ViewerShell};
+use crate::shell::ThumbnailFrame;
 use crate::theme::ThemePalette;
-use crate::ui_actions::{ShellUiState, UiAction};
+use crate::ui_actions::UiAction;
+
+use super::modal_controls::{DialogActionHost, DialogActions};
 
 /// Maximum number of thumbnail tiles rendered at once in the strip.
 pub const FILE_NAV_STRIP_WINDOW_SIZE: usize = 8;
@@ -315,14 +316,14 @@ fn placeholder_tile(status: StripTileStatus, palette: &ThemePalette) -> AnyEleme
     }
 }
 
-fn render_strip_tile(
+fn render_strip_tile<C: DialogActionHost>(
     index: usize,
     frame: Option<&ThumbnailFrame>,
     render_image: Option<&Arc<RenderImage>>,
     style: StripTileStyle,
     layout: StripLayout,
     palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
+    actions: &DialogActions<C>,
 ) -> AnyElement {
     let border_color = if style.selected {
         palette.btn_active_border
@@ -365,16 +366,16 @@ fn render_strip_tile(
         .cursor_pointer()
         .hover(move |style| style.bg(rgb(hover_bg)))
         .overflow_hidden()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+        .on_mouse_down(MouseButton::Left, {
+            let actions = actions.clone();
+            move |event: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
-                this.handle_ui_action(UiAction::SelectFileNavIndex(index), window, cx);
+                actions.dispatch(UiAction::SelectFileNavIndex(index), window, cx);
                 if event.click_count >= 2 {
-                    this.handle_ui_action(UiAction::ConfirmFileNavJump, window, cx);
+                    actions.dispatch(UiAction::ConfirmFileNavJump, window, cx);
                 }
-            }),
-        )
+            }
+        })
         .child(content)
         .into_any_element()
 }
@@ -382,23 +383,25 @@ fn render_strip_tile(
 /// Render the horizontal thumbnail strip for the active file navigator window.
 #[expect(
     clippy::too_many_arguments,
-    reason = "strip render forwards snapshot, ui state, viewport, translator, palette, thumbnail cache, window, and context"
+    reason = "strip render forwards snapshot, selected index, thumbnail state, viewport, palette, cache, window, and actions"
 )]
-pub fn render_file_navigator_strip(
+pub(crate) fn render_file_navigator_strip<C: DialogActionHost>(
     snap: &ViewSnapshot<'_>,
-    ui: &ShellUiState,
+    selected: usize,
+    frames: &BTreeMap<PathBuf, ThumbnailFrame>,
+    failures: &BTreeSet<PathBuf>,
+    pool_attached: bool,
     view_w: f32,
-    _tr: &Translator,
     palette: &ThemePalette,
     cache: &mut ThumbnailRenderCache,
     window: &mut Window,
-    cx: &mut Context<ViewerShell>,
+    actions: &DialogActions<C>,
 ) -> Option<AnyElement> {
     let total = snap.document.files.len();
     if total == 0 {
         return None;
     }
-    let selected = ui.file_nav_selected.min(total - 1);
+    let selected = selected.min(total - 1);
     let window_range = compute_strip_window(total, selected);
     if window_range.is_empty() {
         return None;
@@ -421,13 +424,13 @@ pub fn render_file_navigator_strip(
         let Some(path) = snap.document.files.get(index) else {
             continue;
         };
-        let frame = ui.thumbnail_frames.get(path);
+        let frame = frames.get(path);
         let style = strip_tile_style_with_failure(
             index,
             selected,
-            ui.thumbnail_pool_attached,
+            pool_attached,
             frame,
-            ui.thumbnail_failures.contains(path),
+            failures.contains(path),
         );
         let render_image = match (style.status, frame) {
             (StripTileStatus::Ready, Some(frame)) => cache.get_or_build(path, frame, |old| {
@@ -442,7 +445,7 @@ pub fn render_file_navigator_strip(
             style,
             layout,
             palette,
-            cx,
+            actions,
         ));
     }
     Some(strip.into_any_element())

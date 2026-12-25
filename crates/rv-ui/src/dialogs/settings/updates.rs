@@ -2,16 +2,16 @@
 //! `Updates` Settings section: channel, auto-update mode, status, and manifest URL.
 
 use fluent_bundle::FluentValue;
-use gpui::{AnyElement, Context, SharedString, div, prelude::*, rgb};
+use gpui::{AnyElement, SharedString, div, prelude::*, rgb};
 use rv_core::{Command, DEFAULT_UPDATE_MANIFEST_URL, UpdateChannel, UpdateState, ViewSnapshot};
 
+use super::super::modal_controls::{
+    ButtonLayout, ButtonVariant, DialogActionHost, DialogActions, checkbox_row, text_button,
+};
 use super::mode_after_toggle;
 use crate::i18n::Translator;
-use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
-use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
-use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
-use crate::widgets::checkbox::checkbox_row;
+use crate::ui_actions::{UiAction, UiModalKind};
 use crate::widgets::section::{button_row, heading};
 
 fn update_status_text(snap: &ViewSnapshot<'_>, tr: &Translator) -> Option<String> {
@@ -59,12 +59,12 @@ fn download_percent(downloaded: u64, total: u64) -> String {
     format!("{pct}%")
 }
 
-pub(super) fn render_updates_section(
+pub(super) fn render_updates_section<C: DialogActionHost>(
     snap: &ViewSnapshot<'_>,
-    ui: &ShellUiState,
+    show_update_advanced: bool,
     tr: &Translator,
     palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
+    actions: &DialogActions<C>,
 ) -> AnyElement {
     let channel_buttons = vec![
         text_button(
@@ -74,7 +74,7 @@ pub(super) fn render_updates_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetUpdateChannel(UpdateChannel::Stable)),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-channel-preview",
@@ -83,7 +83,7 @@ pub(super) fn render_updates_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetUpdateChannel(UpdateChannel::Preview)),
-            cx,
+            actions,
         ),
     ];
     let mode = snap.config.update_mode;
@@ -98,7 +98,7 @@ pub(super) fn render_updates_section(
                 1,
                 !mode.auto_check(),
             ))),
-            cx,
+            actions,
         ),
         checkbox_row(
             "rv-settings-mode-download",
@@ -110,7 +110,7 @@ pub(super) fn render_updates_section(
                 2,
                 !mode.auto_download(),
             ))),
-            cx,
+            actions,
         ),
         checkbox_row(
             "rv-settings-mode-apply",
@@ -122,7 +122,7 @@ pub(super) fn render_updates_section(
                 3,
                 !mode.auto_apply_on_exit(),
             ))),
-            cx,
+            actions,
         ),
     ];
     let mut check_col = div().flex().flex_col().gap_1();
@@ -164,7 +164,7 @@ pub(super) fn render_updates_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::CheckForUpdates { manual: true }),
-            cx,
+            actions,
         ));
     }
     action_buttons.push(text_button(
@@ -174,23 +174,23 @@ pub(super) fn render_updates_section(
         ButtonLayout::Compact,
         palette,
         UiAction::OpenModal(UiModalKind::Update),
-        cx,
+        actions,
     ));
     action_buttons.push(text_button(
         "rv-settings-update-advanced",
-        if ui.show_update_advanced {
+        if show_update_advanced {
             tr.t("settings-update-advanced-hide")
         } else {
             tr.t("settings-update-advanced-show")
         },
-        ButtonVariant::from_active(ui.show_update_advanced),
+        ButtonVariant::from_active(show_update_advanced),
         ButtonLayout::Compact,
         palette,
         UiAction::ToggleUpdateAdvanced,
-        cx,
+        actions,
     ));
     section = section.child(button_row(action_buttons));
-    if ui.show_update_advanced {
+    if show_update_advanced {
         section = section
             .child(
                 div()
@@ -215,7 +215,7 @@ pub(super) fn render_updates_section(
                 UiAction::Dispatch(Command::SetUpdateManifestUrl(
                     DEFAULT_UPDATE_MANIFEST_URL.to_owned(),
                 )),
-                cx,
+                actions,
             )]));
     }
     section.into_any_element()

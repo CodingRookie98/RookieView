@@ -1,25 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! `View & Input` Settings section (including delete defaults and confirmation policy).
 
-use gpui::{AnyElement, Context, div, prelude::*, rgb};
+use gpui::{AnyElement, div, prelude::*, rgb};
 use rv_core::{
     Command, DeleteMode, EscAction, GroupingPreference, InputProfile, NavBoundaryPolicy,
     ViewSnapshot,
 };
 
+use super::super::modal_controls::{
+    ButtonLayout, ButtonVariant, DialogActionHost, DialogActions, checkbox_row,
+    disabled_checked_row, text_button,
+};
 use crate::i18n::Translator;
-use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::UiAction;
-use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
-use crate::widgets::checkbox::{checkbox_row, disabled_checked_row};
 use crate::widgets::section::{button_row, heading};
 
-pub(super) fn render_view_input_section(
+pub(super) fn render_view_input_section<C: DialogActionHost>(
     snap: &ViewSnapshot<'_>,
     tr: &Translator,
     palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
+    actions: &DialogActions<C>,
 ) -> AnyElement {
     let profile_buttons = vec![
         text_button(
@@ -29,7 +30,7 @@ pub(super) fn render_view_input_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetInputProfile(InputProfile::BandiViewDefault)),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-profile-classic",
@@ -38,7 +39,7 @@ pub(super) fn render_view_input_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetInputProfile(InputProfile::ClassicZoom)),
-            cx,
+            actions,
         ),
     ];
     let esc_buttons = vec![
@@ -49,7 +50,7 @@ pub(super) fn render_view_input_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetEscAction(EscAction::ExitApp)),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-esc-fs-only",
@@ -58,7 +59,7 @@ pub(super) fn render_view_input_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetEscAction(EscAction::ExitFullscreenOnly)),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-esc-fs-then-app",
@@ -67,7 +68,7 @@ pub(super) fn render_view_input_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetEscAction(EscAction::ExitFullscreenThenApp)),
-            cx,
+            actions,
         ),
     ];
     let nav_buttons = vec![
@@ -78,7 +79,7 @@ pub(super) fn render_view_input_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetNavBoundary(NavBoundaryPolicy::StopWithHint)),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-nav-wrap",
@@ -87,7 +88,7 @@ pub(super) fn render_view_input_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetNavBoundary(NavBoundaryPolicy::Wrap)),
-            cx,
+            actions,
         ),
     ];
     let delete_buttons = vec![
@@ -98,7 +99,7 @@ pub(super) fn render_view_input_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetDeleteMode(DeleteMode::RecycleBin)),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-delete-permanent",
@@ -107,7 +108,7 @@ pub(super) fn render_view_input_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetDeleteMode(DeleteMode::Permanent)),
-            cx,
+            actions,
         ),
     ];
     let confirm_label = tr.t("settings-confirm-delete-to-trash");
@@ -122,7 +123,7 @@ pub(super) fn render_view_input_section(
             UiAction::Dispatch(Command::SetConfirmDeleteToTrash(
                 !snap.config.confirm_delete_to_trash,
             )),
-            cx,
+            actions,
         )
     };
     let mut section = div()
@@ -158,7 +159,7 @@ pub(super) fn render_view_input_section(
             UiAction::Dispatch(Command::SetGroupingPreference(
                 GroupingPreference::JpegFirst,
             )),
-            cx,
+            actions,
         ),
         text_button(
             "rv-settings-grouping-raw-first",
@@ -169,7 +170,7 @@ pub(super) fn render_view_input_section(
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetGroupingPreference(GroupingPreference::RawFirst)),
-            cx,
+            actions,
         ),
     ];
     section = section
@@ -182,7 +183,7 @@ pub(super) fn render_view_input_section(
             UiAction::Dispatch(Command::SetGroupPairedFiles(
                 !snap.config.group_paired_files,
             )),
-            cx,
+            actions,
         ))
         .child(heading(tr.t("settings-grouping-pref-label"), palette))
         .child(button_row(grouping_pref_buttons))
