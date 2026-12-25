@@ -15,7 +15,7 @@ use crate::widgets::checkbox::checkbox_row;
 use crate::widgets::section::{button_row, heading};
 
 fn update_status_text(snap: &ViewSnapshot<'_>, tr: &Translator) -> Option<String> {
-    match snap.update_state {
+    match snap.update.state {
         UpdateState::Idle => None,
         UpdateState::Checking => Some(tr.t("update-status-checking")),
         UpdateState::UpToDate => Some(tr.t("update-status-up-to-date-settings")),
@@ -70,7 +70,7 @@ pub(super) fn render_updates_section(
         text_button(
             "rv-settings-channel-stable",
             tr.t("settings-update-channel-stable"),
-            ButtonVariant::from_active(snap.update_channel == UpdateChannel::Stable),
+            ButtonVariant::from_active(snap.config.update_channel == UpdateChannel::Stable),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetUpdateChannel(UpdateChannel::Stable)),
@@ -79,14 +79,14 @@ pub(super) fn render_updates_section(
         text_button(
             "rv-settings-channel-preview",
             tr.t("settings-update-channel-preview"),
-            ButtonVariant::from_active(snap.update_channel == UpdateChannel::Preview),
+            ButtonVariant::from_active(snap.config.update_channel == UpdateChannel::Preview),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetUpdateChannel(UpdateChannel::Preview)),
             cx,
         ),
     ];
-    let mode = snap.update_mode;
+    let mode = snap.config.update_mode;
     let check_rows = vec![
         checkbox_row(
             "rv-settings-mode-check",
@@ -154,13 +154,13 @@ pub(super) fn render_updates_section(
     }
     let mut action_buttons = Vec::new();
     if !matches!(
-        snap.update_state,
+        snap.update.state,
         UpdateState::Downloading(_) | UpdateState::ReadyToInstall(_)
     ) {
         action_buttons.push(text_button(
             "rv-settings-check-now",
             tr.t("update-check-now"),
-            ButtonVariant::from_active(matches!(snap.update_state, UpdateState::Checking)),
+            ButtonVariant::from_active(matches!(snap.update.state, UpdateState::Checking)),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::CheckForUpdates { manual: true }),
@@ -202,7 +202,9 @@ pub(super) fn render_updates_section(
                 div()
                     .text_xs()
                     .text_color(rgb(palette.text_secondary))
-                    .child(SharedString::from(snap.update_manifest_url.to_owned())),
+                    .child(SharedString::from(
+                        snap.config.update_manifest_url.to_owned(),
+                    )),
             )
             .child(button_row(vec![text_button(
                 "rv-settings-update-url-reset",

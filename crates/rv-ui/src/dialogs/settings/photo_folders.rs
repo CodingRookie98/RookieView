@@ -18,7 +18,7 @@ pub(super) fn render_photo_folders_section(
     palette: &ThemePalette,
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
-    let count = snap.photo_folders.len();
+    let count = snap.config.photo_folders.len();
     let at_limit = count >= MAX_PHOTO_FOLDERS;
     let count_label = tr.t_args(
         "settings-photo-folders-count",
@@ -58,7 +58,7 @@ pub(super) fn render_photo_folders_section(
                 )
             }),
     );
-    if snap.photo_folders.is_empty() {
+    if snap.config.photo_folders.is_empty() {
         body = body.child(
             div()
                 .py_2()
@@ -69,7 +69,7 @@ pub(super) fn render_photo_folders_section(
         return body.into_any_element();
     }
     let mut list = div().flex().flex_col().gap(px(2.0));
-    for (index, path) in snap.photo_folders.iter().enumerate() {
+    for (index, path) in snap.config.photo_folders.iter().enumerate() {
         let row_id = SharedString::from(format!("rv-settings-photo-{index}"));
         let remove_id = SharedString::from(format!("rv-settings-photo-remove-{index}"));
         let display: SharedString = path.display().to_string().into();

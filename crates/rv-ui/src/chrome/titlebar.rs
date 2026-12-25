@@ -37,7 +37,7 @@ pub(super) fn render_titlebar(
     params: ChromeFrameParams<'_>,
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
-    let height = if snap.mini_title {
+    let height = if snap.chrome.mini_title {
         MINI_TITLEBAR_HEIGHT
     } else {
         TITLEBAR_HEIGHT

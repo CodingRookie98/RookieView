@@ -94,7 +94,7 @@ fn or_missing(value: Option<String>, fallback: &str) -> String {
 /// Build the four grouped read-only sections for the current snapshot.
 pub fn build_meta_information(snap: &ViewSnapshot<'_>, tr: &Translator) -> Vec<MetaSection> {
     let fallback = missing(tr);
-    let meta = snap.metadata;
+    let meta = snap.document.metadata;
     let row = |label_key: &str, value: String| MetaRow {
         label: tr.t(label_key),
         value,
@@ -105,13 +105,15 @@ pub fn build_meta_information(snap: &ViewSnapshot<'_>, tr: &Translator) -> Vec<M
         .filter(|name| !name.is_empty())
         .map(ToOwned::to_owned)
         .or_else(|| {
-            snap.file_name
+            snap.document
+                .file_name
                 .as_deref()
                 .filter(|name| !name.is_empty())
                 .map(ToOwned::to_owned)
         })
         .unwrap_or_else(|| tr.t("exif-unknown-name"));
     let path_value = snap
+        .document
         .current_path
         .map(|path| path.display().to_string())
         .unwrap_or_else(|| fallback.clone());
@@ -319,7 +321,7 @@ pub fn render_meta_info_modal(
 ) -> AnyElement {
     let (modal_w, modal_h) = meta_modal_size(view_w, view_h);
     let sections = build_meta_information(snap, tr);
-    let map_coords = snap.metadata.and_then(map_coordinates);
+    let map_coords = snap.document.metadata.and_then(map_coordinates);
 
     let mut body = div()
         .id("rv-meta-scroll")

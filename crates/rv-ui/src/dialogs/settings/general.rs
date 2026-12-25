@@ -21,7 +21,7 @@ pub(super) fn render_general_section(
         text_button(
             "rv-settings-theme-system",
             tr.t("settings-theme-system"),
-            ButtonVariant::from_active(snap.theme == ThemePreference::System),
+            ButtonVariant::from_active(snap.config.theme == ThemePreference::System),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetTheme(ThemePreference::System)),
@@ -30,7 +30,7 @@ pub(super) fn render_general_section(
         text_button(
             "rv-settings-theme-dark",
             tr.t("settings-theme-dark"),
-            ButtonVariant::from_active(snap.theme == ThemePreference::Dark),
+            ButtonVariant::from_active(snap.config.theme == ThemePreference::Dark),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetTheme(ThemePreference::Dark)),
@@ -39,20 +39,20 @@ pub(super) fn render_general_section(
         text_button(
             "rv-settings-theme-light",
             tr.t("settings-theme-light"),
-            ButtonVariant::from_active(snap.theme == ThemePreference::Light),
+            ButtonVariant::from_active(snap.config.theme == ThemePreference::Light),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetTheme(ThemePreference::Light)),
             cx,
         ),
     ];
-    let is_auto = matches!(snap.language, LanguagePreference::Auto);
+    let is_auto = matches!(snap.config.language, LanguagePreference::Auto);
     let is_en = matches!(
-        snap.language,
+        &snap.config.language,
         LanguagePreference::Explicit(code) if code.eq_ignore_ascii_case("en")
     );
     let is_zh = matches!(
-        snap.language,
+        &snap.config.language,
         LanguagePreference::Explicit(code) if code.eq_ignore_ascii_case("zh-cn")
     );
     let lang_buttons = vec![

@@ -5,14 +5,10 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::grouping::GroupingPreference;
 use crate::metadata::ImageMetadata;
 use crate::reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
-use crate::settings::{
-    DeleteMode, EscAction, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
-    ThemePreference,
-};
-use crate::update::{UpdateChannel, UpdateMode, UpdateState};
+use crate::settings::AppConfig;
+use crate::update::UpdateState;
 use crate::{DecodedImage, ImageError, ImageTransform, LoadId, ViewportState};
 
 /// Target page slot for dual-page or single-page decoding.
@@ -81,15 +77,9 @@ pub enum LoadState {
     Failed { id: LoadId, error: Arc<ImageError> },
 }
 
-/// Borrowed read-only projection of [`crate::ViewerSession`] state for UI rendering.
+/// Document list position, reading-mode spread projection, and image metadata.
 #[derive(Debug, Clone)]
-pub struct ViewSnapshot<'a> {
-    /// Current loading/display state of the primary page slot.
-    pub state: &'a LoadState,
-    /// Current loading/display state of the secondary page slot in dual-page mode.
-    pub secondary_state: &'a LoadState,
-    /// Startup error message if the initial open failed before any list was built.
-    pub startup_error: Option<&'a str>,
+pub struct DocumentSnapshot<'a> {
     /// Current file name without path or formatting decorations.
     pub file_name: Option<Cow<'a, str>>,
     /// Parent folder name of the current file, if available.
@@ -100,14 +90,6 @@ pub struct ViewSnapshot<'a> {
     pub files: &'a [PathBuf],
     /// Zero-based index of the active image within `files`.
     pub current_index: Option<usize>,
-    /// One-based `(current, total)` position in the document list.
-    pub position: Option<(usize, usize)>,
-    /// Displayed pixel dimensions after applying `transform` when `Ready`, else `None`.
-    pub display_dimensions: Option<(u32, u32)>,
-    /// Active geometric transform for the current image.
-    pub transform: ImageTransform,
-    /// Active viewport pan/zoom state.
-    pub viewport: ViewportState,
     /// Whether a [`crate::DocumentList`] is currently attached (including an empty directory list).
     pub has_list: bool,
     /// Active reading layout mode.
@@ -122,24 +104,17 @@ pub struct ViewSnapshot<'a> {
     pub spread_position: Option<(usize, usize)>,
     /// Secondary page file name in dual-page mode, if any.
     pub secondary_file_name: Option<Cow<'a, str>>,
-    /// Active viewport fit policy.
-    pub fit_policy: FitPolicy,
-    /// Whether small images are stretched in fit modes.
-    pub stretch_small: bool,
-    /// Active GPU resampling filter preference.
-    pub resample_filter: ResampleFilterKind,
     /// Active directory sort order.
     pub sort_order: SortOrder,
-    /// Active navigation boundary policy.
-    pub nav_boundary: NavBoundaryPolicy,
-    /// Active keyboard/mouse input profile.
-    pub input_profile: InputProfile,
-    /// Active Escape-key behavior.
-    pub esc_action: EscAction,
-    /// GPU tile cache budget in MiB.
-    pub gpu_tile_budget_mib: u32,
-    /// Neighbor prefetch cache budget in MiB.
-    pub prefetch_budget_mib: u32,
+    /// Extracted metadata for the current primary image, if available.
+    pub metadata: Option<&'a ImageMetadata>,
+    /// Extracted metadata for the current secondary image in dual-page mode, if available.
+    pub secondary_metadata: Option<&'a ImageMetadata>,
+}
+
+/// Window chrome and overlay visibility flags.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ChromeSnapshot {
     /// Window always-on-top toggle state.
     pub always_on_top: bool,
     /// Mini title chrome toggle state.
@@ -152,48 +127,67 @@ pub struct ViewSnapshot<'a> {
     pub exif_visible: bool,
     /// Active overlay state.
     pub overlay: OverlayState,
-    /// Extracted metadata for the current primary image, if available.
-    pub metadata: Option<&'a ImageMetadata>,
-    /// Extracted metadata for the current secondary image in dual-page mode, if available.
-    pub secondary_metadata: Option<&'a ImageMetadata>,
-    /// Latest non-intrusive OSD hint, if any.
-    pub osd_hint: Option<&'a OsdHint>,
+}
+
+/// Release update checker projection.
+#[derive(Debug, Clone)]
+pub struct UpdateSnapshot<'a> {
+    /// Current release update checker state.
+    pub state: &'a UpdateState,
+    /// Whether the user has dismissed the current update notice.
+    pub notice_dismissed: bool,
+    /// Whether the post-upgrade What's New banner has been dismissed.
+    pub whats_new_dismissed: bool,
+}
+
+/// Animation and slideshow playback state.
+#[derive(Debug, Clone, Copy)]
+pub struct PlaybackSnapshot<'a> {
     /// Animation playback state.
     pub animation: &'a AnimationState,
     /// Slideshow timer state.
     pub slideshow: &'a SlideshowState,
+}
+
+/// Borrowed read-only projection of [`crate::ViewerSession`] state for UI rendering.
+///
+/// Persistent preferences are borrowed directly through [`Self::config`], while document,
+/// chrome, update, and playback state are grouped into domain sub-snapshots. The
+/// per-frame page-presentation fields (`state`, `secondary_state`, `display_dimensions`,
+/// `transform`, `viewport`, `fit_policy`, `stretch_small`, `startup_error`, `position`)
+/// remain top-level because both `rv-ui` and external `rv-image` tests read them directly.
+#[derive(Debug, Clone)]
+pub struct ViewSnapshot<'a> {
+    /// Active persistent user configuration.
+    pub config: &'a AppConfig,
+    /// Current loading/display state of the primary page slot.
+    pub state: &'a LoadState,
+    /// Current loading/display state of the secondary page slot in dual-page mode.
+    pub secondary_state: &'a LoadState,
+    /// Startup error message if the initial open failed before any list was built.
+    pub startup_error: Option<&'a str>,
+    /// Displayed pixel dimensions after applying `transform` when `Ready`, else `None`.
+    pub display_dimensions: Option<(u32, u32)>,
+    /// Active geometric transform for the current image.
+    pub transform: ImageTransform,
+    /// Active viewport pan/zoom state.
+    pub viewport: ViewportState,
+    /// Active viewport fit policy.
+    pub fit_policy: FitPolicy,
+    /// Whether small images are stretched in fit modes.
+    pub stretch_small: bool,
+    /// One-based `(current, total)` position in the document list.
+    pub position: Option<(usize, usize)>,
+    /// Document list, reading-mode spread projection, and current image metadata.
+    pub document: DocumentSnapshot<'a>,
+    /// Window chrome and overlay visibility flags.
+    pub chrome: ChromeSnapshot,
+    /// Release update checker projection.
+    pub update: UpdateSnapshot<'a>,
+    /// Animation and slideshow playback state.
+    pub playback: PlaybackSnapshot<'a>,
+    /// Latest non-intrusive OSD hint, if any.
+    pub osd_hint: Option<&'a OsdHint>,
     /// Saved bookmarks.
     pub bookmarks: &'a [BookmarkEntry],
-    /// Configured photo folders (slots 1..=20) for quick copy actions.
-    pub photo_folders: &'a [PathBuf],
-    /// Current release update checker state.
-    pub update_state: &'a UpdateState,
-    /// Whether the user has dismissed the current update notice.
-    pub update_notice_dismissed: bool,
-    /// Whether the post-upgrade What's New banner has been dismissed.
-    pub whats_new_dismissed: bool,
-    /// Active UI language preference.
-    pub language: &'a LanguagePreference,
-    /// Active UI color theme preference.
-    pub theme: ThemePreference,
-    /// Active release update subscription channel.
-    pub update_channel: UpdateChannel,
-    /// Active release update automation mode.
-    pub update_mode: UpdateMode,
-    /// Configured HTTPS update manifest URL.
-    pub update_manifest_url: &'a str,
-    /// Last application version acknowledged for What's New.
-    pub last_seen_version: Option<&'a str>,
-    /// Version string marked as skipped for automatic update reminders, if any.
-    pub skipped_version: Option<&'a str>,
-    /// Whether verbose debug logging is enabled.
-    pub debug_log: bool,
-    /// Configured behavior when deleting the current image.
-    pub delete_mode: DeleteMode,
-    /// Whether Recycle Bin deletions show a confirmation dialog first.
-    pub confirm_delete_to_trash: bool,
-    /// Whether same-stem RAW+JPEG / PSD+CLIP companion files are grouped in the UI.
-    pub group_paired_files: bool,
-    /// Preferred primary role for grouped RAW+JPEG pairs.
-    pub grouping_preference: GroupingPreference,
 }

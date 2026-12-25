@@ -247,9 +247,12 @@ fn with_open_list_applies_taken_provider_sort_and_preserves_selected_path() {
     assert_eq!(path, &PathBuf::from("b.png"));
 
     let snap = session.snapshot();
-    assert_eq!(snap.files, paths(&["a.png", "c.png", "b.png"]).as_slice());
-    assert_eq!(snap.current_index, Some(2));
-    assert_eq!(snap.file_name.as_deref(), Some("b.png"));
+    assert_eq!(
+        snap.document.files,
+        paths(&["a.png", "c.png", "b.png"]).as_slice()
+    );
+    assert_eq!(snap.document.current_index, Some(2));
+    assert_eq!(snap.document.file_name.as_deref(), Some("b.png"));
 }
 
 #[test]
@@ -269,10 +272,13 @@ fn set_sort_order_by_taken_keeps_current_selection() {
             .is_empty()
     );
     let snap = session.snapshot();
-    assert_eq!(snap.sort_order, SortOrder::TakenAsc);
-    assert_eq!(snap.files, paths(&["b.png", "c.png", "a.png"]).as_slice());
-    assert_eq!(snap.file_name.as_deref(), Some("b.png"));
-    assert_eq!(snap.current_index, Some(0));
+    assert_eq!(snap.document.sort_order, SortOrder::TakenAsc);
+    assert_eq!(
+        snap.document.files,
+        paths(&["b.png", "c.png", "a.png"]).as_slice()
+    );
+    assert_eq!(snap.document.file_name.as_deref(), Some("b.png"));
+    assert_eq!(snap.document.current_index, Some(0));
 
     assert!(
         session
@@ -280,10 +286,13 @@ fn set_sort_order_by_taken_keeps_current_selection() {
             .is_empty()
     );
     let snap = session.snapshot();
-    assert_eq!(snap.sort_order, SortOrder::TakenDesc);
-    assert_eq!(snap.files, paths(&["a.png", "c.png", "b.png"]).as_slice());
-    assert_eq!(snap.current_path, Some(Path::new("b.png")));
-    assert_eq!(snap.current_index, Some(2));
+    assert_eq!(snap.document.sort_order, SortOrder::TakenDesc);
+    assert_eq!(
+        snap.document.files,
+        paths(&["a.png", "c.png", "b.png"]).as_slice()
+    );
+    assert_eq!(snap.document.current_path, Some(Path::new("b.png")));
+    assert_eq!(snap.document.current_index, Some(2));
 }
 
 #[test]

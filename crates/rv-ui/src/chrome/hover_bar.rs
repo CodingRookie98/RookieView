@@ -84,7 +84,7 @@ pub(super) fn render_scrubber(
     view_w: f32,
     palette: &ThemePalette,
 ) -> Option<AnyElement> {
-    let len = snap.files.len();
+    let len = snap.document.files.len();
     if len <= 1 || !view_w.is_finite() {
         return None;
     }
@@ -92,8 +92,9 @@ pub(super) fn render_scrubber(
     if track_width <= 0.0 {
         return None;
     }
-    let fill_width = (track_width * scrubber_fill_fraction(snap.current_index.unwrap_or(0), len))
-        .clamp(0.0, track_width);
+    let fill_width = (track_width
+        * scrubber_fill_fraction(snap.document.current_index.unwrap_or(0), len))
+    .clamp(0.0, track_width);
     Some(
         div()
             .id("rv-scrubber")
@@ -291,12 +292,12 @@ pub(super) fn render_hover_bar(
                 .child(sep(palette))
                 .child(action_button(
                     "rv-hb-lock",
-                    if snap.lock_hover_bar {
+                    if snap.chrome.lock_hover_bar {
                         tr.t("hover-locked")
                     } else {
                         tr.t("hover-lock")
                     },
-                    snap.lock_hover_bar,
+                    snap.chrome.lock_hover_bar,
                     palette,
                     UiAction::Dispatch(Command::ToggleLockHoverBar),
                     cx,

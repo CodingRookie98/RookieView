@@ -244,7 +244,7 @@ impl ViewerShell {
     }
 
     pub(super) fn schedule_anim_tick(&mut self, id: LoadId, delay_ms: u32, cx: &mut Context<Self>) {
-        let generation = self.session.snapshot().animation.generation;
+        let generation = self.session.snapshot().playback.animation.generation;
         let delay = u64::from(delay_ms.max(10));
         self.media_jobs.anim_tick_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -253,7 +253,9 @@ impl ViewerShell {
                     .await;
                 let _ = this.update(cx, |view, cx| {
                     let snap = view.session.snapshot();
-                    if snap.animation.playing && snap.animation.generation == generation {
+                    if snap.playback.animation.playing
+                        && snap.playback.animation.generation == generation
+                    {
                         if let Some(anim) = &mut view.media_jobs.active_animation
                             && anim.load_id == id
                             && anim.advance_next().is_some()
@@ -270,7 +272,7 @@ impl ViewerShell {
     }
 
     pub(super) fn schedule_slideshow_tick(&mut self, interval_ms: u32, cx: &mut Context<Self>) {
-        let generation = self.session.snapshot().slideshow.generation;
+        let generation = self.session.snapshot().playback.slideshow.generation;
         let delay = u64::from(interval_ms.max(100));
         self.media_jobs.slideshow_tick_task = Some(cx.spawn(
             async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -279,7 +281,9 @@ impl ViewerShell {
                     .await;
                 let _ = this.update(cx, |view, cx| {
                     let snap = view.session.snapshot();
-                    if snap.slideshow.active && snap.slideshow.generation == generation {
+                    if snap.playback.slideshow.active
+                        && snap.playback.slideshow.generation == generation
+                    {
                         let follow_up = view.session.dispatch(Command::SlideshowTick);
                         view.apply_effects_opt(follow_up, None, cx);
                         cx.notify();
@@ -320,7 +324,7 @@ impl ViewerShell {
             self.session.apply_config(next_cfg);
             self.host.persist_config(self.session.config());
         }
-        let current_state = self.session.snapshot().update_state.clone();
+        let current_state = self.session.snapshot().update.state.clone();
         if matches!(
             current_state,
             UpdateState::Downloading(_) | UpdateState::ReadyToInstall(_)
@@ -341,7 +345,7 @@ impl ViewerShell {
                 .as_ref()
                 .is_some_and(|service| service.can_start_download())
             && matches!(
-                self.session.snapshot().update_state,
+                self.session.snapshot().update.state,
                 UpdateState::Available(_)
             )
         {
@@ -355,7 +359,7 @@ impl ViewerShell {
             return;
         }
         if !matches!(
-            self.session.snapshot().update_state,
+            self.session.snapshot().update.state,
             UpdateState::Available(_) | UpdateState::Failed(_)
         ) {
             return;
@@ -512,7 +516,7 @@ impl ViewerShell {
         self.ui_state
             .update_info
             .clone()
-            .or_else(|| match self.session.snapshot().update_state {
+            .or_else(|| match self.session.snapshot().update.state {
                 UpdateState::ReadyToInstall(info) | UpdateState::Available(info) => {
                     Some(info.clone())
                 }

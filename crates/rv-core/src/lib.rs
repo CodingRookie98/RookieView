@@ -5,12 +5,14 @@ pub mod command;
 pub mod delete;
 pub mod grouping;
 pub mod metadata;
+pub mod natural_sort;
 pub mod navigation;
 pub mod ports;
 pub mod reading;
 pub mod session;
 pub mod settings;
 pub mod snapshot;
+mod spread;
 pub mod transform;
 pub mod update;
 pub mod viewport;
@@ -25,7 +27,8 @@ pub use grouping::{
     group_paired_files, linked_operation_impact,
 };
 pub use metadata::{AnimationFrame, ImageMetadata};
-pub use navigation::{DocumentList, NavOutcome, collect_images, natural_cmp};
+pub use natural_sort::natural_cmp;
+pub use navigation::{DocumentList, NavOutcome, collect_images};
 pub use ports::{
     AnimatedImageStream, AnimationOpener, DateTakenProvider, ImageDecoder, MetadataExtractor,
 };
@@ -37,7 +40,8 @@ pub use settings::{
     normalize_photo_folders,
 };
 pub use snapshot::{
-    AnimationState, LoadState, OverlayState, PageSlot, SlideshowState, ViewSnapshot,
+    AnimationState, ChromeSnapshot, DocumentSnapshot, LoadState, OverlayState, PageSlot,
+    PlaybackSnapshot, SlideshowState, UpdateSnapshot, ViewSnapshot,
 };
 pub use transform::ImageTransform;
 pub use update::{

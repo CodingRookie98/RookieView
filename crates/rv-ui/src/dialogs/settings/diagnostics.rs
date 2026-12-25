@@ -36,12 +36,12 @@ pub(super) fn render_diagnostics_section(
         gpu_buttons.push(text_button(
             SharedString::from(format!("rv-settings-gpu-{preset}")),
             format!("{preset} MiB"),
-            ButtonVariant::from_active(snap.gpu_tile_budget_mib == preset),
+            ButtonVariant::from_active(snap.config.gpu_tile_budget_mib == preset),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetCacheBudgets {
                 gpu_tile_budget_mib: preset,
-                prefetch_budget_mib: snap.prefetch_budget_mib,
+                prefetch_budget_mib: snap.config.prefetch_budget_mib,
             }),
             cx,
         ));
@@ -52,17 +52,17 @@ pub(super) fn render_diagnostics_section(
         prefetch_buttons.push(text_button(
             SharedString::from(format!("rv-settings-prefetch-{preset}")),
             format!("{preset} MiB"),
-            ButtonVariant::from_active(snap.prefetch_budget_mib == preset),
+            ButtonVariant::from_active(snap.config.prefetch_budget_mib == preset),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetCacheBudgets {
-                gpu_tile_budget_mib: snap.gpu_tile_budget_mib,
+                gpu_tile_budget_mib: snap.config.gpu_tile_budget_mib,
                 prefetch_budget_mib: preset,
             }),
             cx,
         ));
     }
-    let debug_checked = snap.debug_log;
+    let debug_checked = snap.config.debug_log;
     let debug_row = checkbox_row(
         "rv-settings-debug-log",
         tr.t("settings-debug-log-label"),
@@ -99,7 +99,7 @@ pub(super) fn render_diagnostics_section(
             format!(
                 "{} ({} MiB)",
                 tr.t("settings-gpu-budget-label"),
-                snap.gpu_tile_budget_mib
+                snap.config.gpu_tile_budget_mib
             ),
             palette,
         ))
@@ -108,7 +108,7 @@ pub(super) fn render_diagnostics_section(
             format!(
                 "{} ({} MiB)",
                 tr.t("settings-prefetch-budget-label"),
-                snap.prefetch_budget_mib
+                snap.config.prefetch_budget_mib
             ),
             palette,
         ))

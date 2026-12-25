@@ -458,11 +458,11 @@ fn port_traits_are_object_safe_and_usable_as_trait_objects() {
 fn session_dispatches_v010_infra_commands_to_effects_and_snapshot() {
     let mut session = ViewerSession::with_config(AppConfig::default());
     let snap0 = session.snapshot();
-    assert_eq!(snap0.language, &LanguagePreference::Auto);
-    assert_eq!(snap0.theme, ThemePreference::System);
-    assert_eq!(snap0.update_channel, UpdateChannel::Stable);
-    assert_eq!(snap0.skipped_version, None);
-    assert!(!snap0.debug_log);
+    assert_eq!(snap0.config.language, LanguagePreference::Auto);
+    assert_eq!(snap0.config.theme, ThemePreference::System);
+    assert_eq!(snap0.config.update_channel, UpdateChannel::Stable);
+    assert_eq!(snap0.config.skipped_version, None);
+    assert!(!snap0.config.debug_log);
 
     assert_eq!(
         session.dispatch(Command::SetLanguage(LanguagePreference::Explicit(
@@ -471,21 +471,24 @@ fn session_dispatches_v010_infra_commands_to_effects_and_snapshot() {
         vec![Effect::PersistConfig]
     );
     assert_eq!(
-        session.snapshot().language,
-        &LanguagePreference::Explicit("zh-CN".to_owned())
+        session.snapshot().config.language,
+        LanguagePreference::Explicit("zh-CN".to_owned())
     );
 
     assert_eq!(
         session.dispatch(Command::SetTheme(ThemePreference::Light)),
         vec![Effect::PersistConfig]
     );
-    assert_eq!(session.snapshot().theme, ThemePreference::Light);
+    assert_eq!(session.snapshot().config.theme, ThemePreference::Light);
 
     assert_eq!(
         session.dispatch(Command::SetUpdateChannel(UpdateChannel::Preview)),
         vec![Effect::PersistConfig]
     );
-    assert_eq!(session.snapshot().update_channel, UpdateChannel::Preview);
+    assert_eq!(
+        session.snapshot().config.update_channel,
+        UpdateChannel::Preview
+    );
 
     let list = DocumentList::from_paths(vec![PathBuf::from("a.png")], Some(0));
     session.with_open_list(list);
@@ -496,15 +499,18 @@ fn session_dispatches_v010_infra_commands_to_effects_and_snapshot() {
         assets: BTreeMap::new(),
         notes: None,
     }));
-    assert!(!session.snapshot().update_notice_dismissed);
+    assert!(!session.snapshot().update.notice_dismissed);
 
     assert_eq!(
         session.dispatch(Command::SkipUpdateVersion("0.2.0-preview.1".to_owned())),
         vec![Effect::PersistConfig]
     );
     let snap_after_skip = session.snapshot();
-    assert_eq!(snap_after_skip.skipped_version, Some("0.2.0-preview.1"));
-    assert!(snap_after_skip.update_notice_dismissed);
+    assert_eq!(
+        snap_after_skip.config.skipped_version.as_deref(),
+        Some("0.2.0-preview.1")
+    );
+    assert!(snap_after_skip.update.notice_dismissed);
 
     assert_eq!(
         session.dispatch(Command::OpenLogsDir),
@@ -515,7 +521,7 @@ fn session_dispatches_v010_infra_commands_to_effects_and_snapshot() {
         vec![Effect::PersistConfig]
     );
     assert_eq!(
-        session.snapshot().grouping_preference,
+        session.snapshot().config.grouping_preference,
         GroupingPreference::RawFirst
     );
     assert_eq!(

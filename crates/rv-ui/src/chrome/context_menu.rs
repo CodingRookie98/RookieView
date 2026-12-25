@@ -51,7 +51,7 @@ pub(super) fn render_context_menu(
     params: ChromeFrameParams<'_>,
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
-    let OverlayState::ContextMenu { x, y } = snap.overlay else {
+    let OverlayState::ContextMenu { x, y } = snap.chrome.overlay else {
         return None;
     };
     let (left, top) =
@@ -268,7 +268,7 @@ pub(super) fn render_context_menu(
             ))
             .child(menu_row(
                 "rv-cm-chrome",
-                chrome_toggle_label_localized(snap.hide_chrome, tr),
+                chrome_toggle_label_localized(snap.chrome.hide_chrome, tr),
                 "",
                 palette,
                 UiAction::Dispatch(Command::ToggleHideChrome),

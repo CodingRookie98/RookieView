@@ -125,7 +125,7 @@ pub fn render_update_dialog(
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
     let modal_w = (view_w - 32.0).clamp(380.0, 540.0);
-    let info = match snap.update_state {
+    let info = match snap.update.state {
         UpdateState::Available(info) | UpdateState::ReadyToInstall(info) => Some(info.clone()),
         UpdateState::Downloading(_) | UpdateState::Failed(_) | UpdateState::Unavailable(_) => {
             ui.update_info.clone()
@@ -133,7 +133,7 @@ pub fn render_update_dialog(
         _ => ui.update_info.clone(),
     };
     let mut content = div().flex().flex_col().gap_2();
-    match snap.update_state {
+    match snap.update.state {
         UpdateState::Available(info) => {
             content = content
                 .child(dialog_heading(info, tr, palette))

@@ -82,7 +82,7 @@ pub fn render_photo_folders_panel(
                 .child(icon(UiIcon::X, 12.0, palette.btn_text)),
         );
 
-    let slots = valid_photo_folder_slots(snap.photo_folders);
+    let slots = valid_photo_folder_slots(&snap.config.photo_folders);
     let mut body = div()
         .flex()
         .flex_col()

@@ -407,7 +407,7 @@ impl ViewerShell {
         let prev_snap = self.session.snapshot();
         let prev_zoom = prev_snap.viewport.zoom();
         let prev_offset = prev_snap.viewport.offset();
-        let prev_files_len = prev_snap.files.len();
+        let prev_files_len = prev_snap.document.files.len();
 
         let is_zoom_intent = matches!(
             cmd,
@@ -447,7 +447,7 @@ impl ViewerShell {
         if is_input_config_change {
             self.input_router = InputRouter::from_config(self.session.config());
         }
-        let target_frame = self.session.snapshot().animation.current_frame;
+        let target_frame = self.session.snapshot().playback.animation.current_frame;
         let _anim_stepped = self.step_manual_animation_command(&cmd_for_anim, target_frame);
         self.sync_prefetch_cache_scope();
         self.apply_effects_opt(effects, Some(window), cx);
@@ -458,7 +458,7 @@ impl ViewerShell {
         }
         let (next_files_len, next_current_index) = {
             let snap = self.session.snapshot();
-            (snap.files.len(), snap.current_index)
+            (snap.document.files.len(), snap.document.current_index)
         };
         let files_len_changed = next_files_len != prev_files_len;
         if files_len_changed {
@@ -713,7 +713,7 @@ impl ViewerShell {
         }
         window.focus(&self.focus_handle, cx);
         let has_menu = matches!(
-            self.session.snapshot().overlay,
+            self.session.snapshot().chrome.overlay,
             OverlayState::ContextMenu { .. }
         );
         let has_panel = self.ui_state.active_top_panel.is_some();
@@ -874,7 +874,7 @@ impl ViewerShell {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let vp = window.viewport_size();
-        let palette = ThemePalette::from_preference(snap.theme, self.os_is_dark);
+        let palette = ThemePalette::from_preference(snap.config.theme, self.os_is_dark);
         let params = ChromeFrameParams {
             view_w: if vp.width.as_f32() > 0.0 {
                 vp.width.as_f32()

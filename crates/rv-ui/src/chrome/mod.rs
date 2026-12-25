@@ -73,7 +73,7 @@ pub fn render_chrome_layers(
     }
     if top_visible {
         layers.push(titlebar::render_titlebar(snap, params, cx));
-        if !snap.mini_title {
+        if !snap.chrome.mini_title {
             layers.push(menubar::render_menubar(snap, ui, params, cx));
         }
     }
@@ -123,7 +123,7 @@ pub fn render_chrome_layers(
 pub(super) fn top_chrome_height(snap: &ViewSnapshot<'_>, top_visible: bool) -> f32 {
     if !top_visible {
         0.0
-    } else if snap.mini_title {
+    } else if snap.chrome.mini_title {
         titlebar::MINI_TITLEBAR_HEIGHT
     } else {
         titlebar::TITLEBAR_HEIGHT + menubar::MENUBAR_HEIGHT
@@ -299,7 +299,7 @@ pub(crate) fn classify_non_ready(
     }
     match snap.state {
         LoadState::Empty => {
-            let msg = if snap.has_list {
+            let msg = if snap.document.has_list {
                 tr.t("empty-no-supported-images")
             } else {
                 tr.t_args(
@@ -421,7 +421,7 @@ pub(crate) fn handle_shell_key_down(
         event.keystroke.modifiers.alt,
         event.keystroke.modifiers.shift,
     );
-    let overlay = shell.session.snapshot().overlay;
+    let overlay = shell.session.snapshot().chrome.overlay;
     match route_modal_or_overlay_key(&shell.ui_state, overlay, key, !ctrl && !alt && !shift) {
         ModalKeyResult::NotConsumed => {}
         ModalKeyResult::Consumed => return,
@@ -443,7 +443,7 @@ pub(crate) fn handle_shell_key_down(
         .input_router
         .map_key(key, ctrl, alt, shift, window.is_fullscreen())
     {
-        let current_mode = shell.session.snapshot().reading_mode;
+        let current_mode = shell.session.snapshot().document.reading_mode;
         match action.resolve_for_mode(current_mode) {
             InputAction::Single(cmd) => shell.dispatch_command(cmd, window, cx),
             InputAction::Rotate180 => shell.dispatch_rotate_180(window, cx),

@@ -29,7 +29,8 @@ pub fn format_slideshow_badge_text_localized(
 
 /// Render the top-right slideshow active badge when slideshow auto-advance is running.
 pub fn render_slideshow_badge(snap: &ViewSnapshot<'_>, tr: &Translator) -> Option<AnyElement> {
-    let text: SharedString = format_slideshow_badge_text_localized(snap.slideshow, tr)?.into();
+    let text: SharedString =
+        format_slideshow_badge_text_localized(snap.playback.slideshow, tr)?.into();
 
     Some(
         div()

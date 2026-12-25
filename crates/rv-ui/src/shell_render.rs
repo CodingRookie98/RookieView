@@ -34,7 +34,8 @@ impl Render for ViewerShell {
             });
         }
 
-        let palette = ThemePalette::from_preference(self.session.snapshot().theme, self.os_is_dark);
+        let palette =
+            ThemePalette::from_preference(self.session.snapshot().config.theme, self.os_is_dark);
         let empty_text_color = palette.empty_text;
         let canvas_bg = palette.canvas_bg;
         let non_ready =
@@ -79,8 +80,8 @@ impl Render for ViewerShell {
         let (off_x, off_y) = snap.viewport.offset();
         let zoom = snap.viewport.zoom();
         let transform = snap.transform;
-        let reading_mode = snap.reading_mode;
-        let filter = snap.resample_filter;
+        let reading_mode = snap.document.reading_mode;
+        let filter = snap.config.resample_filter;
 
         let (active_primary_image, anim_frame_seq) = if let Some(anim) =
             &self.media_jobs.active_animation

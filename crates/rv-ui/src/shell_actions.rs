@@ -114,7 +114,7 @@ impl ViewerShell {
                 }
                 if modal == UiModalKind::FileNavigator {
                     self.ui_state.file_nav_selected =
-                        self.session.snapshot().current_index.unwrap_or(0);
+                        self.session.snapshot().document.current_index.unwrap_or(0);
                     self.refresh_paired_candidates(cx);
                 }
                 if modal == UiModalKind::WhatsNew
@@ -162,7 +162,7 @@ impl ViewerShell {
                 cx.notify();
             }
             UiAction::SelectFileNavIndex(idx) => {
-                let len = self.session.snapshot().files.len();
+                let len = self.session.snapshot().document.files.len();
                 if len > 0 {
                     self.ui_state.file_nav_selected = idx.min(len - 1);
                     self.refresh_thumbnail_strip(window, cx);
@@ -197,19 +197,31 @@ impl ViewerShell {
                 }
             }
             UiAction::CopyImagePathToClipboard => {
-                if let Some(path) = self.session.snapshot().current_path {
+                if let Some(path) = self.session.snapshot().document.current_path {
                     cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
                     let msg = self.translator.t("ctx-path-copied-toast");
                     self.show_ui_toast(msg, cx);
                 }
             }
             UiAction::RevealInExplorer => {
-                if let Some(path) = self.session.snapshot().current_path.map(Path::to_path_buf) {
+                if let Some(path) = self
+                    .session
+                    .snapshot()
+                    .document
+                    .current_path
+                    .map(Path::to_path_buf)
+                {
                     self.host.reveal_in_file_manager(&path);
                 }
             }
             UiAction::OpenExternalEditor => {
-                if let Some(path) = self.session.snapshot().current_path.map(Path::to_path_buf) {
+                if let Some(path) = self
+                    .session
+                    .snapshot()
+                    .document
+                    .current_path
+                    .map(Path::to_path_buf)
+                {
                     self.open_external_target_in_os(&path.as_os_str().to_string_lossy());
                 }
             }
@@ -308,7 +320,13 @@ impl ViewerShell {
         _window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
-        let Some(current) = self.session.snapshot().current_path.map(Path::to_path_buf) else {
+        let Some(current) = self
+            .session
+            .snapshot()
+            .document
+            .current_path
+            .map(Path::to_path_buf)
+        else {
             return;
         };
         let missing_message = if next {
@@ -356,7 +374,12 @@ impl ViewerShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let current_path = self.session.snapshot().current_path.map(Path::to_path_buf);
+        let current_path = self
+            .session
+            .snapshot()
+            .document
+            .current_path
+            .map(Path::to_path_buf);
         let current_dir = current_directory(current_path.as_deref()).map(Path::to_path_buf);
         if !accept_file_op_completion(
             generation,
@@ -386,7 +409,7 @@ impl ViewerShell {
         let companions = companions_with_fallback(
             &self.ui_state.paired_index,
             src,
-            self.session.snapshot().group_paired_files,
+            self.session.snapshot().config.group_paired_files,
         );
         let folder_name = dest_dir
             .file_name()
@@ -437,14 +460,19 @@ impl ViewerShell {
         let (prev_index, ordered_files, grouped) = {
             let snap = self.session.snapshot();
             (
-                snap.current_index.unwrap_or(0),
-                snap.files.to_vec(),
-                snap.group_paired_files,
+                snap.document.current_index.unwrap_or(0),
+                snap.document.files.to_vec(),
+                snap.config.group_paired_files,
             )
         };
         let companions = companions_with_fallback(&self.ui_state.paired_index, src, grouped);
         self.file_op_generation = self.file_op_generation.wrapping_add(1);
-        let origin_path = self.session.snapshot().current_path.map(Path::to_path_buf);
+        let origin_path = self
+            .session
+            .snapshot()
+            .document
+            .current_path
+            .map(Path::to_path_buf);
         let origin_dir = current_directory(origin_path.as_deref()).map(Path::to_path_buf);
         let request = MoveRequest {
             src: src.to_path_buf(),
@@ -478,7 +506,12 @@ impl ViewerShell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let current_path = self.session.snapshot().current_path.map(Path::to_path_buf);
+        let current_path = self
+            .session
+            .snapshot()
+            .document
+            .current_path
+            .map(Path::to_path_buf);
         let current_dir = current_directory(current_path.as_deref()).map(Path::to_path_buf);
         if !accept_file_op_completion(
             request.generation,
@@ -567,8 +600,8 @@ impl ViewerShell {
         let (len, current_index, bar_visible) = {
             let snap = self.session.snapshot();
             (
-                snap.files.len(),
-                snap.current_index,
+                snap.document.files.len(),
+                snap.document.current_index,
                 self.ui_state
                     .is_bottom_bar_visible(&snap, window.is_fullscreen()),
             )
@@ -599,7 +632,7 @@ impl ViewerShell {
         if !self.ui_state.scrubber_dragging {
             return false;
         }
-        let len = self.session.snapshot().files.len();
+        let len = self.session.snapshot().document.files.len();
         if len <= 1 {
             return self.finish_scrubber_drag(cx);
         }
@@ -627,7 +660,7 @@ impl ViewerShell {
         let Some(target) = scrubber_jump_needed(self.ui_state.scrubber_last_index, target) else {
             return;
         };
-        let len = self.session.snapshot().files.len();
+        let len = self.session.snapshot().document.files.len();
         if target >= len {
             return;
         }
@@ -730,16 +763,18 @@ pub(crate) fn format_exif_clipboard_text_localized(
     };
     let primary_lbl = tr.t("exif-copy-primary");
     let secondary_lbl = tr.t("exif-copy-secondary");
-    if let Some(meta) = snap.metadata {
+    if let Some(meta) = snap.document.metadata {
         append_meta(
             &mut lines,
-            snap.secondary_metadata.map(|_| primary_lbl.as_str()),
+            snap.document
+                .secondary_metadata
+                .map(|_| primary_lbl.as_str()),
             meta,
         );
-    } else if let Some(name) = snap.file_name.as_deref() {
+    } else if let Some(name) = snap.document.file_name.as_deref() {
         lines.push(tr.t_args("exif-copy-file", &[("name", FluentValue::from(name))]));
     }
-    if let Some(sec) = snap.secondary_metadata {
+    if let Some(sec) = snap.document.secondary_metadata {
         append_meta(&mut lines, Some(secondary_lbl.as_str()), sec);
     }
     lines.join("\n")

@@ -98,7 +98,7 @@ pub(super) fn render_menubar(
     let vis = visible_menu_items(params.view_w);
     let tr = params.translator;
     let palette = params.palette;
-    let file_action = if matches!(snap.overlay, OverlayState::ContextMenu { .. }) {
+    let file_action = if matches!(snap.chrome.overlay, OverlayState::ContextMenu { .. }) {
         UiAction::Dispatch(Command::CloseOverlays)
     } else {
         UiAction::Dispatch(Command::OpenContextMenu {
@@ -106,7 +106,7 @@ pub(super) fn render_menubar(
             y: TITLEBAR_HEIGHT + MENUBAR_HEIGHT + 2.0,
         })
     };
-    let gps_action = match snap.metadata.and_then(|meta| meta.gps_lat_lon) {
+    let gps_action = match snap.document.metadata.and_then(|meta| meta.gps_lat_lon) {
         Some((lat, lon)) => UiAction::OpenMap { lat, lon },
         None => UiAction::ShowToast(tr.t("gps-unavailable-toast")),
     };
@@ -171,7 +171,7 @@ pub(super) fn render_menubar(
         right = right.child(action_button(
             "rv-menu-slideshow",
             tr.t("menu-slideshow"),
-            ui.active_top_panel == Some(TopPanelKind::Slideshow) || snap.slideshow.active,
+            ui.active_top_panel == Some(TopPanelKind::Slideshow) || snap.playback.slideshow.active,
             palette,
             UiAction::ToggleTopPanel(TopPanelKind::Slideshow),
             cx,
@@ -191,7 +191,7 @@ pub(super) fn render_menubar(
         right = right.child(action_button(
             "rv-menu-pin",
             tr.t("menu-pin"),
-            snap.always_on_top,
+            snap.chrome.always_on_top,
             palette,
             UiAction::Dispatch(Command::ToggleAlwaysOnTop),
             cx,
@@ -227,7 +227,7 @@ pub(super) fn render_menubar(
                 .child(action_button(
                     "rv-menu-file",
                     tr.t("menu-file"),
-                    matches!(snap.overlay, OverlayState::ContextMenu { .. }),
+                    matches!(snap.chrome.overlay, OverlayState::ContextMenu { .. }),
                     palette,
                     file_action,
                     cx,
@@ -235,7 +235,7 @@ pub(super) fn render_menubar(
                 .child(action_button(
                     "rv-menu-exif",
                     tr.t("menu-exif"),
-                    snap.exif_visible,
+                    snap.chrome.exif_visible,
                     palette,
                     UiAction::Dispatch(Command::ToggleExifOverlay),
                     cx,
@@ -261,7 +261,7 @@ pub(super) fn render_active_top_panel(
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
     let panel = ui.active_top_panel?;
-    let top_offset = if snap.mini_title {
+    let top_offset = if snap.chrome.mini_title {
         TITLEBAR_HEIGHT + 4.0
     } else {
         TITLEBAR_HEIGHT + MENUBAR_HEIGHT + 4.0
@@ -418,7 +418,7 @@ fn render_image_panel(
                 .child(action_button(
                     "rv-res-bil",
                     tr.t("panel-resample-bilinear"),
-                    snap.resample_filter == ResampleFilterKind::Bilinear,
+                    snap.config.resample_filter == ResampleFilterKind::Bilinear,
                     palette,
                     UiAction::Dispatch(Command::SetResampleFilter(ResampleFilterKind::Bilinear)),
                     cx,
@@ -426,7 +426,7 @@ fn render_image_panel(
                 .child(action_button(
                     "rv-res-bic",
                     tr.t("panel-resample-bicubic"),
-                    snap.resample_filter == ResampleFilterKind::Bicubic,
+                    snap.config.resample_filter == ResampleFilterKind::Bicubic,
                     palette,
                     UiAction::Dispatch(Command::SetResampleFilter(ResampleFilterKind::Bicubic)),
                     cx,
@@ -434,7 +434,7 @@ fn render_image_panel(
                 .child(action_button(
                     "rv-res-lan",
                     tr.t("panel-resample-lanczos3"),
-                    snap.resample_filter == ResampleFilterKind::Lanczos3,
+                    snap.config.resample_filter == ResampleFilterKind::Lanczos3,
                     palette,
                     UiAction::Dispatch(Command::SetResampleFilter(ResampleFilterKind::Lanczos3)),
                     cx,
@@ -512,7 +512,7 @@ fn render_image_panel(
                 .child(action_button(
                     "rv-img-theme-sys",
                     tr.t("settings-theme-system"),
-                    snap.theme == rv_core::ThemePreference::System,
+                    snap.config.theme == rv_core::ThemePreference::System,
                     palette,
                     UiAction::Dispatch(Command::SetTheme(rv_core::ThemePreference::System)),
                     cx,
@@ -520,7 +520,7 @@ fn render_image_panel(
                 .child(action_button(
                     "rv-img-theme-dark",
                     tr.t("settings-theme-dark"),
-                    snap.theme == rv_core::ThemePreference::Dark,
+                    snap.config.theme == rv_core::ThemePreference::Dark,
                     palette,
                     UiAction::Dispatch(Command::SetTheme(rv_core::ThemePreference::Dark)),
                     cx,
@@ -528,7 +528,7 @@ fn render_image_panel(
                 .child(action_button(
                     "rv-img-theme-light",
                     tr.t("settings-theme-light"),
-                    snap.theme == rv_core::ThemePreference::Light,
+                    snap.config.theme == rv_core::ThemePreference::Light,
                     palette,
                     UiAction::Dispatch(Command::SetTheme(rv_core::ThemePreference::Light)),
                     cx,
@@ -636,7 +636,7 @@ fn render_sort_panel(
         grid = grid.child(action_button(
             id,
             tr.t(key),
-            snap.sort_order == order,
+            snap.document.sort_order == order,
             palette,
             UiAction::Dispatch(Command::SetSortOrder(order)),
             cx,
@@ -653,7 +653,8 @@ fn render_slideshow_panel(
 ) -> AnyElement {
     let mut row = div().flex().flex_wrap().gap_1();
     for secs in 1_u8..=9 {
-        let active = snap.slideshow.active && snap.slideshow.interval_secs == secs;
+        let active =
+            snap.playback.slideshow.active && snap.playback.slideshow.interval_secs == secs;
         row = row.child(action_button(
             format!("rv-ss-{secs}"),
             tr.t_args(
@@ -671,17 +672,17 @@ fn render_slideshow_panel(
     row = row.child(action_button(
         "rv-ss-stop",
         tr.t("panel-slideshow-stop"),
-        !snap.slideshow.active,
+        !snap.playback.slideshow.active,
         palette,
         UiAction::Dispatch(Command::SlideshowStop),
         cx,
     ));
-    let status = if snap.slideshow.active {
+    let status = if snap.playback.slideshow.active {
         tr.t_args(
             "panel-slideshow-playing",
             &[(
                 "secs",
-                FluentValue::from(snap.slideshow.interval_secs.to_string()),
+                FluentValue::from(snap.playback.slideshow.interval_secs.to_string()),
             )],
         )
     } else {

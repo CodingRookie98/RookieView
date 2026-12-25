@@ -25,7 +25,7 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-profile-default",
             tr.t("settings-input-profile-default"),
-            ButtonVariant::from_active(snap.input_profile == InputProfile::BandiViewDefault),
+            ButtonVariant::from_active(snap.config.input_profile == InputProfile::BandiViewDefault),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetInputProfile(InputProfile::BandiViewDefault)),
@@ -34,7 +34,7 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-profile-classic",
             tr.t("settings-input-profile-classic"),
-            ButtonVariant::from_active(snap.input_profile == InputProfile::ClassicZoom),
+            ButtonVariant::from_active(snap.config.input_profile == InputProfile::ClassicZoom),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetInputProfile(InputProfile::ClassicZoom)),
@@ -45,7 +45,7 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-esc-exit",
             tr.t("settings-esc-exit-app"),
-            ButtonVariant::from_active(snap.esc_action == EscAction::ExitApp),
+            ButtonVariant::from_active(snap.config.esc_action == EscAction::ExitApp),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetEscAction(EscAction::ExitApp)),
@@ -54,7 +54,7 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-esc-fs-only",
             tr.t("settings-esc-exit-fullscreen-only"),
-            ButtonVariant::from_active(snap.esc_action == EscAction::ExitFullscreenOnly),
+            ButtonVariant::from_active(snap.config.esc_action == EscAction::ExitFullscreenOnly),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetEscAction(EscAction::ExitFullscreenOnly)),
@@ -63,7 +63,7 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-esc-fs-then-app",
             tr.t("settings-esc-exit-fullscreen-then-app"),
-            ButtonVariant::from_active(snap.esc_action == EscAction::ExitFullscreenThenApp),
+            ButtonVariant::from_active(snap.config.esc_action == EscAction::ExitFullscreenThenApp),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetEscAction(EscAction::ExitFullscreenThenApp)),
@@ -74,7 +74,7 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-nav-stop",
             tr.t("settings-nav-boundary-stop"),
-            ButtonVariant::from_active(snap.nav_boundary == NavBoundaryPolicy::StopWithHint),
+            ButtonVariant::from_active(snap.config.nav_boundary == NavBoundaryPolicy::StopWithHint),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetNavBoundary(NavBoundaryPolicy::StopWithHint)),
@@ -83,7 +83,7 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-nav-wrap",
             tr.t("settings-nav-boundary-wrap"),
-            ButtonVariant::from_active(snap.nav_boundary == NavBoundaryPolicy::Wrap),
+            ButtonVariant::from_active(snap.config.nav_boundary == NavBoundaryPolicy::Wrap),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetNavBoundary(NavBoundaryPolicy::Wrap)),
@@ -94,7 +94,7 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-delete-recycle",
             tr.t("settings-delete-mode-recycle"),
-            ButtonVariant::from_active(snap.delete_mode == DeleteMode::RecycleBin),
+            ButtonVariant::from_active(snap.config.delete_mode == DeleteMode::RecycleBin),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetDeleteMode(DeleteMode::RecycleBin)),
@@ -103,7 +103,7 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-delete-permanent",
             tr.t("settings-delete-mode-permanent"),
-            ButtonVariant::from_active(snap.delete_mode == DeleteMode::Permanent),
+            ButtonVariant::from_active(snap.config.delete_mode == DeleteMode::Permanent),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetDeleteMode(DeleteMode::Permanent)),
@@ -111,16 +111,16 @@ pub(super) fn render_view_input_section(
         ),
     ];
     let confirm_label = tr.t("settings-confirm-delete-to-trash");
-    let confirm_row = if snap.delete_mode == DeleteMode::Permanent {
+    let confirm_row = if snap.config.delete_mode == DeleteMode::Permanent {
         disabled_checked_row("rv-settings-confirm-delete-trash", confirm_label, palette)
     } else {
         checkbox_row(
             "rv-settings-confirm-delete-trash",
             confirm_label,
-            snap.confirm_delete_to_trash,
+            snap.config.confirm_delete_to_trash,
             palette,
             UiAction::Dispatch(Command::SetConfirmDeleteToTrash(
-                !snap.confirm_delete_to_trash,
+                !snap.config.confirm_delete_to_trash,
             )),
             cx,
         )
@@ -138,7 +138,7 @@ pub(super) fn render_view_input_section(
         .child(heading(tr.t("settings-delete-mode-label"), palette))
         .child(button_row(delete_buttons))
         .child(confirm_row);
-    if snap.delete_mode == DeleteMode::Permanent {
+    if snap.config.delete_mode == DeleteMode::Permanent {
         section = section.child(
             div()
                 .text_xs()
@@ -150,7 +150,9 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-grouping-jpeg-first",
             tr.t("settings-grouping-pref-jpeg-first"),
-            ButtonVariant::from_active(snap.grouping_preference == GroupingPreference::JpegFirst),
+            ButtonVariant::from_active(
+                snap.config.grouping_preference == GroupingPreference::JpegFirst,
+            ),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetGroupingPreference(
@@ -161,7 +163,9 @@ pub(super) fn render_view_input_section(
         text_button(
             "rv-settings-grouping-raw-first",
             tr.t("settings-grouping-pref-raw-first"),
-            ButtonVariant::from_active(snap.grouping_preference == GroupingPreference::RawFirst),
+            ButtonVariant::from_active(
+                snap.config.grouping_preference == GroupingPreference::RawFirst,
+            ),
             ButtonLayout::Compact,
             palette,
             UiAction::Dispatch(Command::SetGroupingPreference(GroupingPreference::RawFirst)),
@@ -173,9 +177,11 @@ pub(super) fn render_view_input_section(
         .child(checkbox_row(
             "rv-settings-group-paired-files",
             tr.t("settings-group-paired-files"),
-            snap.group_paired_files,
+            snap.config.group_paired_files,
             palette,
-            UiAction::Dispatch(Command::SetGroupPairedFiles(!snap.group_paired_files)),
+            UiAction::Dispatch(Command::SetGroupPairedFiles(
+                !snap.config.group_paired_files,
+            )),
             cx,
         ))
         .child(heading(tr.t("settings-grouping-pref-label"), palette))

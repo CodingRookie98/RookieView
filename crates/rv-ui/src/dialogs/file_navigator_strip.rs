@@ -394,7 +394,7 @@ pub fn render_file_navigator_strip(
     window: &mut Window,
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
-    let total = snap.files.len();
+    let total = snap.document.files.len();
     if total == 0 {
         return None;
     }
@@ -418,7 +418,7 @@ pub fn render_file_navigator_strip(
         .border_b_1()
         .border_color(rgb(palette.surface_divider));
     for index in window_range {
-        let Some(path) = snap.files.get(index) else {
+        let Some(path) = snap.document.files.get(index) else {
             continue;
         };
         let frame = ui.thumbnail_frames.get(path);

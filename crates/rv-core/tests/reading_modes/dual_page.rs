@@ -193,11 +193,19 @@ fn dual_rtl_keeps_primary_and_secondary_metadata_in_reading_order() {
     ));
 
     let snap = session.snapshot();
-    assert_eq!(snap.file_name.as_deref(), Some("001.png"));
-    assert_eq!(snap.secondary_file_name.as_deref(), Some("002.png"));
-    assert_eq!(snap.metadata.map(|m| m.file_name.as_str()), Some("001.png"));
+    assert_eq!(snap.document.file_name.as_deref(), Some("001.png"));
     assert_eq!(
-        snap.secondary_metadata.map(|m| m.file_name.as_str()),
+        snap.document.secondary_file_name.as_deref(),
+        Some("002.png")
+    );
+    assert_eq!(
+        snap.document.metadata.map(|m| m.file_name.as_str()),
+        Some("001.png")
+    );
+    assert_eq!(
+        snap.document
+            .secondary_metadata
+            .map(|m| m.file_name.as_str()),
         Some("002.png")
     );
 }
@@ -231,17 +239,20 @@ fn cover_separate_spread_group_count_and_cover_has_no_secondary() {
         ViewerSession::from_document_list_with_config(list6, AppConfig::default());
     session.dispatch(Command::SetReadingMode(rtl_cover));
     let snap0 = session.snapshot();
-    assert_eq!(snap0.spread_group_index, Some(0));
-    assert_eq!(snap0.spread_group_count, 4);
-    assert_eq!(snap0.spread_position, Some((1, 4)));
-    assert_eq!(snap0.secondary_file_name, None);
+    assert_eq!(snap0.document.spread_group_index, Some(0));
+    assert_eq!(snap0.document.spread_group_count, 4);
+    assert_eq!(snap0.document.spread_position, Some((1, 4)));
+    assert_eq!(snap0.document.secondary_file_name, None);
 
     session.dispatch(Command::NavNext);
     let snap1 = session.snapshot();
-    assert_eq!(snap1.spread_group_index, Some(1));
-    assert_eq!(snap1.spread_group_count, 4);
-    assert_eq!(snap1.file_name.as_deref(), Some("02.png"));
-    assert_eq!(snap1.secondary_file_name.as_deref(), Some("03.bmp"));
+    assert_eq!(snap1.document.spread_group_index, Some(1));
+    assert_eq!(snap1.document.spread_group_count, 4);
+    assert_eq!(snap1.document.file_name.as_deref(), Some("02.png"));
+    assert_eq!(
+        snap1.document.secondary_file_name.as_deref(),
+        Some("03.bmp")
+    );
 }
 
 #[test]
@@ -300,8 +311,8 @@ fn switching_dual_rtl_to_ltr_with_cover_separate_resyncs_primary_and_secondary_m
         cover_separate: true,
     };
     let switch_effects = session.dispatch(Command::SetReadingMode(ltr_cover));
-    assert!(session.snapshot().metadata.is_none());
-    assert!(session.snapshot().secondary_metadata.is_none());
+    assert!(session.snapshot().document.metadata.is_none());
+    assert!(session.snapshot().document.secondary_metadata.is_none());
     assert!(!session.on_metadata(
         old_meta_reqs[0].0,
         rv_core::ImageMetadata {
@@ -348,11 +359,16 @@ fn switching_dual_rtl_to_ltr_with_cover_separate_resyncs_primary_and_secondary_m
         }
     ));
     let snap = session.snapshot();
-    assert_eq!(snap.file_name.as_deref(), Some("01.jpg"));
-    assert_eq!(snap.secondary_file_name.as_deref(), Some("02.png"));
-    assert_eq!(snap.metadata.map(|m| m.file_name.as_str()), Some("01.jpg"));
+    assert_eq!(snap.document.file_name.as_deref(), Some("01.jpg"));
+    assert_eq!(snap.document.secondary_file_name.as_deref(), Some("02.png"));
     assert_eq!(
-        snap.secondary_metadata.map(|m| m.file_name.as_str()),
+        snap.document.metadata.map(|m| m.file_name.as_str()),
+        Some("01.jpg")
+    );
+    assert_eq!(
+        snap.document
+            .secondary_metadata
+            .map(|m| m.file_name.as_str()),
         Some("02.png")
     );
 }

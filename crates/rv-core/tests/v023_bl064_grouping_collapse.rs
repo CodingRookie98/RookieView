@@ -43,24 +43,30 @@ fn session_collapses_paired_companions_on_open_and_skips_them_during_navigation(
 
     let snap = session.snapshot();
     assert_eq!(
-        snap.files,
+        snap.document.files,
         paths(&["album/a.jpg", "album/pair.jpg", "album/z.png"]).as_slice()
     );
     assert_eq!(snap.position, Some((1, 3)));
 
     let _ = session.dispatch(Command::NavNext);
     let snap = session.snapshot();
-    assert_eq!(snap.current_path, Some(Path::new("album/pair.jpg")));
+    assert_eq!(
+        snap.document.current_path,
+        Some(Path::new("album/pair.jpg"))
+    );
     assert_eq!(snap.position, Some((2, 3)));
 
     let _ = session.dispatch(Command::NavNext);
     let snap = session.snapshot();
-    assert_eq!(snap.current_path, Some(Path::new("album/z.png")));
+    assert_eq!(snap.document.current_path, Some(Path::new("album/z.png")));
     assert_eq!(snap.position, Some((3, 3)));
 
     let _ = session.dispatch(Command::NavPrev);
     let snap = session.snapshot();
-    assert_eq!(snap.current_path, Some(Path::new("album/pair.jpg")));
+    assert_eq!(
+        snap.document.current_path,
+        Some(Path::new("album/pair.jpg"))
+    );
     assert_eq!(snap.position, Some((2, 3)));
 }
 
@@ -84,11 +90,14 @@ fn opening_hidden_companion_directly_selects_group_primary_and_hides_companion()
     );
     let snap = session.snapshot();
     assert_eq!(
-        snap.files,
+        snap.document.files,
         paths(&["album/a.jpg", "album/pair.jpg", "album/z.png"]).as_slice()
     );
-    assert_eq!(snap.current_path, Some(Path::new("album/pair.jpg")));
-    assert_eq!(snap.current_index, Some(1));
+    assert_eq!(
+        snap.document.current_path,
+        Some(Path::new("album/pair.jpg"))
+    );
+    assert_eq!(snap.document.current_index, Some(1));
 }
 
 #[test]
@@ -103,7 +112,7 @@ fn switching_preference_and_toggling_grouping_reprojects_list_and_reloads_when_p
         cfg,
     );
     assert_eq!(
-        session.snapshot().current_path,
+        session.snapshot().document.current_path,
         Some(Path::new("album/pair.jpg"))
     );
 
@@ -120,19 +129,25 @@ fn switching_preference_and_toggling_grouping_reprojects_list_and_reloads_when_p
 
     let snap = session.snapshot();
     assert_eq!(
-        snap.files,
+        snap.document.files,
         paths(&["album/a.jpg", "album/pair.cr2", "album/z.png"]).as_slice()
     );
-    assert_eq!(snap.current_path, Some(Path::new("album/pair.cr2")));
-    assert_eq!(snap.current_index, Some(1));
+    assert_eq!(
+        snap.document.current_path,
+        Some(Path::new("album/pair.cr2"))
+    );
+    assert_eq!(snap.document.current_index, Some(1));
 
     // Disable grouping -> restores full 4-item source list while keeping pair.cr2 selected.
     let toggle_off = session.dispatch(Command::SetGroupPairedFiles(false));
     assert_eq!(toggle_off, vec![Effect::PersistConfig]);
     let snap = session.snapshot();
-    assert_eq!(snap.files, sample_paths().as_slice());
-    assert_eq!(snap.current_path, Some(Path::new("album/pair.cr2")));
-    assert_eq!(snap.current_index, Some(1));
+    assert_eq!(snap.document.files, sample_paths().as_slice());
+    assert_eq!(
+        snap.document.current_path,
+        Some(Path::new("album/pair.cr2"))
+    );
+    assert_eq!(snap.document.current_index, Some(1));
 }
 
 #[test]
@@ -153,14 +168,14 @@ fn sort_order_and_apply_config_and_bookmark_jump_stay_consistent_with_source_fil
             .is_empty()
     );
     assert_eq!(
-        session.snapshot().files,
+        session.snapshot().document.files,
         paths(&["album/z.png", "album/pair.jpg", "album/a.jpg"]).as_slice()
     );
 
     // Turning off grouping preserves NameDesc sort order across all 4 files.
     let _ = session.dispatch(Command::SetGroupPairedFiles(false));
     assert_eq!(
-        session.snapshot().files,
+        session.snapshot().document.files,
         paths(&[
             "album/z.png",
             "album/pair.jpg",
@@ -177,7 +192,7 @@ fn sort_order_and_apply_config_and_bookmark_jump_stay_consistent_with_source_fil
         ..AppConfig::default()
     });
     assert_eq!(
-        session.snapshot().files,
+        session.snapshot().document.files,
         paths(&["album/z.png", "album/pair.cr2", "album/a.jpg"]).as_slice()
     );
 
@@ -196,6 +211,9 @@ fn sort_order_and_apply_config_and_bookmark_jump_stay_consistent_with_source_fil
         "bookmark jump on collapsed companion should decode visible primary pair.cr2, got {jump_effects:?}"
     );
     let snap = session.snapshot();
-    assert_eq!(snap.files.len(), 3);
-    assert_eq!(snap.current_path, Some(Path::new("album/pair.cr2")));
+    assert_eq!(snap.document.files.len(), 3);
+    assert_eq!(
+        snap.document.current_path,
+        Some(Path::new("album/pair.cr2"))
+    );
 }

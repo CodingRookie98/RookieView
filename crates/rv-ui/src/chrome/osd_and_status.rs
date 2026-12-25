@@ -34,7 +34,7 @@ const WHATS_NEW_MAX_ROWS: f32 = 4.0;
 
 /// Whether the non-modal update notice is currently rendered for `snap`.
 pub fn update_notice_visible(snap: &ViewSnapshot<'_>) -> bool {
-    !snap.update_notice_dismissed && matches!(snap.update_state, UpdateState::Available(_))
+    !snap.update.notice_dismissed && matches!(snap.update.state, UpdateState::Available(_))
 }
 
 /// Whether the non-blocking post-upgrade What's New banner should be rendered.
@@ -288,7 +288,7 @@ pub(super) fn render_update_notice(
     if !update_notice_visible(snap) {
         return None;
     }
-    let UpdateState::Available(info) = snap.update_state else {
+    let UpdateState::Available(info) = snap.update.state else {
         return None;
     };
 

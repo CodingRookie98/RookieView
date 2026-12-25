@@ -99,7 +99,7 @@ pub struct ShellUiState {
 impl ShellUiState {
     /// Whether the top title/menu chrome should be visible under the current state.
     pub fn is_top_bar_visible(&self, snap: &ViewSnapshot<'_>, is_fullscreen: bool) -> bool {
-        if snap.hide_chrome {
+        if snap.chrome.hide_chrome {
             return false;
         }
         if !is_fullscreen {
@@ -110,13 +110,13 @@ impl ShellUiState {
 
     /// Whether the 130px-zone bottom hover control bar should be visible.
     pub fn is_bottom_bar_visible(&self, snap: &ViewSnapshot<'_>, _is_fullscreen: bool) -> bool {
-        if snap.hide_chrome {
+        if snap.chrome.hide_chrome {
             return false;
         }
-        if matches!(snap.state, LoadState::Empty) && !snap.has_list {
+        if matches!(snap.state, LoadState::Empty) && !snap.document.has_list {
             return false;
         }
-        snap.lock_hover_bar
+        snap.chrome.lock_hover_bar
             || self.bottom_zone_hovered
             || self.hover_bar_hovered
             || self.hover_bar_grace_active

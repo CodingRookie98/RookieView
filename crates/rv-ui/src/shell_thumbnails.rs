@@ -121,7 +121,7 @@ pub(super) fn resolve_snapshot_directory(
 }
 
 fn snapshot_directory(snap: &ViewSnapshot<'_>) -> Option<PathBuf> {
-    resolve_snapshot_directory(snap.current_path, snap.files)
+    resolve_snapshot_directory(snap.document.current_path, snap.document.files)
 }
 
 pub(super) fn clear_prefetch_cache_on_scope_change(
@@ -171,9 +171,9 @@ impl ViewerShell {
         let (enabled, preference, files) = {
             let snap = self.session.snapshot();
             (
-                snap.group_paired_files,
-                snap.grouping_preference,
-                snap.files.to_vec(),
+                snap.config.group_paired_files,
+                snap.config.grouping_preference,
+                snap.document.files.to_vec(),
             )
         };
         if !enabled {
@@ -212,7 +212,7 @@ impl ViewerShell {
                 if !accept_paired_scan(
                     generation,
                     view.media_jobs.paired_scan_generation,
-                    current_snap.group_paired_files,
+                    current_snap.config.group_paired_files,
                 ) || view.media_jobs.paired_scan_dirs_key != dirs_for_task
                 {
                     return;
@@ -220,7 +220,7 @@ impl ViewerShell {
                 view.ui_state.paired_index = PairedIndex::build_with_preference(
                     &candidates,
                     dirs_for_task,
-                    current_snap.grouping_preference,
+                    current_snap.config.grouping_preference,
                 );
                 cx.notify();
             });
@@ -244,8 +244,8 @@ impl ViewerShell {
         let request_paths = {
             let snap = self.session.snapshot();
             let selected = self.ui_state.file_nav_selected;
-            let strip_window = compute_strip_window(snap.files.len(), selected);
-            strip_request_paths(snap.files, &strip_window)
+            let strip_window = compute_strip_window(snap.document.files.len(), selected);
+            strip_request_paths(snap.document.files, &strip_window)
         };
         self.ui_state
             .thumbnail_frames
@@ -312,8 +312,8 @@ impl ViewerShell {
         };
         let snap = self.session.snapshot();
         let selected = self.ui_state.file_nav_selected;
-        let strip_window = compute_strip_window(snap.files.len(), selected);
-        let request_paths = strip_request_paths(snap.files, &strip_window);
+        let strip_window = compute_strip_window(snap.document.files.len(), selected);
+        let request_paths = strip_request_paths(snap.document.files, &strip_window);
         let mut changed = false;
         for path in &request_paths {
             if self

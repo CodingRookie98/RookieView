@@ -136,11 +136,11 @@ fn render_list_items(
     let mut list = div().flex().flex_col().gap_1().w_full();
     let current_badge = tr.t("dialog-filenav-current");
     for idx in window_range {
-        let Some(path) = snap.files.get(idx) else {
+        let Some(path) = snap.document.files.get(idx) else {
             continue;
         };
         let is_selected = idx == selected;
-        let is_current = snap.current_index == Some(idx);
+        let is_current = snap.document.current_index == Some(idx);
         let bg = if is_selected {
             rgb(palette.btn_active_bg)
         } else if is_current {
@@ -162,9 +162,12 @@ fn render_list_items(
             format!("{}. {}", idx + 1, format_file_nav_item_label(path)).into();
         let row_id: SharedString = format!("rv-nav-row-{idx}").into();
 
-        let badge = if snap.group_paired_files {
-            ui.paired_index
-                .badge_for_path_with_preference(path, snap.grouping_preference, tr)
+        let badge = if snap.config.group_paired_files {
+            ui.paired_index.badge_for_path_with_preference(
+                path,
+                snap.config.grouping_preference,
+                tr,
+            )
         } else {
             None
         };
@@ -254,7 +257,7 @@ fn render_grid_items(
 ) -> AnyElement {
     let mut grid = div().flex().flex_row().flex_wrap().gap_2().w_full();
     for idx in window_range {
-        let Some(path) = snap.files.get(idx) else {
+        let Some(path) = snap.document.files.get(idx) else {
             continue;
         };
         let is_selected = idx == selected;
@@ -286,9 +289,12 @@ fn render_grid_items(
         let index_badge: SharedString = format!("#{} · {ext}", idx + 1).into();
         let name_label: SharedString = format_file_nav_item_label(path).into();
         let tile_id: SharedString = format!("rv-nav-tile-{idx}").into();
-        let badge = if snap.group_paired_files {
-            ui.paired_index
-                .badge_for_path_with_preference(path, snap.grouping_preference, tr)
+        let badge = if snap.config.group_paired_files {
+            ui.paired_index.badge_for_path_with_preference(
+                path,
+                snap.config.grouping_preference,
+                tr,
+            )
         } else {
             None
         };
@@ -366,7 +372,7 @@ pub fn render_file_navigator_modal(
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
     let modal_w = (view_w - 24.0).clamp(320.0, 660.0);
-    let total = snap.files.len();
+    let total = snap.document.files.len();
     let selected = if total == 0 {
         0
     } else {
@@ -447,7 +453,7 @@ pub fn render_file_navigator_modal(
                     "rv-nav-sort-name",
                     tr.t("dialog-filenav-sort-name"),
                     SortColumn::Name,
-                    snap.sort_order,
+                    snap.document.sort_order,
                     palette,
                     cx,
                 ))
@@ -455,7 +461,7 @@ pub fn render_file_navigator_modal(
                     "rv-nav-sort-date",
                     tr.t("dialog-filenav-sort-date"),
                     SortColumn::Date,
-                    snap.sort_order,
+                    snap.document.sort_order,
                     palette,
                     cx,
                 ))
@@ -463,7 +469,7 @@ pub fn render_file_navigator_modal(
                     "rv-nav-sort-size",
                     tr.t("dialog-filenav-sort-size"),
                     SortColumn::Size,
-                    snap.sort_order,
+                    snap.document.sort_order,
                     palette,
                     cx,
                 ))
@@ -471,7 +477,7 @@ pub fn render_file_navigator_modal(
                     "rv-nav-sort-type",
                     tr.t("dialog-filenav-sort-type"),
                     SortColumn::Type,
-                    snap.sort_order,
+                    snap.document.sort_order,
                     palette,
                     cx,
                 ))
@@ -503,6 +509,7 @@ pub fn render_file_navigator_modal(
     };
 
     let selected_path_text: SharedString = snap
+        .document
         .files
         .get(selected)
         .map(|p| p.display().to_string())
