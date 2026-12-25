@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Cross-platform `wgpu` rendering engine for RookieView.
+//!
+//! v0.3.0 uploads sRGB `Rgba8Unorm` (4 B/px) and linear `Rgba16Float` (8 B/px) tiles,
+//! renders through the linear-light WGSL pipeline (spatial filters, ImageAdjustments, HDR
+//! tone mapping and the reserved OutputColorSpace seam), and keeps the identity SDR fast
+//! path byte-identical to the v0.2.3 raw output. Effects are supplied per frame through
+//! [`RenderEffects`] and [`ViewportRenderSession::render_frame_with_effects`].
 
 mod d4;
+pub mod effects;
 pub mod presenter;
 pub mod tile_cache;
 pub mod tile_source;
@@ -12,13 +19,17 @@ mod wgpu_pass;
 use bytemuck::{Pod, Zeroable};
 use rv_core::ImageError;
 
+pub use effects::{OutputColorSpace, RenderEffects};
 pub use presenter::{OffscreenViewportPresenter, ViewportPresenter};
 pub use tile_cache::{
     DEFAULT_TILE_BUDGET_BYTES, DualPageRects, FOUR_K_DRAFT_PIXEL_THRESHOLD, LruTileCache,
     TILE_SIZE, TileCacheStats, TileKey, TileRect, ViewportRect, effective_filter, max_mip_level,
     mip_dimensions, plan_visible_tiles, select_mip_level, split_dual_page_rects, visible_tiles,
 };
-pub use tile_source::{FlatRgbaTileSource, ProceduralTileSource, TilePixelSource};
+pub use tile_source::{
+    FlatRgba16FTileSource, FlatRgbaTileSource, ProceduralTileSource, TilePixelFormat,
+    TilePixelSource,
+};
 pub use wgpu_engine::{
     DrawSceneParams, GpuAdapterInfo, PageLayer, RenderScene, RenderedFrame, ViewportRenderSession,
     WgpuGpuContext,
