@@ -1,6 +1,6 @@
 # v0.2.3 验收记录（主包分发 LibRaw 进程隔离 + 日志日轮转/诊断包 + 结构化错误本地化）
 
-> **验收日期**：2026-12-25 · **分支**：`feat/v0.2.3`（基线 `main @ 1f9b042`） · **提交链**：`cb1cd7e`（T-1）、`b1af6a0`（T-2）、`66de490`（`build-libraw.sh` stderr 修复）、`d4e511d`（Linux clippy 修复）、`c3fa2e2`（T-3 + 选项 A `libraw_abi.rs` 修复）、`fd2c1e6`（T-4）、`feb1429`（T-5）
+> **验收日期**：2026-12-25 · **分支**：`feat/v0.2.3`（基线 `main @ 1f9b042`） · **提交链**：`cb1cd7e`（T-1）、`b1af6a0`（T-2）、`66de490`（`build-libraw.sh` stderr 修复）、`d4e511d`（Linux clippy 修复）、`c3fa2e2`（T-3 + 选项 A `libraw_abi.rs` 修复）、`fd2c1e6`（T-4）、`feb1429`（T-5）、`e6fd83d`（T-6 初版验收）、`4515706`（`BL-064` 同名分组副文件折叠修复）、`479be06`（`diagnostics.rs` 优先保留活跃 `rookieview.log`）
 > **状态**：**T-1 ~ T-6 编码、自动化门禁、WSL2 节点 1/2（含 495 万次协议 fuzz）与独立 `dual-round-review` Full（R1 + R2）双轮终审均已通过，停在合入 `main` / `git push` / 打 tag `v0.2.3` 前等待用户放行**。
 > **结论摘要**：新增独立隔离 crate `crates/rv-codec-host` 并随主包分发可替换 `LibRaw 0.22.3`（`LGPL-2.1-only`，双端统一源码编译且零额外外部 DLL/SO 依赖）；端到端实测 64×64 合成 Bayer DNG 解码与畸形 RAW/超时/崩溃隔离全绿；`BL-063` 按日+5 MiB 留 14 份日志轮转、`BL-006` 脱敏诊断包 `.zip`、`BL-013` 19 类错误双语本地化、`BL-043` 删图停幻灯片测试与 Linux 回收站错误细分、`BL-035` 19 RAW 安装器关联与 `BL-009` IPC fuzz 全部交付。零新增外部第三方 Rust crate，`deny.toml` 全局宽松策略零放宽。
 
@@ -33,7 +33,7 @@
 | `cargo test -p rv-codec-host --locked` | 0 | 9 unit + 6 integration = 15/15 PASS |
 | `cargo test -p rv-ui --locked` | 0 | 全 15 套件 157/157 PASS（含 `i18n_contracts` 5/5、`theme_contracts` 2/2、`icons_contracts` 8/8、`v023_t4_ui` 5/5、`shell_delete` 停幻灯片 3/3） |
 | `scripts/release/check-release-hardening.ps1 -BinDir target/release` | 0 | `rookieview.exe` 含生产公钥；4 个二进制（含 `rv-codec-host.exe`）零调试标记 |
-| `scripts/release/package-win.ps1 -Version 0.2.3` | 0 | `RookieView-v0.2.3-win-x64.zip`（`16,824,132 B`，SHA-256 `b66cf918…`，扁平 11 文件）；`RookieView-v0.2.3-win-x64-setup.exe`（`12,907,283 B`，SHA-256 `82eccb0b…`） |
+| `scripts/release/package-win.ps1 -Version 0.2.3` | 0 | `BL-064` + `479be06` 修复后最新产物：`RookieView-v0.2.3-win-x64.zip`（SHA-256 `0ce0e50f9ee058a8bda010495f352440a2d974a15295fa5f6b732e568f2ab089`，扁平 11 文件）；`RookieView-v0.2.3-win-x64-setup.exe`（SHA-256 `a874cd67d12f1736832999801a0fcee44b6e9ed868528f53dbb5e84e81233e88`） |
 | `python -m unittest scripts/release/test_generate_latest_json.py` | 0 | 20 tests OK（含 `LibRaw-0.22.3.tar.gz` 混入 `SHA256SUMS.txt` 兼容测试） |
 | `python scripts/release/generate-latest-json.py --check-release-notes release-notes/v0.2.3.json --version 0.2.3` | 0 | 双语发布说明与版本号校验通过 |
 | `cargo deny --locked check` & `cargo audit` | 0 | `advisories ok, bans ok, licenses ok, sources ok`；`cargo audit` 0 漏洞（2 个既有 `paste`/`ttf-parser` unmaintained warning） |
@@ -61,15 +61,22 @@
 
 ---
 
-## 3. 独立对抗审查（`dual-round-review` Full 模式）
+## 3. 独立对抗审查（`dual-round-review` Full + Scoped Delta）
 
 - **R1 红队深审**（独立隔离只读 subagent，范围 `1f9b042..feb1429`）：**`Verdict: PASS`**（0 P0/P1 阻断项）。
 - **R2 元架构师终审**（独立隔离只读 subagent，针对 IPC 管道读写线程防死锁、Job Object / `rlimit` 句柄与上限、`LibRawProcessedImage` 16B 偏移布局、`release.yml` 源码拷贝路径、便携白名单与回滚、`RawFirst` 分组、19 类本地化错误及删除停幻灯片路径逐项独立复核）：**`Verdict: PASS`**（🔴 Blocker `0` · 🟡 Suggestion `0` · ⚪ Dismissed `4`）。
+- **Scoped Delta 复核（`BL-064` 修复 `e6fd83d..4515706`）**：独立隔离只读 subagent 复核 **`Verdict: PASS`**（0 阻断），确认 `ViewerSession::source_files` + `collapse_paired_files` 根治分组折叠缺口且在启动预解、排序、书签、双页、导航器与删除联动中零次生回归。
 
 ---
 
-## 4. 未实机点检项（诚实标注，供发版前参考）
+## 4. CUA 实机 GUI 点检与未覆盖项
 
-1. **交互式 GUI 人工点检（未在自动化中执行）**：使用 `dist/RookieView-v0.2.3-win-x64.zip`（含 `rv-codec-host.exe` + `raw_r.dll`）在实机点击「设置 → 诊断 → 导出脱敏诊断包」、切换「设置 → 查看与交互 → RAW 优先」浏览真实相机 RAW+JPG 对、查看中文结构化错误提示（以上均已由无头单测与端到端集成测试覆盖）。
-2. **`scripts/qa/v011-shell-registration.ps1` 实机注册表安装/卸载**：检测到本机已存在用户自用安装版（`%LOCALAPPDATA%\Programs\RookieView` 与 `HKCU:\Software\RookieView`），为避免覆盖或卸载用户现有安装，本轮仅完成脚本 AST 校验与 `rookieview.iss` 编译验证，未在宿主覆盖执行实机装卸。
-3. **本机 `T-03` 静置复测**：本轮 `s2`/`v010-smoke` 紧随 WSL2 满载编译后运行，`decode_ms`（`97–113 ms`）、`T-05`（`366.89 MiB`）与 `T-06`（`8.275 ms`）均无退化；如需复核空闲态 `T-03 <= 1000 ms`，可在 `wsl --shutdown` 后复跑 `v010-smoke.ps1`。
+- **已通过的 CUA 实机点检**（本地 `qa-cua/runs/2026-12-25-v0.2.3-gui/report.md`）：
+  - ① **设置 → 诊断 → 导出脱敏诊断包**：**PASS**（两次导出成功、中文 Toast、ZIP 含 `summary.txt` / `config-sanitized.json` / `logs/rookieview.log`、`LibRaw Status: LibRaw 0.22.3-Release (isolated)`、路径脱敏 `<redacted>.CR2`/`.jpg`、敏感词零命中）；
+  - ② **真实相机 RAW 打开**：Canon EOS 350D `.CR2` 经隔离 LibRaw 解出 `3456×2304 (RAW)`（~2035 ms）且中文 EXIF 正常；`JPEG 优先 ↔ RAW 优先` 徽章顺序与便携配置同步正常；发现的副文件未折叠偏差 **`BL-064`** 已于 `4515706` 根治并过 Windows/WSL2/Scoped Delta 全绿，待用最新 `dist/RookieView-v0.2.3-win-x64.zip`（SHA-256 `0ce0e50f…`）复测 ② 折叠行数与 `[i/n]` 计数；
+  - ③ **损坏图中文结构化报错**：**PASS**（文本伪装 JPG →「文件内容与扩展名格式不匹配」，16 B 截断 CR2 →「图片数据已截断或损坏」，`→` 恢复有效图）。
+  - 边界观察 `BL-065`（1 KiB 截断 JPEG 由既有 `image`/`zune-jpeg` 容错解成纯灰）已登记 Open 留后续版本评估，不阻塞 `v0.2.3`。
+- **其余未自动覆盖项**：
+  1. **`BL-064` 实机 GUI 复测**：请用更新后的 `dist/RookieView-v0.2.3-win-x64.zip`（`0ce0e50f…`）复检一次 ②（开启同名分组 + `JPEG 优先 ↔ RAW 优先` 确认导航器仅留 1 行主图且 `[i/n]` 计数折叠）。
+  2. **`scripts/qa/v011-shell-registration.ps1` 实机注册表安装/卸载**：本机存在用户自用安装版，未覆盖宿主现用安装。
+  3. **本机空闲态 `T-03` 复测**：紧随 WSL2 满载后 `decode_ms`（`97–113 ms`）、`T-05`（`366.89 MiB`）与 `T-06`（`8.275 ms`）均无退化。
