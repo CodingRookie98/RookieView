@@ -12,4 +12,5 @@
 - [ADR-0009：v0.1.2 可扩展设置中心、Ed25519 签名自更新与双语变更说明架构（Accepted，修订 ADR-0006 更新边界）](./0009-v0.1.2-settings-signed-updater-whats-new.md)
 - [ADR-0010：v0.2.0 多格式解码架构、动态链接/专利边界、安全隔离与元数据/缩略图方案（Accepted，全量定稿；E-0 实证完成）](./0010-v0.2.0-codecs-safety-metadata-thumbnails.md)
 - [ADR-0011：v0.2.3 主包分发可替换 LibRaw 动态库、进程外解码隔离、双维度日志轮转与结构化错误架构（Accepted）](./0011-v0.2.3-bundled-libraw-isolation-and-observability.md)
+- [ADR-0012：v0.3.0（方案 A）Wave 0 架构收敛、线性浮点渲染管线、moxcms 色彩管理、截断 JPEG 治理与 v0.3.1 原生 HDR10 分期架构（Accepted）](./0012-v0.3.0-linear-color-pipeline-wave0-and-hdr-staging.md)
 - [D-03 许可证追加讨论（2026-12-16）](./2026-12-16-d03-license-followup.md)
