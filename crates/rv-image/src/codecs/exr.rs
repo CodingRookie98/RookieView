@@ -61,7 +61,8 @@ pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage,
     let decoder = reader.into_decoder().map_err(crate::map_image_error)?;
     let (width, height) = decoder.dimensions();
     crate::check_dimensions_with(width, height, limits)?;
-    crate::check_memory_with_output(width, height, decoder.total_bytes(), 8, limits)?;
+    // Charge native EXR bytes + RGBA32F conversion buffer (16 B/px) + RGBA16F output (8 B/px).
+    crate::check_memory_with_float_conversion(width, height, decoder.total_bytes(), 16, limits)?;
 
     let image = DynamicImage::from_decoder(decoder).map_err(crate::map_image_error)?;
     if image.width() != width || image.height() != height {

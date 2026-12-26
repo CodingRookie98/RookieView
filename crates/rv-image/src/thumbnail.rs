@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::{self, JoinHandle};
 
-use rv_core::{DecodedImage, FormatKind, ImageError};
+use rv_core::{ColorInfo, DecodedImage, FormatKind, ImageError};
 
 use crate::DecodeLimits;
 use crate::prefetch::FileStamp;
@@ -42,6 +42,10 @@ pub struct ThumbnailImage {
     pub height: u32,
     /// Tightly packed, non-premultiplied RGBA8 pixels in row-major order.
     pub rgba8: Arc<[u8]>,
+    /// Color interpretation of `rgba8`: original decoded ColorInfo for RGBA8 sources, or the
+    /// sRGB-encoded fallback color (source primaries, sRGB transfer, no original ICC) for
+    /// linear Rgba16F sources converted by `to_rgba8_sdr`.
+    pub color: ColorInfo,
 }
 
 impl ThumbnailImage {
@@ -103,10 +107,16 @@ fn make_thumbnail(
         return None;
     }
     let rgba8 = downsample_rgba8(&rgba8, image.width, image.height, width, height);
+    let color = if image.as_rgba16f().is_some() {
+        crate::color::srgb_encoded_fallback_color_info(&image.color)
+    } else {
+        image.color.clone()
+    };
     Some(Arc::new(ThumbnailImage {
         width,
         height,
         rgba8: Arc::from(rgba8),
+        color,
     }))
 }
 
@@ -923,5 +933,53 @@ mod tests {
         assert_eq!((raw_thumb.width, raw_thumb.height), (4, 2));
         assert_eq!((png_thumb.width, png_thumb.height), (40, 30));
         assert_eq!(raw_calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn thumbnails_carry_real_or_effective_source_color_info() {
+        use rv_core::{ColorPrimaries, TransferFunction};
+        let p3 = ColorInfo {
+            primaries: ColorPrimaries::DisplayP3,
+            transfer: TransferFunction::Srgb,
+            icc_profile: Some(Arc::from(vec![1_u8, 2, 3])),
+            icc_description: Some("Display P3".to_owned()),
+            ..ColorInfo::srgb()
+        };
+        let rgba8 = DecodedImage::from_rgba8(2, 2, [180, 120, 60, 255].repeat(4), FormatKind::Png)
+            .with_color(p3.clone());
+        let thumb = make_thumbnail(&rgba8, 160, 120).expect("RGBA8 thumbnail");
+        assert_eq!(
+            thumb.color, p3,
+            "RGBA8 thumbnail keeps the real decoded source ColorInfo"
+        );
+
+        let linear_hdr = ColorInfo {
+            primaries: ColorPrimaries::Bt2020,
+            transfer: TransferFunction::Linear,
+            is_hdr: true,
+            hdr_metadata: Some(rv_core::HdrMetadata {
+                max_cll: Some(1000),
+                max_fall: Some(400),
+                ..rv_core::HdrMetadata::default()
+            }),
+            icc_profile: Some(Arc::from(vec![9_u8, 8, 7])),
+            icc_description: Some("wide gamut".to_owned()),
+        };
+        let rgba16f = DecodedImage::from_rgba16f(
+            2,
+            2,
+            [0x3c00, 0x3800, 0x3400, 0x3c00].repeat(4),
+            FormatKind::Hdr,
+        )
+        .with_color(linear_hdr.clone());
+        let thumb = make_thumbnail(&rgba16f, 160, 120).expect("Rgba16F thumbnail");
+        assert_eq!(
+            thumb.color,
+            crate::color::srgb_encoded_fallback_color_info(&linear_hdr)
+        );
+        assert_eq!(thumb.color.primaries, ColorPrimaries::Bt2020);
+        assert_eq!(thumb.color.transfer, TransferFunction::Srgb);
+        assert!(!thumb.color.is_hdr);
+        assert!(thumb.color.icc_profile.is_none());
     }
 }

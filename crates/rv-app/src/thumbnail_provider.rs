@@ -10,7 +10,7 @@ use rv_app::platform::raw_host::{
     MAX_RAW_FILE_BYTES, map_host_error, read_bounded_raw_file, rgba_response_to_decoded_image,
 };
 use rv_codec_host::{CodecHostClient, HostRequest, RequestKind, ResponseStatus};
-use rv_core::{ColorInfo, ColorManagementMode, DecodedImage, FormatKind, ImageError};
+use rv_core::{ColorManagementMode, DecodedImage, FormatKind, ImageError};
 use rv_image::DecodeLimits;
 use rv_image::color::{ColorTransformOutcome, apply_color_management_rgba8};
 use rv_image::thumbnail::{
@@ -44,7 +44,9 @@ pub(crate) type ThumbnailColorSource = Arc<dyn Fn() -> ThumbnailColorContext + S
 struct ThumbnailColorCacheKey {
     path: PathBuf,
     raw_ptr: usize,
-    monitor_fingerprint: String,
+    mode: ColorManagementMode,
+    monitor_icc: Option<Arc<[u8]>>,
+    source_fingerprint: String,
 }
 
 impl LazyAppThumbnailPool {
@@ -109,23 +111,36 @@ impl LazyAppThumbnailPool {
             return raw_frame();
         };
         let context = source();
-        if context.mode != ColorManagementMode::Monitor {
-            // Off/Srgb: rv-image thumbnails are already SDR sRGB fallbacks (Rgba16F linearized
-            // through to_rgba8_sdr), so no additional transform is needed here.
+        if context.mode == ColorManagementMode::Off {
             return raw_frame();
         }
-        let Some(monitor_bytes) = context.monitor_icc.profile_bytes() else {
-            return raw_frame();
+        // Monitor without a valid ICC falls back to sRGB inside the color engine.
+        let monitor_bytes = if context.mode == ColorManagementMode::Monitor {
+            context.monitor_icc.profile_bytes()
+        } else {
+            None
         };
+        let source_fingerprint = format!(
+            "{:?}:{:?}:{}:{}",
+            thumbnail.color.primaries,
+            thumbnail.color.transfer,
+            thumbnail
+                .color
+                .icc_profile
+                .as_ref()
+                .map_or(0, |icc| icc.len()),
+            thumbnail
+                .color
+                .icc_description
+                .as_deref()
+                .unwrap_or_default()
+        );
         let key = ThumbnailColorCacheKey {
             path: path.to_path_buf(),
             raw_ptr: Arc::as_ptr(&thumbnail.rgba8) as *const u8 as usize,
-            monitor_fingerprint: format!(
-                "{}:{}:{}",
-                context.monitor_icc.redacted_path().unwrap_or_default(),
-                context.monitor_icc.description().unwrap_or_default(),
-                monitor_bytes.len()
-            ),
+            mode: context.mode,
+            monitor_icc: monitor_bytes.clone(),
+            source_fingerprint,
         };
         if let Ok(cache) = self.color_cache.lock()
             && let Some(cached) = cache.get(&key)
@@ -139,11 +154,16 @@ impl LazyAppThumbnailPool {
         let mut pixels = thumbnail.rgba8.to_vec();
         let report = apply_color_management_rgba8(
             &mut pixels,
-            &ColorInfo::srgb(),
-            ColorManagementMode::Monitor,
-            Some(&monitor_bytes),
+            &thumbnail.color,
+            context.mode,
+            monitor_bytes.as_deref(),
         );
-        if report.outcome != ColorTransformOutcome::ConvertedMonitor {
+        if matches!(
+            report.outcome,
+            ColorTransformOutcome::BypassedOff
+                | ColorTransformOutcome::UnchangedSrgb
+                | ColorTransformOutcome::FallbackSrgb
+        ) {
             return raw_frame();
         }
         let rgba8: Arc<[u8]> = Arc::from(pixels);
@@ -513,12 +533,126 @@ mod tests {
         let mut expected = raw_frame.rgba8.to_vec();
         let report = apply_color_management_rgba8(
             &mut expected,
-            &ColorInfo::srgb(),
+            &rv_core::ColorInfo::srgb(),
             ColorManagementMode::Monitor,
             expected_profile.bytes(),
         );
         assert_eq!(report.outcome, ColorTransformOutcome::ConvertedMonitor);
         assert_eq!(frame.rgba8.as_ref(), expected.as_slice());
         let _ = std::fs::remove_file(&icc_path);
+    }
+
+    #[test]
+    fn real_source_color_info_drives_srgb_monitor_and_unavailable_fallback_thumbnails() {
+        use rv_core::ColorInfo;
+        use rv_core::ColorPrimaries;
+        use rv_core::TransferFunction;
+        let p3_icc = moxcms::ColorProfile::new_display_p3()
+            .encode()
+            .unwrap_or_else(|error| panic!("encode P3 ICC: {error}"));
+        let source_color = ColorInfo {
+            primaries: ColorPrimaries::DisplayP3,
+            transfer: TransferFunction::Srgb,
+            icc_profile: Some(Arc::from(p3_icc)),
+            icc_description: Some("Display P3".to_owned()),
+            ..ColorInfo::srgb()
+        };
+        let raw = vec![180, 120, 60, 255];
+        let thumbnail = rv_image::thumbnail::ThumbnailImage {
+            width: 1,
+            height: 1,
+            rgba8: Arc::from(raw.clone()),
+            color: source_color.clone(),
+        };
+        let adobe_icc = moxcms::ColorProfile::new_adobe_rgb()
+            .encode()
+            .unwrap_or_else(|error| panic!("encode Adobe RGB ICC: {error}"));
+        let adapter_icc = std::env::temp_dir().join(format!(
+            "rv_app_thumb_adapter_{}_{}.icc",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |duration| duration.as_nanos())
+        ));
+        if let Err(error) = std::fs::write(&adapter_icc, &adobe_icc) {
+            panic!("write adapter ICC: {error}");
+        }
+        let monitor_profile = MonitorIccProfile::load_file(&adapter_icc);
+        assert!(monitor_profile.available());
+        let path = Path::new("color-thumb.png");
+        let expected = |mode, monitor: Option<&[u8]>| {
+            let mut pixels = raw.clone();
+            let report = apply_color_management_rgba8(&mut pixels, &source_color, mode, monitor);
+            (pixels, report)
+        };
+
+        let srgb_provider =
+            LazyAppThumbnailPool::new_with_color_source(Arc::new(|| ThumbnailColorContext {
+                mode: ColorManagementMode::Srgb,
+                monitor_icc: MonitorIccProfile::unavailable(
+                    rv_app::platform::display_icc::MonitorIccState::Unsupported,
+                ),
+            }));
+        let srgb_frame = srgb_provider.color_managed_frame(path, &thumbnail);
+        let (srgb_expected, srgb_report) = expected(ColorManagementMode::Srgb, None);
+        assert_eq!(srgb_report.outcome, ColorTransformOutcome::ConvertedSrgb);
+        assert_eq!(srgb_frame.rgba8.as_ref(), srgb_expected.as_slice());
+        assert_ne!(
+            srgb_frame.rgba8.as_ref(),
+            raw.as_slice(),
+            "P3 -> sRGB must change wide-gamut samples"
+        );
+
+        let monitor_provider =
+            LazyAppThumbnailPool::new_with_color_source(Arc::new(move || ThumbnailColorContext {
+                mode: ColorManagementMode::Monitor,
+                monitor_icc: monitor_profile.clone(),
+            }));
+        let monitor_frame = monitor_provider.color_managed_frame(path, &thumbnail);
+        let (monitor_expected, monitor_report) =
+            expected(ColorManagementMode::Monitor, Some(&adobe_icc));
+        assert_eq!(
+            monitor_report.outcome,
+            ColorTransformOutcome::ConvertedMonitor
+        );
+        assert_eq!(monitor_frame.rgba8.as_ref(), monitor_expected.as_slice());
+        assert_ne!(monitor_frame.rgba8.as_ref(), srgb_frame.rgba8.as_ref());
+        assert_eq!(
+            monitor_frame.rgba8.as_ref(),
+            monitor_provider
+                .color_managed_frame(path, &thumbnail)
+                .rgba8
+                .as_ref()
+        );
+
+        let unavailable_provider =
+            LazyAppThumbnailPool::new_with_color_source(Arc::new(|| ThumbnailColorContext {
+                mode: ColorManagementMode::Monitor,
+                monitor_icc: MonitorIccProfile::unavailable(
+                    rv_app::platform::display_icc::MonitorIccState::Missing,
+                ),
+            }));
+        let fallback_frame = unavailable_provider.color_managed_frame(path, &thumbnail);
+        let (fallback_expected, fallback_report) = expected(ColorManagementMode::Monitor, None);
+        assert_eq!(
+            fallback_report.outcome,
+            ColorTransformOutcome::MonitorFallbackSrgb
+        );
+        assert_eq!(fallback_frame.rgba8.as_ref(), fallback_expected.as_slice());
+        assert_eq!(fallback_frame.rgba8.as_ref(), srgb_frame.rgba8.as_ref());
+        assert_ne!(fallback_frame.rgba8.as_ref(), raw.as_slice());
+
+        let off_provider =
+            LazyAppThumbnailPool::new_with_color_source(Arc::new(|| ThumbnailColorContext {
+                mode: ColorManagementMode::Off,
+                monitor_icc: monitor_profile_dummy(),
+            }));
+        let off_frame = off_provider.color_managed_frame(path, &thumbnail);
+        assert_eq!(off_frame.rgba8.as_ref(), raw.as_slice());
+        let _ = std::fs::remove_file(&adapter_icc);
+    }
+
+    fn monitor_profile_dummy() -> MonitorIccProfile {
+        MonitorIccProfile::unavailable(rv_app::platform::display_icc::MonitorIccState::Missing)
     }
 }

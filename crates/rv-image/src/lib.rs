@@ -283,6 +283,22 @@ pub(crate) fn check_memory_with_output(
     Ok(())
 }
 
+/// Charge the real peak of high-precision decoders: native decoder bytes, the f32
+/// conversion buffer (16 B/px for `to_rgba32f`, 12 B/px for `to_rgb32f`, which may also
+/// clone the native image) and the final 8 B/px Rgba16F output.
+pub(crate) fn check_memory_with_float_conversion(
+    width: u32,
+    height: u32,
+    native_bytes: u64,
+    conversion_bytes_per_pixel: u64,
+    limits: DecodeLimits,
+) -> Result<(), ImageError> {
+    let pixels = u64::from(width).saturating_mul(u64::from(height));
+    let conversion_bytes = pixels.saturating_mul(conversion_bytes_per_pixel);
+    let charged_native = native_bytes.saturating_add(conversion_bytes);
+    check_memory_with_output(width, height, charged_native, 8, limits)
+}
+
 pub(crate) fn map_image_error(error: image::ImageError) -> ImageError {
     use image::ImageError as E;
     match error {

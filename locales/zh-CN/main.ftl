@@ -488,3 +488,4 @@ meta-value-icc-mode-off = 关闭
 meta-value-icc-mode-srgb = sRGB
 meta-value-icc-mode-monitor = 显示器色彩空间
 meta-value-nits = { $value } cd/m²
+meta-value-color-linear-sdr = 线性 { $primaries }

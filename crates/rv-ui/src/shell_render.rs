@@ -105,10 +105,18 @@ impl Render for ViewerShell {
         let phys_pan_x = off_x * scale;
         let phys_pan_y = off_y * scale;
         let checkerboard = format_has_alpha(active_primary_image.format);
+        let color_management_mode = snap.config.color_management_mode;
+        let monitor_icc = if color_management_mode == rv_core::ColorManagementMode::Monitor {
+            self.host.monitor_icc_profile()
+        } else {
+            None
+        };
         let surface_effects = SurfaceRenderEffects {
             image_filter: snap.config.image_filter,
             adjustments: snap.effects.adjustments,
             tone_map_operator: snap.config.tone_map_operator,
+            color_management_mode,
+            monitor_icc,
         };
 
         let key = SurfaceRenderKey::new(
@@ -127,7 +135,7 @@ impl Render for ViewerShell {
             checkerboard,
             canvas_bg,
             self.render.presenter.has_provider(),
-            surface_effects,
+            surface_effects.clone(),
         );
 
         let render_image = if self.render.last_render_key.as_ref() == Some(&key)
@@ -153,11 +161,11 @@ impl Render for ViewerShell {
                     checkerboard,
                     canvas_bg,
                 };
-                match self
-                    .render
-                    .presenter
-                    .present_surface_effects(&req, surface_effects, window)
-                {
+                match self.render.presenter.present_surface_effects(
+                    &req,
+                    surface_effects.clone(),
+                    window,
+                ) {
                     Ok(img) => {
                         self.render.rendered_via_surface = true;
                         Some(Ok(img))
@@ -174,10 +182,19 @@ impl Render for ViewerShell {
                 Some(res) => res,
                 None => {
                     self.render.rendered_via_surface = false;
-                    self.render.presenter.present_fallback(
+                    let host_for_color = Arc::clone(&self.host);
+                    self.render.presenter.present_fallback_effects(
                         primary_id,
                         &active_primary_image,
                         transform,
+                        &surface_effects,
+                        move |pixels: &mut [u8],
+                              color: &rv_core::ColorInfo,
+                              mode: rv_core::ColorManagementMode,
+                              monitor: Option<&[u8]>| {
+                            host_for_color
+                                .apply_color_management_rgba8(pixels, color, mode, monitor);
+                        },
                         self.media.transformer,
                         window,
                     )

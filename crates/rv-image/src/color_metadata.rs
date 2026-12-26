@@ -341,3 +341,159 @@ fn scan_avif_boxes(bytes: &[u8], start: usize, end: usize, depth: u8, out: &mut 
         pos = box_end;
     }
 }
+
+/// Parsed PNG IHDR fields needed for pre-decode dimension/memory checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PngHeader {
+    pub width: u32,
+    pub height: u32,
+    pub bit_depth: u8,
+    pub color_type: u8,
+}
+
+impl PngHeader {
+    /// Conservative native decode buffer bytes per pixel before image-crate conversion.
+    pub(crate) fn native_bytes_per_pixel(self) -> u64 {
+        let channels: u64 = match self.color_type {
+            0 | 3 => 1,
+            2 => 3,
+            4 => 2,
+            6 => 4,
+            _ => 4,
+        };
+        let bytes_per_channel = if self.bit_depth > 8 { 2 } else { 1 };
+        // Sub-byte grayscale/palette expands to at least one byte per channel; palette
+        // expands to RGBA8. Clamp to at least 4 B/px for a conservative precheck.
+        if self.color_type == 3 || self.bit_depth < 8 {
+            4
+        } else {
+            channels.saturating_mul(bytes_per_channel).max(4)
+        }
+    }
+
+    /// Whether 16-bit samples will be linearized into Rgba16F by the built-in pipeline.
+    pub(crate) fn is_sixteen_bit(self) -> bool {
+        self.bit_depth == 16
+    }
+}
+
+/// Result of bounded PNG iCCP inspection/extraction before the image-crate decoder runs.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PngIccPreflight {
+    /// Valid-size ICC bytes inflated under the 4 MiB cap, if a valid iCCP chunk was found.
+    pub icc: Option<Vec<u8>>,
+    /// PNG stream with every iCCP chunk removed so the main decoder never inflates ICC.
+    pub sanitized: Option<Vec<u8>>,
+    /// Warning for oversized/malformed iCCP chunks (fallback to sRGB, never fatal).
+    pub warning: Option<String>,
+}
+
+fn png_chunk_at(bytes: &[u8], pos: usize) -> Option<(usize, &[u8], usize)> {
+    let length = be_u32(bytes, pos)? as usize;
+    let data_start = pos.checked_add(8)?;
+    let data_end = data_start.checked_add(length)?;
+    let next = data_end.checked_add(4)?;
+    if next > bytes.len() {
+        return None;
+    }
+    Some((pos, &bytes[data_start..data_end], next))
+}
+
+/// Parse PNG dimensions/sample layout from IHDR without inflating any ancillary chunks.
+pub(crate) fn parse_png_header(bytes: &[u8]) -> Option<PngHeader> {
+    if !bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        return None;
+    }
+    let (pos, data, _) = png_chunk_at(bytes, 8)?;
+    if &bytes[pos + 4..pos + 8] != b"IHDR" || data.len() < 13 {
+        return None;
+    }
+    let width = be_u32(data, 0)?;
+    let height = be_u32(data, 4)?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some(PngHeader {
+        width,
+        height,
+        bit_depth: data[8],
+        color_type: data[9],
+    })
+}
+
+/// Inflate an iCCP chunk payload with the strict 4 MiB output cap.
+fn inflate_png_icc_chunk(data: &[u8]) -> Result<Vec<u8>, String> {
+    // iCCP payload: 1..79-byte profile name, NUL terminator, compression method (0 = zlib).
+    let Some(name_end) = data.iter().position(|&byte| byte == 0) else {
+        return Err("PNG iCCP profile name is unterminated".to_owned());
+    };
+    if name_end == 0 || name_end > 79 {
+        return Err("PNG iCCP profile name length is invalid".to_owned());
+    }
+    let Some(&method) = data.get(name_end + 1) else {
+        return Err("PNG iCCP chunk is missing compression method".to_owned());
+    };
+    if method != 0 {
+        return Err(format!("unsupported PNG iCCP compression method {method}"));
+    }
+    let compressed = &data[name_end + 2..];
+    if compressed.is_empty() {
+        return Err("PNG iCCP chunk has no compressed profile data".to_owned());
+    }
+    let inflated = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(
+        compressed,
+        MAX_ICC_PROFILE_BYTES,
+    )
+    .map_err(|error| {
+        format!(
+            "PNG iCCP profile exceeds the {MAX_ICC_PROFILE_BYTES}-byte cap or is malformed: {error}"
+        )
+    })?;
+    if inflated.len() > MAX_ICC_PROFILE_BYTES {
+        return Err(format!(
+            "PNG iCCP profile exceeds the {MAX_ICC_PROFILE_BYTES}-byte cap"
+        ));
+    }
+    Ok(inflated)
+}
+
+/// Inspect all PNG chunks: inflate iCCP at most 4 MiB and optionally strip it for the decoder.
+pub(crate) fn extract_png_icc_chunk(bytes: &[u8]) -> PngIccPreflight {
+    let mut result = PngIccPreflight::default();
+    if !bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        return result;
+    }
+    let mut pos = 8usize;
+    let mut out: Option<Vec<u8>> = None;
+    while pos < bytes.len() {
+        let Some((chunk_start, data, next)) = png_chunk_at(bytes, pos) else {
+            // Malformed/truncated tail: leave the original stream for the decoder to diagnose.
+            return PngIccPreflight::default();
+        };
+        let kind = &bytes[chunk_start + 4..chunk_start + 8];
+        if kind == b"iCCP" {
+            if result.icc.is_none() && result.warning.is_none() {
+                match inflate_png_icc_chunk(data) {
+                    Ok(profile) => {
+                        result.icc = Some(profile);
+                    }
+                    Err(warning) => {
+                        result.warning = Some(warning);
+                        result.icc = None;
+                    }
+                }
+            }
+            let sanitized = out.get_or_insert_with(|| {
+                let mut copy = Vec::with_capacity(bytes.len());
+                copy.extend_from_slice(&bytes[..chunk_start]);
+                copy
+            });
+            let _ = sanitized;
+        } else if let Some(sanitized) = out.as_mut() {
+            sanitized.extend_from_slice(&bytes[chunk_start..next]);
+        }
+        pos = next;
+    }
+    result.sanitized = out;
+    result
+}

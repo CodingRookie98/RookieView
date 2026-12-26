@@ -142,10 +142,12 @@ pub fn format_meta_color_summary(color: &ColorInfo, tr: &Translator) -> String {
         return tr.t("meta-value-color-srgb");
     }
     if color.transfer == TransferFunction::Linear {
-        return tr.t_args(
-            "meta-value-color-linear-hdr",
-            &[("primaries", FluentValue::from(primaries))],
-        );
+        let key = if color.is_hdr {
+            "meta-value-color-linear-hdr"
+        } else {
+            "meta-value-color-linear-sdr"
+        };
+        return tr.t_args(key, &[("primaries", FluentValue::from(primaries))]);
     }
     if matches!(color.transfer, TransferFunction::Pq | TransferFunction::Hlg) {
         let transfer = format_meta_transfer(color.transfer, tr);

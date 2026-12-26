@@ -40,6 +40,7 @@ avif-decode = "=3.0.0"
 avif-parse = "=2.1.0"
 moxcms = "=0.8.2"
 zune-jpeg = "=0.5.17"
+miniz_oxide = "=0.9.1"
 
 [profile.dev.package."*"]
 # Strip debuginfo from third-party dependencies (gpui, wgpu, image decoders, etc.)

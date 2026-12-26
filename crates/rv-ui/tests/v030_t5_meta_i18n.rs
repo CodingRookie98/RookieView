@@ -205,6 +205,17 @@ fn t5_meta_info_shows_actual_pixel_format_color_icc_and_hdr_light_levels() {
         format_meta_color_summary(&linear, &en),
         "Linear Rec.709 (HDR)"
     );
+    let linear_sdr = ColorInfo {
+        is_hdr: false,
+        ..linear
+    };
+    assert_eq!(
+        format_meta_color_summary(&linear_sdr, &en),
+        "Linear Rec.709",
+        "non-HDR linear pixels must not be labeled (HDR)"
+    );
+    assert_eq!(format_meta_color_summary(&linear_sdr, &zh), "线性 Rec.709");
+    assert!(!format_meta_color_summary(&linear_sdr, &en).contains("HDR"));
     assert_eq!(
         format_meta_color_summary(
             &ColorInfo {
@@ -353,6 +364,7 @@ fn t5_new_ftl_keys_resolve_bilingually_and_modified_files_stay_within_budget() {
     for key in [
         "meta-value-color-icc",
         "meta-value-color-linear-hdr",
+        "meta-value-color-linear-sdr",
         "meta-value-color-hdr-cicp",
     ] {
         match key {
@@ -374,6 +386,11 @@ fn t5_new_ftl_keys_resolve_bilingually_and_modified_files_stay_within_budget() {
                     &[("primaries", fluent_bundle::FluentValue::from("Rec.709"))],
                 );
                 assert_eq!(en_v, "Linear Rec.709 (HDR)");
+            }
+            "meta-value-color-linear-sdr" => {
+                let args = [("primaries", fluent_bundle::FluentValue::from("Rec.709"))];
+                assert_eq!(en.t_args(key, &args), "Linear Rec.709");
+                assert_eq!(zh.t_args(key, &args), "线性 Rec.709");
             }
             _ => {
                 let args = [

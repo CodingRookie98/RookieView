@@ -20,12 +20,14 @@ use moxcms::{
 };
 use rv_core::{
     ColorInfo, ColorManagementMode, ColorPrimaries, MAX_ICC_PROFILE_BYTES, TransferFunction,
+    half_to_f32,
 };
 
 pub use crate::color_metadata::{
     AvifColorMetadata, CicpFields, PngColorMetadata, map_cicp_primaries, map_cicp_transfer,
     parse_avif_color_metadata, parse_png_color_metadata, tiff_icc_profile,
 };
+pub(crate) use crate::color_metadata::{extract_png_icc_chunk, parse_png_header};
 pub const ICC_PROFILE_LIMIT_BYTES: usize = MAX_ICC_PROFILE_BYTES;
 
 /// Failure while validating or transforming untrusted color metadata.
@@ -512,6 +514,75 @@ fn apply_srgb_source_to_monitor(
             ColorTransformReport::warned(ColorTransformOutcome::FallbackSrgb, warning)
         }
     }
+}
+
+/// Effective ColorInfo for an RGBA8 SDR thumbnail/fallback buffer derived from a
+/// linear Rgba16F source: linearization + sRGB OETF already happened, so bytes are sRGB-encoded
+/// in the source primaries and the original ICC/transfer no longer describes them.
+#[must_use]
+pub fn srgb_encoded_fallback_color_info(source: &ColorInfo) -> ColorInfo {
+    ColorInfo {
+        primaries: source.primaries,
+        transfer: TransferFunction::Srgb,
+        is_hdr: false,
+        hdr_metadata: None,
+        icc_profile: None,
+        icc_description: None,
+    }
+}
+
+fn primaries_to_rec709_matrix(primaries: ColorPrimaries) -> Option<[[f32; 3]; 3]> {
+    match primaries {
+        ColorPrimaries::DisplayP3 | ColorPrimaries::DciP3 => Some([
+            [1.224_940_1, -0.224_940_1, 0.0],
+            [-0.042_056_9, 1.042_056_9, 0.0],
+            [-0.019_637_6, -0.078_636_1, 1.098_273_7],
+        ]),
+        ColorPrimaries::AdobeRgb => Some([
+            [1.398_355_8, -0.398_355_8, 0.0],
+            [-0.042_057_2, 1.042_057_2, 0.0],
+            [0.0, 0.0, 1.0],
+        ]),
+        ColorPrimaries::Bt2020 => Some([
+            [1.660_491, -0.587_641_1, -0.072_849_9],
+            [-0.124_550_5, 1.132_899_9, -0.008_349_4],
+            [-0.018_150_8, -0.100_578_9, 1.118_729_7],
+        ]),
+        ColorPrimaries::Bt709 | ColorPrimaries::Unknown => None,
+    }
+}
+
+/// Convert linear-light RGBA16F pixels from wider primaries into the linear Rec.709 working
+/// space before the WGSL pipeline. Returns `None` when the source is already Rec.709/unknown or
+/// the buffer/allocation is invalid (caller keeps the original pixels).
+#[must_use]
+pub fn convert_linear_rgba16f_to_rec709(words: &[u16], color: &ColorInfo) -> Option<Vec<u16>> {
+    let matrix = primaries_to_rec709_matrix(color.primaries)?;
+    if !words.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out: Vec<u16> = Vec::new();
+    out.try_reserve_exact(words.len()).ok()?;
+    for pixel in words.as_chunks::<4>().0 {
+        let r = half_to_f32(pixel[0]);
+        let g = half_to_f32(pixel[1]);
+        let b = half_to_f32(pixel[2]);
+        let srgb = [
+            matrix[0][0] * r + matrix[0][1] * g + matrix[0][2] * b,
+            matrix[1][0] * r + matrix[1][1] * g + matrix[1][2] * b,
+            matrix[2][0] * r + matrix[2][1] * g + matrix[2][2] * b,
+        ];
+        for value in srgb {
+            let sanitized = if value.is_finite() {
+                value.clamp(0.0, 65_504.0)
+            } else {
+                0.0
+            };
+            out.push(f32_to_f16(sanitized));
+        }
+        out.push(pixel[3]);
+    }
+    Some(out)
 }
 
 /// Convert one linear-light f32 value to IEEE 754 binary16 (round-to-nearest-even).

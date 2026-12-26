@@ -488,3 +488,4 @@ meta-value-icc-mode-off = Off
 meta-value-icc-mode-srgb = sRGB
 meta-value-icc-mode-monitor = Monitor
 meta-value-nits = { $value } cd/m²
+meta-value-color-linear-sdr = Linear { $primaries }

@@ -170,17 +170,23 @@ fn checker_color(frag_pos: vec2<f32>, cell_px: f32) -> vec3<f32> {
 // Spatial filters (3x3 Gaussian soften; unsharp mask after soften)
 // ---------------------------------------------------------------------------
 
-fn softened_sample(uv: vec2<f32>, tex_size: vec2<f32>, filter_mode: u32) -> vec4<f32> {
+// Spatial filter neighbors use cheap bilinear taps; the expensive Lanczos3/Catmull-Rom
+// kernel runs once for the center sample. This decouples 3x3/5x5 filter cost from the
+// resampling kernel (68 texture loads instead of 1224 for Lanczos3 + SoftenAndSharpen).
+fn sample_neighbor_bilinear(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(t_tile, s_linear, uv, 0.0);
+}
+
+fn softened_with_center(center: vec4<f32>, uv: vec2<f32>, tex_size: vec2<f32>) -> vec4<f32> {
     let texel = vec2<f32>(1.0) / max(tex_size, vec2<f32>(1.0));
-    let center = sample_raw(uv, tex_size, filter_mode);
-    let left = sample_raw(uv - vec2<f32>(texel.x, 0.0), tex_size, filter_mode);
-    let right = sample_raw(uv + vec2<f32>(texel.x, 0.0), tex_size, filter_mode);
-    let up = sample_raw(uv - vec2<f32>(0.0, texel.y), tex_size, filter_mode);
-    let down = sample_raw(uv + vec2<f32>(0.0, texel.y), tex_size, filter_mode);
-    let tl = sample_raw(uv - texel, tex_size, filter_mode);
-    let tr = sample_raw(uv + vec2<f32>(texel.x, -texel.y), tex_size, filter_mode);
-    let bl = sample_raw(uv + vec2<f32>(-texel.x, texel.y), tex_size, filter_mode);
-    let br = sample_raw(uv + texel, tex_size, filter_mode);
+    let left = sample_neighbor_bilinear(uv - vec2<f32>(texel.x, 0.0));
+    let right = sample_neighbor_bilinear(uv + vec2<f32>(texel.x, 0.0));
+    let up = sample_neighbor_bilinear(uv - vec2<f32>(0.0, texel.y));
+    let down = sample_neighbor_bilinear(uv + vec2<f32>(0.0, texel.y));
+    let tl = sample_neighbor_bilinear(uv - texel);
+    let tr = sample_neighbor_bilinear(uv + vec2<f32>(texel.x, -texel.y));
+    let bl = sample_neighbor_bilinear(uv + vec2<f32>(-texel.x, texel.y));
+    let br = sample_neighbor_bilinear(uv + texel);
     let rgb = (center.rgb * 4.0
         + (left.rgb + right.rgb + up.rgb + down.rgb) * 2.0
         + tl.rgb + tr.rgb + bl.rgb + br.rgb) / 16.0;
@@ -201,15 +207,17 @@ fn binomial5(k: i32) -> f32 {
     return 0.0;
 }
 
-fn wide_blur_sample(uv: vec2<f32>, tex_size: vec2<f32>, filter_mode: u32) -> vec4<f32> {
+fn wide_blur_with_center(center: vec4<f32>, uv: vec2<f32>, tex_size: vec2<f32>) -> vec4<f32> {
     let texel = vec2<f32>(1.0) / max(tex_size, vec2<f32>(1.0));
-    let center = sample_raw(uv, tex_size, filter_mode);
-    var acc = vec3<f32>(0.0);
+    var acc = center.rgb * 36.0;
     for (var dy = -2; dy <= 2; dy = dy + 1) {
         for (var dx = -2; dx <= 2; dx = dx + 1) {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
             let w = binomial5(dx) * binomial5(dy);
             let p = uv + vec2<f32>(f32(dx), f32(dy)) * texel;
-            acc = acc + sample_raw(p, tex_size, filter_mode).rgb * w;
+            acc = acc + sample_neighbor_bilinear(p).rgb * w;
         }
     }
     return vec4<f32>(max(acc / 256.0, vec3<f32>(0.0)), center.a);
@@ -221,16 +229,17 @@ fn apply_spatial_filter(
     filter_mode: u32,
     filter_code: u32,
 ) -> vec4<f32> {
+    let center = sample_raw(uv, tex_size, filter_mode);
+    if filter_code == 0u {
+        return center;
+    }
+    let soft = softened_with_center(center, uv, tex_size);
     if filter_code == 1u {
-        return softened_sample(uv, tex_size, filter_mode);
+        return soft;
     }
-    if filter_code == 2u {
-        let soft = softened_sample(uv, tex_size, filter_mode);
-        let wide = wide_blur_sample(uv, tex_size, filter_mode);
-        let sharp = soft.rgb + 0.5 * (soft.rgb - wide.rgb);
-        return vec4<f32>(max(sharp, vec3<f32>(0.0)), soft.a);
-    }
-    return sample_raw(uv, tex_size, filter_mode);
+    let wide = wide_blur_with_center(center, uv, tex_size);
+    let sharp = soft.rgb + 0.5 * (soft.rgb - wide.rgb);
+    return vec4<f32>(max(sharp, vec3<f32>(0.0)), soft.a);
 }
 
 // ---------------------------------------------------------------------------

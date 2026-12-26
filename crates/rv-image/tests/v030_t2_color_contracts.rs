@@ -496,21 +496,21 @@ fn png_icc_cicp_clli_mdcv_extraction_and_srgb_fallback_are_wired() {
         Some(1000)
     );
 
-    // Accurate 8 B/px DecodeLimits enforcement: native PNG buffer (4 KiB) + 8 KiB final = 12 KiB.
-    // A 4 B/px estimate (8 KiB) would have accepted the 12_287-byte budget incorrectly.
+    // Peak = native PNG buffer (4 KiB) + to_rgba32f conversion buffer (16 B/px = 16 KiB)
+    // + final Rgba16F output (8 B/px = 8 KiB) = 28_672 bytes for 32x32.
     let fail_limits = DecodeLimits {
-        max_decode_alloc: 12_287,
+        max_decode_alloc: 28_671,
         ..DecodeLimits::DEFAULT
     };
     let err = decode_bytes_with_limits(&hdr_png, Some(FormatKind::Png), fail_limits)
-        .expect_err("12_287 bytes cannot hold 4 KiB native + 8 B/px RGBA16F");
+        .expect_err("28_671 bytes cannot hold native + f32 conversion + RGBA16F");
     assert!(matches!(err, ImageError::TooLarge(_)), "got {err:?}");
     let ok_limits = DecodeLimits {
-        max_decode_alloc: 12_288,
+        max_decode_alloc: 28_672,
         ..DecodeLimits::DEFAULT
     };
     decode_bytes_with_limits(&hdr_png, Some(FormatKind::Png), ok_limits)
-        .expect("12_288 bytes covers native + RGBA16F output exactly");
+        .expect("28_672 bytes covers native + to_rgba32f + RGBA16F output exactly");
 }
 
 #[test]
@@ -671,6 +671,17 @@ fn avif_colr_and_hdr10_high_bit_depth_decode_to_linear_rgba16f_with_exact_budget
         max_decode_alloc: 15_360,
         ..DecodeLimits::DEFAULT
     };
+    let short_limits = DecodeLimits {
+        max_decode_alloc: 15_359,
+        ..DecodeLimits::DEFAULT
+    };
+    assert!(
+        matches!(
+            decode_bytes_with_limits(&hdr10, Some(FormatKind::Avif), short_limits),
+            Err(ImageError::TooLarge(_))
+        ),
+        "15_359 bytes is one byte below the AVIF worst-case admitted peak"
+    );
     decode_bytes_with_limits(&hdr10, Some(FormatKind::Avif), ok_limits)
         .expect("15_360 bytes covers 12 B/px native + 8 B/px RGBA16F exactly");
 }
@@ -701,6 +712,27 @@ fn hdr_exr_float_jxl_and_16bit_jxl_preserve_linear_rgba16f() {
     assert_eq!(hdr.color.primaries, ColorPrimaries::Bt709);
     assert_eq!(hdr.color.transfer, TransferFunction::Linear);
     assert!(hdr.color.is_hdr);
+    // HDR peak = native RGB32F (72 B) + to_rgb32f conversion (12 B/px = 72 B) + RGBA16F (48 B).
+    assert!(matches!(
+        decode_bytes_with_limits(
+            &fixture_bytes("good/hdr/rgb6_3x2.hdr"),
+            Some(FormatKind::Hdr),
+            DecodeLimits {
+                max_decode_alloc: 191,
+                ..DecodeLimits::DEFAULT
+            },
+        ),
+        Err(ImageError::TooLarge(_))
+    ));
+    decode_bytes_with_limits(
+        &fixture_bytes("good/hdr/rgb6_3x2.hdr"),
+        Some(FormatKind::Hdr),
+        DecodeLimits {
+            max_decode_alloc: 192,
+            ..DecodeLimits::DEFAULT
+        },
+    )
+    .expect("192 bytes covers HDR native + to_rgb32f conversion + RGBA16F output exactly");
 
     let exr = decode_bytes(
         &fixture_bytes("good/exr/rgb6_3x2.exr"),
@@ -718,6 +750,27 @@ fn hdr_exr_float_jxl_and_16bit_jxl_preserve_linear_rgba16f() {
     assert_eq!(exr.color.primaries, ColorPrimaries::Bt709);
     assert_eq!(exr.color.transfer, TransferFunction::Linear);
     assert!(exr.color.is_hdr);
+    // EXR peak = native RGB32F (72 B) + to_rgba32f conversion (16 B/px = 96 B) + RGBA16F (48 B).
+    assert!(matches!(
+        decode_bytes_with_limits(
+            &fixture_bytes("good/exr/rgb6_3x2.exr"),
+            Some(FormatKind::Exr),
+            DecodeLimits {
+                max_decode_alloc: 215,
+                ..DecodeLimits::DEFAULT
+            },
+        ),
+        Err(ImageError::TooLarge(_))
+    ));
+    decode_bytes_with_limits(
+        &fixture_bytes("good/exr/rgb6_3x2.exr"),
+        Some(FormatKind::Exr),
+        DecodeLimits {
+            max_decode_alloc: 216,
+            ..DecodeLimits::DEFAULT
+        },
+    )
+    .expect("216 bytes covers EXR native + to_rgba32f conversion + RGBA16F output exactly");
 
     let jxl_float = decode_bytes(
         &fixture_bytes("good/jxl/rgba_f32_modular_32x32.jxl"),
@@ -770,6 +823,17 @@ fn hdr_exr_float_jxl_and_16bit_jxl_preserve_linear_rgba16f() {
         max_decode_alloc: 45_056,
         ..DecodeLimits::DEFAULT
     };
+    assert!(matches!(
+        decode_bytes_with_limits(
+            &jxl_float_bytes,
+            Some(FormatKind::Jxl),
+            DecodeLimits {
+                max_decode_alloc: 45_055,
+                ..DecodeLimits::DEFAULT
+            },
+        ),
+        Err(ImageError::TooLarge(_))
+    ));
     decode_bytes_with_limits(
         &jxl_float_bytes,
         Some(FormatKind::Jxl),
@@ -807,4 +871,74 @@ fn f16_conversion_and_sdr_fallback_roundtrip_hdr_samples() {
     );
     assert_eq!(report.outcome, ColorTransformOutcome::ConvertedSrgb);
     assert_eq!(&converted[..4], &[213, 115, 71, 255]);
+}
+
+struct IccCaptureLogger;
+static ICC_LOGS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+static ICC_LOGGER: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+impl log::Log for IccCaptureLogger {
+    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+        metadata.level() <= log::Level::Warn
+    }
+    fn log(&self, record: &log::Record<'_>) {
+        if self.enabled(record.metadata())
+            && let Ok(mut logs) = ICC_LOGS.lock()
+        {
+            logs.push(record.args().to_string());
+        }
+    }
+    fn flush(&self) {}
+}
+
+fn capture_icc_logs() {
+    ICC_LOGGER.get_or_init(|| {
+        let _ = log::set_boxed_logger(Box::new(IccCaptureLogger));
+        log::set_max_level(log::LevelFilter::Warn);
+    });
+}
+
+#[test]
+fn oversized_bomb_png_iccp_is_bounded_and_falls_back_to_srgb_with_warning() {
+    capture_icc_logs();
+    if let Ok(mut logs) = ICC_LOGS.lock() {
+        logs.clear();
+    }
+    // Tiny PNG whose iCCP zlib stream would inflate to 8 MiB (2x the 4 MiB ICC cap).
+    let mut png = encode_png_rgba8(2, 2, &[255, 0, 0, 255].repeat(4));
+    let inflated_bomb = vec![0u8; 8 * 1024 * 1024];
+    let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&inflated_bomb, 9);
+    let mut iccp = b"bomb-profile\0\0".to_vec();
+    iccp.extend_from_slice(&compressed);
+    insert_png_chunk(&mut png, b"iCCP", &iccp);
+    assert!(
+        png.len() < 64 * 1024,
+        "compressed bomb PNG must stay tiny: {}",
+        png.len()
+    );
+
+    let started = std::time::Instant::now();
+    let decoded =
+        decode_bytes(&png, Some(FormatKind::Png)).expect("bounded iCCP rejection still decodes");
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "bounded work: {elapsed:?}"
+    );
+    assert_eq!(
+        decoded.color,
+        ColorInfo::srgb(),
+        "oversized iCCP must fall back to sRGB"
+    );
+    let pixels = decoded.as_rgba8().expect("SDR PNG stays RGBA8");
+    assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
+    let logs = match ICC_LOGS.lock() {
+        Ok(guard) => guard.clone(),
+        Err(poisoned) => poisoned.into_inner().clone(),
+    };
+    assert!(
+        logs.iter()
+            .any(|line| line.contains("iCCP") && line.contains("4194304")),
+        "expected capped iCCP warning, got {logs:?}"
+    );
 }

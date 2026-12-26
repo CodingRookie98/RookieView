@@ -14,7 +14,7 @@ cargo metadata --format-version 1 --locked
 ```
 ### Summary & Dual-Platform License Compliance Audit
 - **Workspace crates**: `6` (`rv-app`, `rv-codec-host`, `rv-core`, `rv-image`, `rv-render`, `rv-ui`, all `0.3.0`, `GPL-3.0-only`).
-- **Direct third-party crates**: `34` across `rv-app`, `rv-codec-host`, `rv-image`, `rv-render`, and `rv-ui` (including `rv-app` build-dependency `embed-resource`, Windows-only `windows-sys`, and Unix-only `libc`; `rv-core` remains pure `std` with **0** third-party crates).
+- **Direct third-party crates**: `35` across `rv-app`, `rv-codec-host`, `rv-image`, `rv-render`, and `rv-ui` (including `rv-app` build-dependency `embed-resource`, Windows-only `windows-sys`, and Unix-only `libc`; `rv-core` remains pure `std` with **0** third-party crates).
 - **Bundled native dynamic libraries**: `1` (`LibRaw 0.22.3` under elected `LGPL-2.1-only`, runtime-loaded via `dlopen` / `LoadLibraryExW` inside the isolated `rv-codec-host` process, user-replaceable `raw_r.dll` / `libraw_r.so`, zero compile-time static linking; corresponding source archive `LibRaw-0.22.3.tar.gz` is distributed alongside GitHub Releases).
 - **Windows x64 (`x86_64-pc-windows-msvc`) built third-party crates**: **407** (`0` unspecified licenses, `0` copyleft-only GPL/LGPL/AGPL, `0` active `tokio`).
 - **Linux x64 (`x86_64-unknown-linux-gnu`) built third-party crates**: **447** (`0` unspecified licenses, `0` copyleft-only GPL/LGPL/AGPL, `0` active `tokio`).
@@ -55,6 +55,7 @@ cargo metadata --format-version 1 --locked
 | `kamadak-exif` | `0.6.2` | `BSD-2-Clause` | `rv-image` | [https://github.com/kamadak/exif-rs](https://github.com/kamadak/exif-rs) |
 | `libc` | `0.2.191` | `MIT OR Apache-2.0` | `rv-codec-host` (Unix) | [https://github.com/rust-lang/libc](https://github.com/rust-lang/libc) |
 | `log` | `0.4.35` | `MIT OR Apache-2.0` | `rv-app`, `rv-image`, `rv-ui` | [https://github.com/rust-lang/log](https://github.com/rust-lang/log) |
+| `miniz_oxide` | `0.9.1` | `MIT OR Zlib OR Apache-2.0` | `rv-image` | [https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
 | `moxcms` | `0.8.2` | `BSD-3-Clause OR Apache-2.0` | `rv-image` | [https://github.com/awxkee/moxcms.git](https://github.com/awxkee/moxcms.git) |
 | `pcx` | `0.2.5` | `MIT OR Apache-2.0 OR WTFPL` | `rv-image` | [https://github.com/kryptan/pcx](https://github.com/kryptan/pcx) |
 | `psd` | `0.3.5` | `MIT/Apache-2.0` | `rv-image` | [https://github.com/chinedufn/psd](https://github.com/chinedufn/psd) |

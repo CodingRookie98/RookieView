@@ -161,14 +161,14 @@ fn scan_for_eoi(bytes: &[u8]) -> MarkerScan {
 
 /// Count complete raw iMCU rows using zune-jpeg strict mode and raw plane output.
 /// Returns (row_count, reached_complete_status).
-fn count_complete_imcu_rows(bytes: &[u8]) -> Option<(u32, bool)> {
+fn count_complete_imcu_rows(bytes: &[u8], limits: DecodeLimits) -> Option<(u32, bool)> {
     let options = DecoderOptions::default().set_strict_mode(true);
     let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
     decoder.decode_headers().ok()?;
     let (width, height) = decoder.output_dimensions()?;
     let width_u32 = u32::try_from(width).ok()?;
     let height_u32 = u32::try_from(height).ok()?;
-    crate::check_dimensions(width_u32, height_u32).ok()?;
+    crate::check_dimensions_with(width_u32, height_u32, limits).ok()?;
     let mut raw = decoder.raw_output();
     raw.set_input_complete();
     let layout = raw.layout()?;
@@ -184,8 +184,10 @@ fn count_complete_imcu_rows(bytes: &[u8]) -> Option<(u32, bool)> {
             .checked_mul(plane.vertical_sampling_factor.max(1))?
             .checked_mul(8)?;
         // Guard allocation for hostile headers before the decoder allocates anything.
-        let memory_estimate = width_u32 as u64 * height_u32 as u64 * 8;
-        if memory_estimate > DecodeLimits::DEFAULT.max_decode_alloc {
+        let memory_estimate = (width_u32 as u64)
+            .saturating_mul(height_u32 as u64)
+            .saturating_mul(8);
+        if memory_estimate > limits.max_decode_alloc {
             return None;
         }
         if size > 16 * 1024 * 1024 || stride == 0 {
@@ -222,7 +224,7 @@ fn count_complete_imcu_rows(bytes: &[u8]) -> Option<(u32, bool)> {
 }
 
 /// Inspect a JPEG's EOI/bitstream integrity without decoding color pixels.
-pub fn inspect_jpeg_integrity(bytes: &[u8]) -> JpegIntegrity {
+pub fn inspect_jpeg_integrity(bytes: &[u8], limits: DecodeLimits) -> JpegIntegrity {
     if bytes.len() < 2 || bytes[0] != 0xff || bytes[1] != 0xd8 {
         return JpegIntegrity::NotJpeg;
     }
@@ -236,9 +238,11 @@ pub fn inspect_jpeg_integrity(bytes: &[u8]) -> JpegIntegrity {
             // still consumes the original unmodified bytes.
             let mut patched = bytes.to_vec();
             patched.extend_from_slice(&[0xff, 0xd9]);
-            let rows = catch_unwind(AssertUnwindSafe(|| count_complete_imcu_rows(&patched)))
-                .ok()
-                .flatten();
+            let rows = catch_unwind(AssertUnwindSafe(|| {
+                count_complete_imcu_rows(&patched, limits)
+            }))
+            .ok()
+            .flatten();
             match rows {
                 Some((0, _)) | None => JpegIntegrity::NoDecodedRows,
                 Some((mcu_rows, true)) => JpegIntegrity::CompleteMissingEoi { mcu_rows },
@@ -255,7 +259,7 @@ mod tests {
     #[test]
     fn non_jpeg_bytes_are_left_to_decoder_errors() {
         assert_eq!(
-            inspect_jpeg_integrity(b"plain text"),
+            inspect_jpeg_integrity(b"plain text", DecodeLimits::DEFAULT),
             JpegIntegrity::NotJpeg
         );
     }
@@ -263,7 +267,7 @@ mod tests {
     #[test]
     fn soi_without_scan_is_fatal() {
         assert_eq!(
-            inspect_jpeg_integrity(&[0xff, 0xd8, 0xff, 0xd9]),
+            inspect_jpeg_integrity(&[0xff, 0xd8, 0xff, 0xd9], DecodeLimits::DEFAULT),
             JpegIntegrity::NoScan
         );
         assert!(JpegIntegrity::NoScan.is_fatal());

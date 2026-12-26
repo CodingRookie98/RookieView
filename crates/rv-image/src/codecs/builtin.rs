@@ -4,11 +4,14 @@
 use std::io::Cursor;
 
 use image::{ColorType, DynamicImage, ImageFormat, ImageReader, Limits};
-use rv_core::{ColorInfo, DecodedImage, FormatKind, ImageError, TransferFunction};
+use rv_core::{
+    ColorInfo, DecodedImage, FormatKind, ImageError, MAX_ICC_PROFILE_BYTES, TransferFunction,
+};
 
 use crate::DecodeLimits;
 use crate::color::{
-    self, PngColorMetadata, f32_to_f16, linearize_sample, parse_png_color_metadata,
+    self, PngColorMetadata, extract_png_icc_chunk, f32_to_f16, linearize_sample,
+    parse_png_color_metadata, parse_png_header,
 };
 use crate::jpeg_guard::inspect_jpeg_integrity;
 
@@ -56,7 +59,7 @@ pub(crate) fn decode(
         )));
     };
     if format == FormatKind::Jpeg {
-        match inspect_jpeg_integrity(bytes) {
+        match inspect_jpeg_integrity(bytes, limits) {
             integrity if integrity.is_fatal() => {
                 return Err(ImageError::Decode(
                     "truncated JPEG: no complete MCU row could be decoded".into(),
@@ -79,10 +82,76 @@ pub(crate) fn decode_with_image_format(
     image_format: ImageFormat,
     limits: DecodeLimits,
 ) -> Result<DecodedImage, ImageError> {
+    if image_format == ImageFormat::Png {
+        return decode_png_bounded(bytes, format, limits);
+    }
     let mut reader = ImageReader::with_format(Cursor::new(bytes), image_format);
     reader.limits(decode_limits_for(limits));
     let decoder = reader.into_decoder().map_err(crate::map_image_error)?;
-    decode_with_decoder_meta(decoder, format, limits, Some(bytes))
+    decode_with_decoder_meta(decoder, format, limits, Some(bytes), None)
+}
+
+struct PredecodedPng {
+    icc: Option<Vec<u8>>,
+    metadata: PngColorMetadata,
+}
+
+/// PNG path: validate dimensions/memory from IHDR first, then inflate iCCP under the
+/// 4 MiB cap and strip it before the image-crate decoder sees the stream.
+fn decode_png_bounded(
+    bytes: &[u8],
+    format: FormatKind,
+    limits: DecodeLimits,
+) -> Result<DecodedImage, ImageError> {
+    let Some(header) = parse_png_header(bytes) else {
+        let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png);
+        reader.limits(decode_limits_for(limits));
+        let decoder = reader.into_decoder().map_err(crate::map_image_error)?;
+        return decode_with_decoder_meta(decoder, format, limits, Some(bytes), None);
+    };
+    crate::check_dimensions_with(header.width, header.height, limits)?;
+    let metadata = parse_png_color_metadata(bytes);
+    let cicp_high_precision = metadata.cicp.is_some_and(|cicp| {
+        matches!(
+            color::map_cicp_transfer(cicp.transfer),
+            TransferFunction::Pq | TransferFunction::Hlg
+        )
+    });
+    let likely_high_precision = header.is_sixteen_bit() || cicp_high_precision;
+    let estimated_native_bytes = u64::from(header.width)
+        .saturating_mul(u64::from(header.height))
+        .saturating_mul(header.native_bytes_per_pixel());
+    if likely_high_precision {
+        crate::check_memory_with_float_conversion(
+            header.width,
+            header.height,
+            estimated_native_bytes,
+            16,
+            limits,
+        )?;
+    } else {
+        crate::check_memory_with_output(
+            header.width,
+            header.height,
+            estimated_native_bytes,
+            4,
+            limits,
+        )?;
+    }
+
+    let preflight = extract_png_icc_chunk(bytes);
+    if let Some(warning) = &preflight.warning {
+        log::warn!("{warning}");
+    }
+    let decoder_bytes: &[u8] = preflight.sanitized.as_deref().unwrap_or(bytes);
+    let mut reader = ImageReader::with_format(Cursor::new(decoder_bytes), ImageFormat::Png);
+    reader.limits(decode_limits_for(limits));
+    let decoder = reader.into_decoder().map_err(crate::map_image_error)?;
+    let mut predecoded = PredecodedPng {
+        icc: preflight.icc,
+        metadata,
+    };
+    decode_with_decoder_meta(decoder, format, limits, Some(bytes), Some(&mut predecoded))
 }
 
 /// Shared post-header pipeline for any image::ImageDecoder.
@@ -91,7 +160,7 @@ pub(crate) fn decode_with_decoder<D: image::ImageDecoder>(
     format: FormatKind,
     limits: DecodeLimits,
 ) -> Result<DecodedImage, ImageError> {
-    decode_with_decoder_meta(decoder, format, limits, None)
+    decode_with_decoder_meta(decoder, format, limits, None, None)
 }
 
 fn is_high_precision_color_type(color_type: ColorType) -> bool {
@@ -125,21 +194,39 @@ fn decode_with_decoder_meta<D: image::ImageDecoder>(
     format: FormatKind,
     limits: DecodeLimits,
     source_bytes: Option<&[u8]>,
+    mut predecoded_png: Option<&mut PredecodedPng>,
 ) -> Result<DecodedImage, ImageError> {
     let (width, height) = decoder.dimensions();
     crate::check_dimensions_with(width, height, limits)?;
     let color_type = decoder.color_type();
-    let mut decoder_icc = match decoder.icc_profile() {
-        Ok(profile) => profile,
-        Err(error) => {
-            log::warn!("failed to read embedded ICC profile: {error}");
-            None
+    // Baseline memory precheck before touching untrusted ICC payloads.
+    crate::check_memory_with_output(width, height, decoder.total_bytes(), 4, limits)?;
+    let mut decoder_icc = if let Some(pre) = predecoded_png.as_deref_mut() {
+        pre.icc.take()
+    } else {
+        match decoder.icc_profile() {
+            Ok(profile) => profile,
+            Err(error) => {
+                log::warn!("failed to read embedded ICC profile: {error}");
+                None
+            }
         }
     };
+    if decoder_icc
+        .as_ref()
+        .is_some_and(|icc| icc.len() > MAX_ICC_PROFILE_BYTES)
+    {
+        log::warn!(
+            "embedded ICC profile exceeds {MAX_ICC_PROFILE_BYTES} bytes; falling back to sRGB"
+        );
+        decoder_icc = None;
+    }
     if decoder_icc.is_none() && format == FormatKind::Tiff {
         decoder_icc = source_bytes.and_then(color::tiff_icc_profile);
     }
-    let png_metadata = if format == FormatKind::Png {
+    let png_metadata = if let Some(pre) = predecoded_png.as_deref() {
+        pre.metadata.clone()
+    } else if format == FormatKind::Png {
         source_bytes
             .map(parse_png_color_metadata)
             .unwrap_or_default()
@@ -155,7 +242,17 @@ fn decode_with_decoder_meta<D: image::ImageDecoder>(
             TransferFunction::Pq | TransferFunction::Hlg
         );
     let output_bpp = if high_precision { 8 } else { 4 };
-    crate::check_memory_with_output(width, height, decoder.total_bytes(), output_bpp, limits)?;
+    if high_precision {
+        crate::check_memory_with_float_conversion(
+            width,
+            height,
+            decoder.total_bytes(),
+            16,
+            limits,
+        )?;
+    } else {
+        crate::check_memory_with_output(width, height, decoder.total_bytes(), output_bpp, limits)?;
+    }
 
     let orientation = decoder.orientation().map_err(crate::map_image_error)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(crate::map_image_error)?;

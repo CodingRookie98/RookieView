@@ -10,10 +10,10 @@ use std::sync::mpsc::Receiver;
 use gpui::{App, Window};
 use rv_core::ports::{AnimationOpener, MetadataExtractor};
 use rv_core::{
-    AnimatedImageStream, AppConfig, BookmarkEntry, ColorEffect, DecodedImage, DeleteFileError,
-    DeleteMode, FormatKind, ImageDecoder, ImageError, ImageFilterKind, ImageTransform, LoadId,
-    ReadingMode, ResampleFilterKind, ToneMapOperator, UpdateCheckOutcome, UpdateInfo, UpdateNotes,
-    WhatsNewPresentation,
+    AnimatedImageStream, AppConfig, BookmarkEntry, ColorEffect, ColorInfo, ColorManagementMode,
+    DecodedImage, DeleteFileError, DeleteMode, FormatKind, ImageDecoder, ImageError,
+    ImageFilterKind, ImageTransform, LoadId, ReadingMode, ResampleFilterKind, ToneMapOperator,
+    UpdateCheckOutcome, UpdateInfo, UpdateNotes, WhatsNewPresentation,
 };
 
 use super::super::MoveFileFailure;
@@ -123,6 +123,21 @@ pub trait HostPlatform: Send + Sync {
         _gpu_backend: &str,
     ) -> Result<PathBuf, String> {
         Err("diagnostics export unavailable".to_owned())
+    }
+
+    /// Validated active-monitor ICC profile bytes used by `ColorManagementMode::Monitor`.
+    fn monitor_icc_profile(&self) -> Option<Arc<[u8]>> {
+        None
+    }
+
+    /// Apply SDR color management in-place (provided by the composition root via moxcms).
+    fn apply_color_management_rgba8(
+        &self,
+        _pixels: &mut [u8],
+        _color: &ColorInfo,
+        _mode: ColorManagementMode,
+        _monitor_icc: Option<&[u8]>,
+    ) {
     }
 }
 
@@ -367,7 +382,7 @@ pub(crate) struct SurfaceRenderKey {
     effects: SurfaceRenderEffectsKey,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct SurfaceRenderEffectsKey {
     image_filter: ImageFilterKind,
     tone_map_operator: ToneMapOperator,
@@ -378,6 +393,8 @@ struct SurfaceRenderEffectsKey {
     saturation_bits: u32,
     gamma_bits: u32,
     exposure_bits: u32,
+    color_management_mode: ColorManagementMode,
+    monitor_icc: Option<Arc<[u8]>>,
 }
 
 impl From<SurfaceRenderEffects> for SurfaceRenderEffectsKey {
@@ -393,6 +410,8 @@ impl From<SurfaceRenderEffects> for SurfaceRenderEffectsKey {
             saturation_bits: clamped.saturation.to_bits(),
             gamma_bits: clamped.gamma.to_bits(),
             exposure_bits: clamped.exposure_ev.to_bits(),
+            color_management_mode: effects.color_management_mode,
+            monitor_icc: effects.monitor_icc,
         }
     }
 }
@@ -528,5 +547,41 @@ impl ActiveAnimation {
         )));
         self.frame_seq = self.frame_seq.wrapping_add(1);
         Some(delay_ms)
+    }
+}
+
+#[cfg(test)]
+mod color_effects_key_tests {
+    use super::*;
+
+    #[test]
+    fn color_effects_key_includes_mode_and_monitor_icc_identity() {
+        let base = SurfaceRenderEffects::default();
+        let base_key = SurfaceRenderEffectsKey::from(base.clone());
+        assert_eq!(base_key, SurfaceRenderEffectsKey::from(base.clone()));
+
+        let mut srgb = base.clone();
+        srgb.color_management_mode = ColorManagementMode::Off;
+        let mut monitor = base;
+        monitor.color_management_mode = ColorManagementMode::Monitor;
+        let monitor_key = SurfaceRenderEffectsKey::from(monitor.clone());
+        assert_ne!(base_key, SurfaceRenderEffectsKey::from(srgb));
+        assert_ne!(base_key, monitor_key);
+
+        let mut profile_a = monitor.clone();
+        profile_a.monitor_icc = Some(Arc::from(vec![1_u8, 2, 3]));
+        let profile_a_key = SurfaceRenderEffectsKey::from(profile_a.clone());
+        assert_ne!(monitor_key, profile_a_key);
+
+        let mut profile_same_bytes = monitor;
+        profile_same_bytes.monitor_icc = Some(Arc::from(vec![1_u8, 2, 3]));
+        assert_eq!(
+            profile_a_key,
+            SurfaceRenderEffectsKey::from(profile_same_bytes)
+        );
+
+        let mut profile_b = profile_a;
+        profile_b.monitor_icc = Some(Arc::from(vec![9_u8, 8, 7]));
+        assert_ne!(profile_a_key, SurfaceRenderEffectsKey::from(profile_b));
     }
 }

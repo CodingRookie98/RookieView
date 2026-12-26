@@ -11,8 +11,8 @@ use gpui::{App, Window};
 use rv_codec_host::CodecHostClient;
 use rv_core::ports::{AnimationOpener, ImageDecoder, MetadataExtractor};
 use rv_core::{
-    AppConfig, BookmarkEntry, DeleteFileError, DeleteMode, LocalizedReleaseNotes,
-    UpdateCheckOutcome, UpdateInfo, UpdateNotes,
+    AppConfig, BookmarkEntry, ColorInfo, ColorManagementMode, DeleteFileError, DeleteMode,
+    LocalizedReleaseNotes, UpdateCheckOutcome, UpdateInfo, UpdateNotes,
 };
 use rv_ui::shell::{
     HostPlatform, MediaPipelinePorts, MoveFileFailure, NeighborPrefetcher, ThumbnailProvider,
@@ -316,6 +316,25 @@ impl HostPlatform for AppHostPlatform {
 
     fn persist_bookmarks(&self, bookmarks: &[BookmarkEntry]) {
         (self.persist_bookmarks)(bookmarks);
+    }
+
+    fn monitor_icc_profile(&self) -> Option<Arc<[u8]>> {
+        let profile = (self.monitor_icc_probe)();
+        if profile.available() {
+            profile.profile_bytes()
+        } else {
+            None
+        }
+    }
+
+    fn apply_color_management_rgba8(
+        &self,
+        pixels: &mut [u8],
+        color: &ColorInfo,
+        mode: ColorManagementMode,
+        monitor_icc: Option<&[u8]>,
+    ) {
+        let _ = rv_image::color::apply_color_management_rgba8(pixels, color, mode, monitor_icc);
     }
 
     fn delete_file(&self, path: &Path, mode: DeleteMode) -> Result<(), DeleteFileError> {

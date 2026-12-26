@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use common::{expect_decode_err, fixture_bytes};
 use rv_core::ImageErrorKind;
 use rv_image::jpeg_guard::{JpegIntegrity, inspect_jpeg_integrity};
-use rv_image::{FormatKind, ImageError, decode_bytes};
+use rv_image::{DecodeLimits, FormatKind, ImageError, decode_bytes, decode_bytes_with_limits};
 
 struct CaptureLogger;
 
@@ -113,7 +113,7 @@ fn bl065_positive_and_negative_regression_cases() {
     ] {
         let bytes = fixture_bytes(fixture_path);
         assert_eq!(
-            inspect_jpeg_integrity(&bytes),
+            inspect_jpeg_integrity(&bytes, DecodeLimits::DEFAULT),
             JpegIntegrity::EoiPresent,
             "{fixture_path} must take the EOI fast path"
         );
@@ -128,7 +128,7 @@ fn bl065_positive_and_negative_regression_cases() {
     );
     let truncated_1k = full[..1024].to_vec();
     assert_eq!(truncated_1k.len(), 1024);
-    let integrity = inspect_jpeg_integrity(&truncated_1k);
+    let integrity = inspect_jpeg_integrity(&truncated_1k, DecodeLimits::DEFAULT);
     assert_eq!(
         integrity,
         JpegIntegrity::NoDecodedRows,
@@ -156,7 +156,7 @@ fn bl065_positive_and_negative_regression_cases() {
     let mut with_trailer = full;
     with_trailer.extend_from_slice(b"MPF/trailer camera thumbnail bytes after EOI\xFF\xD8trailer");
     assert_eq!(
-        inspect_jpeg_integrity(&with_trailer),
+        inspect_jpeg_integrity(&with_trailer, DecodeLimits::DEFAULT),
         JpegIntegrity::EoiPresent
     );
     clear_logs();
@@ -175,7 +175,7 @@ fn bl065_positive_and_negative_regression_cases() {
     // Case 3: solid-gray bottom half, complete MCUs, only the trailing EOI removed -> Ok + WARN.
     let gray_full = gray_bottom_jpeg(96, 64);
     let gray_missing_eoi = strip_trailing_eoi(gray_full);
-    let integrity = inspect_jpeg_integrity(&gray_missing_eoi);
+    let integrity = inspect_jpeg_integrity(&gray_missing_eoi, DecodeLimits::DEFAULT);
     assert!(
         matches!(integrity, JpegIntegrity::CompleteMissingEoi { mcu_rows } if mcu_rows > 0),
         "complete gray-bottom JPEG without EOI must be classified complete, got {integrity:?}"
@@ -201,7 +201,7 @@ fn bl065_positive_and_negative_regression_cases() {
     );
     let cut = partial_full.len() * 2 / 3;
     let partial = partial_full[..cut].to_vec();
-    let integrity = inspect_jpeg_integrity(&partial);
+    let integrity = inspect_jpeg_integrity(&partial, DecodeLimits::DEFAULT);
     let decoded_rows = integrity.decoded_mcu_rows();
     assert!(
         matches!(integrity, JpegIntegrity::Partial { .. }) && decoded_rows >= 1,
@@ -225,4 +225,50 @@ fn bl065_positive_and_negative_regression_cases() {
         decode_bytes(&[0xff, 0xd8, 0xff, 0xd9], Some(FormatKind::Jpeg)),
         "SOI+EOI without scan",
     );
+}
+
+#[test]
+fn jpeg_integrity_guard_applies_decode_limits_before_counting_rows() {
+    let valid_fixture = fixture_bytes("good/jpeg/rgb_blocks_32x24.jpg");
+    // Row-counting fallback (complete MCU rows, missing trailing EOI) is gated by limits.
+    let missing_eoi = strip_trailing_eoi(gray_bottom_jpeg(96, 64));
+    let default_integrity = inspect_jpeg_integrity(&missing_eoi, DecodeLimits::DEFAULT);
+    assert!(matches!(
+        default_integrity,
+        JpegIntegrity::CompleteMissingEoi { mcu_rows } if mcu_rows > 0
+    ));
+
+    // Dimension limit: limits fail before row counting.
+    let dim_limits = DecodeLimits {
+        max_dimension: 16,
+        ..DecodeLimits::DEFAULT
+    };
+    assert_eq!(
+        inspect_jpeg_integrity(&missing_eoi, dim_limits),
+        JpegIntegrity::NoDecodedRows
+    );
+    assert!(matches!(
+        decode_bytes_with_limits(&valid_fixture, Some(FormatKind::Jpeg), dim_limits),
+        Err(ImageError::TooLarge(_))
+    ));
+
+    // Memory estimate: width * height * 8 must fit max_decode_alloc.
+    let mem_limits = DecodeLimits {
+        max_decode_alloc: 1024,
+        max_pixels: u64::MAX,
+        max_file_bytes: u64::MAX,
+        ..DecodeLimits::DEFAULT
+    };
+    assert_eq!(
+        inspect_jpeg_integrity(&missing_eoi, mem_limits),
+        JpegIntegrity::NoDecodedRows
+    );
+    let valid_mem_limits = DecodeLimits {
+        max_decode_alloc: 1024,
+        ..DecodeLimits::DEFAULT
+    };
+    assert!(matches!(
+        decode_bytes_with_limits(&valid_fixture, Some(FormatKind::Jpeg), valid_mem_limits),
+        Err(ImageError::TooLarge(_))
+    ));
 }
