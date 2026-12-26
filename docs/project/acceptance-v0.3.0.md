@@ -123,7 +123,9 @@
 
 ---
 
-## 6. CUA GUI 实机点检与覆盖边界（明确状态）
+## 6. CUA GUI 实机点检与覆盖边界（发布时状态；发布后补测见 §10）
+
+> **状态说明**：下列“未执行”是 v0.3.0 正式发布/归档时的覆盖边界；2026-12-26 发布后按用户要求补测人工 CUA 与 WSL2 K2/K3，实际结果、新增 FAIL/BLOCKED 与未验证残留统一见 §10（Backlog `BL-070`–`BL-074`）。
 
 - **本轮未执行 `v0.3.0` 人工 CUA GUI 截图/交互点检**：计划 T-6 第 3 项的 GUI 实机清单（`FileNavigator` 大目录真实滚轮虚拟滚动、重型弹窗开关无闪烁/状态释放、Display P3/广色域 ICC `Off`/`Srgb`/`Monitor` 与 `Ctrl+Shift+I` 切换、`.hdr`/`.exr` 线性色调映射与曝光、滤镜/调色实时生效与 Reset、`Zoom ±1%`/`Ctrl+K` 翻页保缩放/固定滚动位置、1 KiB 截断 JPEG 中文结构化错误卡片）**未由独立 CUA 实机执行/截图取证，状态为未验证（NOT RUN）**。上述行为由无头 UI/领域/管线单元与集成测试及 `v030_*` 测试套件覆盖；不得据此宣称真实桌面视觉/交互已通过。
 - **已执行的桌面级自动冒烟（非 CUA 人工点检）**：解锁桌面 `s3-acceptance.ps1` 在最终 `93faa9f` 构建 **4/4 PASS**；`s2-acceptance.ps1` 3/4（仅 T-03 既有抖动）、`v010-smoke.ps1` 的 T-05/T-06/Input/Esc/Cleanup 全 PASS（`3c80d37` 构建，见 §3.1）。
@@ -136,8 +138,8 @@
 
 - **Open / 遗留**：`BL-058`/`BL-005`（T-03 启动抖动，本次高负载下更明显，未宣称 PASS）；`BL-066`（临时 CLI profile 覆盖落盘泄漏，历史潜伏缺陷，已登记 Open）；`BL-067`/`BL-068`/`BL-069`（审查非阻断性能/内存/门禁观察）；`BL-009`（持续/CI 化 fuzz 仍 Open；本次 `fuzz_icc_cicp` 30s 冒烟 PASS）；`BL-028` 仅余 ③ `HDR Settings` 与原生 HDR10/PQ 交换链上屏归 `v0.3.1`（按 `ADR-0012` 明确非目标）。
 - **已由本次闭环登记**：`BL-061`（Wave C 全部 `R4`/`U3`/`U4`）、`BL-062`（`shell*.rs`/`menubar.rs` ≤700）、`BL-065`（截断 JPEG 位流守卫）均移入 `backlog.md` §3 已闭合表。
-- **未验证项（发布后仍保留的覆盖边界）**：`v0.3.0` 人工 CUA GUI 视觉/交互点检；WSL2 `K2`/`K3`。GitHub Actions `ci.yml`/`release.yml` 在 `v0.3.0` 提交上的远端执行、`v0.3.0` tag / GitHub Release / 滚动更新清单签名与上传已在用户放行后完成并核验，见 §9。
-- **风险结论**：自动化门禁、跨平台 K1/deny/fuzz、最终打包与加固、独立红队均 Zero Blockers；无阻断发布的新缺陷。残留风险为既有 T-03 启动抖动（BL-058）、strict quiet-GPU 门禁负载敏感性（BL-069）、未执行的 CUA/WSLg 视觉检查，以及 BL-066 临时覆盖落盘（不影响默认无 CLI profile 的普通使用，但维护补丁应修复）。
+- **发布后补测结果（2026-12-26，见 §10）**：人工 CUA 点检已执行（12 PASS / 2 FAIL），发现 `BL-070`（FileNavigator 关闭崩溃，高优回归）与 `BL-073`（短时 OSD 不自动消退）；WSL2 `K2` 完成安装/卸载/XDG/便携补测但 cache 契约未落地（`BL-072`）、卸载留空共享 MIME 缓存（`BL-074`），`data_dir` 运行时写入因 GUI 无窗口未能交互验证；`BL-071`（Linux 构建未启用 Wayland/X11 后端）使 WSLg `K3` `BLOCKED`。上述只登记 backlog，本轮按用户要求不修复；GitHub Actions CI/Release 发布核验见 §9。
+- **风险结论（发布时）**：自动化门禁、跨平台 K1/deny/fuzz、最终打包与加固、独立红队均 Zero Blockers；无阻断发布的新缺陷。残留风险为既有 T-03 启动抖动（BL-058）、strict quiet-GPU 门禁负载敏感性（BL-069）、未执行的 CUA/WSLg 视觉检查，以及 BL-066 临时覆盖落盘（不影响默认无 CLI profile 的普通使用，但维护补丁应修复）。**发布后补测更新（2026-12-26）**：该“无阻断发布的新缺陷”结论仅代表发布前门禁范围；补测确认 `BL-070` FileNavigator 关闭崩溃与 `BL-071` Linux GUI 窗口后端缺失为已发布 v0.3.0 的高影响遗留（只登记、不修复、不改写已发布 tag/资产），`K3` 不得宣称通过。
 
 ---
 
@@ -164,3 +166,17 @@
   - `SHA256SUMS.txt`（386 B）：`5174fc537bbe7d80e155e2e7e5a2eacf240b7732e16e896dc730dd6980fc17ea`（4 条校验记录）
 - **滚动更新清单（`update-manifest`）**：`channels.json`（13,404 B，SHA-256 `c79b217e5ce70208f9bfd226eb15d2aa35cccb17518bedee824f74e650daab04`，`generated_at=2026-12-26T10:11:07Z`）`schema_version: 2`、仅 `stable` 通道、`stable.version = 0.3.0`；三个平台条目 `windows-x64-installer` / `windows-x64-portable` / `linux-x64-tarball` 的 URL / 大小 / SHA-256 与 Release 资产一致，`en` 与 `zh-CN` 更新说明存在。`channels.json.sig`（89 B 文件，base64 解码为 64 B Ed25519 签名）使用仓库内置生产公钥 `fWo0IMuKQCYcGpcfGgIRSOiCPOqe9Xbmhsk2/zUV0SM=`（`crates/rv-core/src/update.rs`）经 Node.js 26 `node:crypto` Ed25519 验证 → **通过**；两条清单资产大小/摘要也与 GitHub API 一致。
 - **验证环境与边界**：核验使用从 GitHub 下载的官方资产（不是本地 `dist/` 旧产物）；以上为发布产物完整性与流水线结果核验，不替代 §6 的人工 CUA GUI 点检或 WSL2 `K2`/`K3`。
+
+---
+
+## 10. 发布后人工 CUA 与 WSL2 K2/K3 补测（2026-12-26）
+
+- **范围与约束**：用户要求补做发布时未执行的 `v0.3.0` 人工 CUA 视觉点检及 WSL2 `ubuntu_dev` K2/K3，并明确发现缺陷/优化项统一登记 `docs/project/backlog.md`、本轮不追加修复。本轮只验收取证与登记文档，未修改生产代码/安装器/测试代码，未改变 `v0.3.0` tag（`a354477`）或 GitHub Release 资产。WSL2 克隆与补测基线 `main @ 600bde7` 相对最终验收代码 `93faa9f` 在 `crates/`、`Cargo.toml`、`Cargo.lock`、`installer/` 无差异。
+- **Windows 人工 CUA（完整逐项报告与 81 张截图在本地忽略目录 `qa-cua/runs/2026-12-26-v030-manual-cua/report.md`）**：被测为官方 Release 便携包解压实例（`rookieview.exe` 38,236,672 B，SHA-256 `21465F380C52C6740C80E04DA1A9DFE6D890A0BF321FDBDC6D1ED83A788F2251`，同目录 `portable.flag`），Windows 11 Pro 10.0.26300 / 150% DPI（`AppliedDPI=144`），CUA 窗口 1804×1202，日志显示 NVIDIA GeForce GTX 1650。**逐项结论 PASS 12 / FAIL 2**：
+  - **PASS**：① `FileNavigator` 3000 个独立文件真实滚轮从第 1 项滚到第 2990–3000 项（内存 WS 334→393.5 MiB 后趋稳，未崩）；② Settings/Update/MetaInfo 三个重型弹窗开关无闪烁、关闭后主视图恢复且进程存活；③ 广色域 ICC（自绘 960×680，嵌入系统 `AdobeRGB1998.icc`，Pillow 确认 `Adobe RGB (1998)`）在 Image 面板与 `Ctrl+Shift+I` 完整循环 `Monitor → Off → sRGB → Monitor → Off`，OSD 文案对应；Off↔sRGB 内容区 897,199 个像素差 >3（max Δ99），sRGB 与 Monitor 像素差 ≤2（当前 Monitor profile 为 `sRGB IEC61966-2.1`），MetaInfo 显示 `Adobe RGB (1998) (ICC)`；④ `hdr_gradient.hdr`（Radiance RGBE，640×400，含 16.0 超白块）BT.2408/Reinhard/Clip 与 Exposure EV +0.50 实时生效（相对 BT.2408 0EV：Reinhard 1,020,750 像素、Clip 465,949、+0.50EV 1,317,383 改变）；MetaInfo 显示 `32-bit`、`RGBA16F Linear`、`Linear Rec.709 (HDR)`；⑤ `hdr_gradient.exr` 同源线性图正常渲染，+0.50EV 有 1,317,383 像素改变，Reset 后 0 像素差；⑥ Invert/Grayscale/Sepia/Normal 与 Soften+Sharpen/None 实时切换并恢复（各 >114k 像素变化，恢复后与基线 0 像素差）；Brightness/Contrast/Saturation +10、Gamma 1.15 生效，Reset Adjustments 后 0 像素差；⑦ Zoom 100%→−1%=99%→+1%=100%→+3 步=103%，`Ctrl+K` On 后左右翻页保持 103% 并显示 OSD；200% 拖动画布偏移后启用 `Fix scroll position` 翻页保持偏移，关闭后翻页恢复居中，锁关闭 OSD 可见；⑧ `sample_24mp.jpg` 前 1024 B 的截断 JPEG 在简体中文显示结构化错误卡片「无法解码图片：图片数据已截断或损坏／请按 ←/→ 切换到其他图片」，日志 WARN `truncated JPEG: no complete MCU row could be decoded` 且路径为 `<redacted>.jpg`；⑨ English↔简体中文切换即时生效，菜单/设置/OSD/错误卡片无缺字豆腐块；⑩ MetaInfo 的 RGBA8/RGBA16F、ICC/色彩空间与 ICC 模式字段与关闭按钮/背景关闭可用。
+  - **FAIL — `BL-070`（高）**：`FileNavigator` 点击右上角 × 关闭时主线程 panic 退出，探针 2/2 复现（滚完 3000 项后、以及重启后不滚动直接关闭）；崩溃位置 `gpui-0.3.0/src/app/entity_map.rs:192:36`，载荷 `cannot update rv_ui::dialogs::file_navigator_view::FileNavigatorView while it is already being updated`。崩溃报告与日志保存在 `qa-cua/runs/2026-12-26-v030-manual-cua/crashes/`，应用修正关闭重入更新的建议见 `backlog.md`。
+  - **FAIL — `BL-073`（低，UX）**：短时 OSD 不自动消退：`ui-spec.md:200` 要求 `Ctrl+Shift+I` 为短时 OSD，实测触发 ICC 切换等待 6s 后仍显示；`Fix zoom level: Off` OSD 跨多次 Settings/Update/MetaInfo 开关与语言切换常驻，直到下一张图载入/新提示才清除（截图 `74`/`75`/`55`/`65`）。
+- **WSL2 K2（报告：`qa-cua/runs/2026-12-26-v030-linux-k2-k3/report.md`；证据 `evidence/`）**：`K2 = FAIL（部分通过 + 未验证）`。在隔离 `HOME`/`XDG_*`（原生 ext4）下 `install-user.sh --dry-run` exit 0 且 0 写入；真实 `--install` exit 0，安装 18 个文件（binary + desktop/metainfo/8 图标/许可与文档），安装副本 SHA-256 与 `target/release/rookieview` 一致（`6905838058f62d3497458ab3df1d5f9a1d1ad7138c3558a3ca8015e31478578b`），`--version`=`RookieView 0.3.0`；`--uninstall` exit 0，全部 RookieView 安装产物移除并保留测试写入 config/logs 与 sentinel；便携模式带空 `portable.flag` 时配置/日志只落 `<exe_dir>/data/`（`data/config.json`、`data/logs/rookieview.log`），隔离 XDG 下无应用条目。安装态启动生成 `$XDG_CONFIG_HOME/rookieview/config.json` 与 `$XDG_STATE_HOME/rookieview/logs/rookieview.log`，日志动态路径脱敏 `<redacted>.jpg`、无路径泄漏。**未通过/未验证**：`$XDG_CACHE_HOME/rookieview` 不创建且 `AppPaths.cache_dir` 无生产消费方（`BL-072`）；`$XDG_DATA_HOME/rookieview` 运行态写入（bookmarks）因 GUI 无窗口无法交互验证；卸载后残留空的共享 `applications/mimeinfo.cache`（内容仅 `[MIME Cache]`、无 RookieView 条目，登记低优先 `BL-074`）。
+- **WSL2 K3**：`BLOCKED`（非 PASS）。WSL2 构建的 `target/release/rookieview` 在 WSLg 下进程存活且日志 `GPU backend initialized: Vulkan`，但无任何窗口：`xwininfo -root -tree` 仅 Weston WM/root，CUA 应用列表与带 `MainWindowTitle` 的 Windows 进程枚举也无 RookieView；清空 `WAYLAND_DISPLAY` 以尝试纯 XWayland 仍无窗口。`cargo tree -p gpui_platform -e features -i gpui_platform_linux --offline` 证实只启用 `gpui_platform` 的 `default`/`multithreaded`，未启用 `gpui_platform_linux` 的 `wayland`/`x11`；`Cargo.toml:12` 的 `gpui_platform = "=0.3.0"` 与 `crates/rv-app/Cargo.toml:34` 未配置这两个 feature，Linux 平台构建无窗口后端。故正常渲染/滚轮翻页/Ctrl+滚轮缩放/双击最大化/Esc exitCode 0、English↔简体中文 WSLg 字体无豆腐块、Open Logs Folder/Reveal（`xdg-open`）等 K3 子项 **BLOCKED、未执行/未验证**，不宣称通过；根因与修复建议见 `BL-071`。同一 manifest 构建的 Linux tarball 预期同样受影响，本轮未单独运行官方 tarball。
+- **Backlog 登记（本轮均不修复）**：`BL-070` FileNavigator 关闭 panic（高）、`BL-071` Linux/WSLg 窗口后端未启用（高，K3 阻断）、`BL-072` XDG cache 契约未落地、`BL-073` 短时 OSD 不自动消退（低 UX）、`BL-074` 卸载空 `mimeinfo.cache` 残留（低）。
+- **保留未验证边界**：WSLg K3 全部 GUI 交互（待 `BL-071` 修复后补测）；K2 安装态 `data_dir` 运行时落盘（受无窗口交互阻断）；Windows 广色域测试使用 Adobe RGB 1998 系统 ICC 而非原生 Display P3 profile；Image Filter 单独 `Soften` 档未另拍（覆盖 None 与 Soften+Sharpen）；原生 HDR10/PQ 上屏与 `HDR Settings` 为 `v0.3.1` 范围。
