@@ -76,17 +76,19 @@ fn sample_frame(source: &dyn TilePixelSource, width: u32, height: u32) {
         }],
     };
     let warm_started = Instant::now();
-    let warm = session
-        .render_frame_with_effects(&scene, &effects)
-        .unwrap_or_else(|error| panic!("{width}x{height} warmup render failed: {error}"));
+    for _ in 0..2 {
+        let warm = session
+            .render_frame_with_effects(&scene, &effects)
+            .unwrap_or_else(|error| panic!("{width}x{height} warmup render failed: {error}"));
+        assert_eq!(warm.width, width);
+        assert_eq!(warm.height, height);
+        assert_eq!(warm.filter_used, ResampleFilterKind::Lanczos3);
+        assert!(!warm.bgra8.is_empty());
+    }
     let warm_ms = warm_started.elapsed().as_secs_f64() * 1000.0;
-    assert_eq!(warm.width, width);
-    assert_eq!(warm.height, height);
-    assert_eq!(warm.filter_used, ResampleFilterKind::Lanczos3);
-    assert!(!warm.bgra8.is_empty());
 
-    let mut samples_ms = Vec::with_capacity(5);
-    for _ in 0..5 {
+    let mut samples_ms = Vec::with_capacity(20);
+    for _ in 0..20 {
         let started = Instant::now();
         let frame = session
             .render_frame_with_effects(&scene, &effects)
@@ -98,17 +100,25 @@ fn sample_frame(source: &dyn TilePixelSource, width: u32, height: u32) {
         samples_ms.push(elapsed_ms);
     }
     samples_ms.sort_by(|a, b| a.total_cmp(b));
-    let p95_ms = samples_ms[samples_ms.len() - 1];
-    let median_ms = samples_ms[samples_ms.len() / 2];
+    // True nearest-rank p95 over 20 samples: index 18 (19 of 20 frames must pass).
+    let p95_index = (samples_ms.len() * 95).div_ceil(100).saturating_sub(1);
+    let p95_ms = samples_ms[p95_index];
+    let median_mid = samples_ms.len() / 2;
+    let median_ms = (samples_ms[median_mid - 1] + samples_ms[median_mid]) / 2.0;
+    let max_ms = samples_ms[samples_ms.len() - 1];
     // 1080p must sustain 60 fps; 4K rest-state gate allows 25 fps on entry GPUs.
     let gpu_limit_ms = if width <= 1920 { 16.7 } else { 40.0 };
     eprintln!(
-        "[v030_perf_gate] {width}x{height} Lanczos3+SoftenAndSharpen warm={warm_ms:.2}ms median={median_ms:.2}ms p95={p95_ms:.2}ms limit={gpu_limit_ms:.1}ms stats={:?}",
+        "[v030_perf_gate] {width}x{height} Lanczos3+SoftenAndSharpen warm={warm_ms:.2}ms median={median_ms:.2}ms p95={p95_ms:.2}ms max={max_ms:.2}ms p95_index={p95_index} limit={gpu_limit_ms:.1}ms samples={samples_ms:.2?} stats={:?}",
         session.cache_stats()
     );
     assert!(
+        median_ms <= gpu_limit_ms,
+        "{width}x{height} rest-state median {median_ms:.2}ms exceeds release gate {gpu_limit_ms:.1}ms (samples {samples_ms:?}, warm {warm_ms:.2}ms)"
+    );
+    assert!(
         p95_ms <= gpu_limit_ms,
-        "{width}x{height} rest-state p95 {p95_ms:.2}ms exceeds release gate {gpu_limit_ms:.1}ms (samples {samples_ms:?}, warm {warm_ms:.2}ms)"
+        "{width}x{height} rest-state p95 {p95_ms:.2}ms (index {p95_index}) exceeds release gate {gpu_limit_ms:.1}ms (samples {samples_ms:?}, warm {warm_ms:.2}ms)"
     );
     assert!(p95_ms > 0.0 && p95_ms.is_finite());
 }
