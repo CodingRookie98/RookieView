@@ -898,13 +898,7 @@ fn capture_icc_logs() {
     });
 }
 
-#[test]
-fn oversized_bomb_png_iccp_is_bounded_and_falls_back_to_srgb_with_warning() {
-    capture_icc_logs();
-    if let Ok(mut logs) = ICC_LOGS.lock() {
-        logs.clear();
-    }
-    // Tiny PNG whose iCCP zlib stream would inflate to 8 MiB (2x the 4 MiB ICC cap).
+fn png_with_icc_bomb() -> Vec<u8> {
     let mut png = encode_png_rgba8(2, 2, &[255, 0, 0, 255].repeat(4));
     let inflated_bomb = vec![0u8; 8 * 1024 * 1024];
     let compressed = miniz_oxide::deflate::compress_to_vec_zlib(&inflated_bomb, 9);
@@ -916,7 +910,45 @@ fn oversized_bomb_png_iccp_is_bounded_and_falls_back_to_srgb_with_warning() {
         "compressed bomb PNG must stay tiny: {}",
         png.len()
     );
+    png
+}
 
+fn clear_icc_logs() {
+    if let Ok(mut logs) = ICC_LOGS.lock() {
+        logs.clear();
+    }
+}
+
+fn icc_logs() -> Vec<String> {
+    match ICC_LOGS.lock() {
+        Ok(guard) => guard.clone(),
+        Err(poisoned) => poisoned.into_inner().clone(),
+    }
+}
+
+fn assert_bomb_decoded_as_srgb(decoded: &rv_core::DecodedImage, label: &str) {
+    assert_eq!(
+        decoded.color,
+        ColorInfo::srgb(),
+        "{label}: oversized iCCP must fall back to sRGB"
+    );
+    let Some(pixels) = decoded.as_rgba8() else {
+        panic!("{label}: SDR PNG stays RGBA8");
+    };
+    assert_eq!(&pixels[..4], &[255, 0, 0, 255], "{label}: pixels decode");
+    let logs = icc_logs();
+    assert!(
+        logs.iter()
+            .any(|line| line.contains("iCCP") && line.contains("4194304")),
+        "{label}: expected capped iCCP warning, got {logs:?}"
+    );
+}
+
+#[test]
+fn oversized_bomb_png_iccp_is_bounded_and_falls_back_to_srgb_with_warning() {
+    capture_icc_logs();
+    clear_icc_logs();
+    let png = png_with_icc_bomb();
     let started = std::time::Instant::now();
     let decoded =
         decode_bytes(&png, Some(FormatKind::Png)).expect("bounded iCCP rejection still decodes");
@@ -925,20 +957,98 @@ fn oversized_bomb_png_iccp_is_bounded_and_falls_back_to_srgb_with_warning() {
         elapsed < std::time::Duration::from_secs(2),
         "bounded work: {elapsed:?}"
     );
-    assert_eq!(
-        decoded.color,
-        ColorInfo::srgb(),
-        "oversized iCCP must fall back to sRGB"
-    );
-    let pixels = decoded.as_rgba8().expect("SDR PNG stays RGBA8");
-    assert_eq!(&pixels[..4], &[255, 0, 0, 255]);
-    let logs = match ICC_LOGS.lock() {
-        Ok(guard) => guard.clone(),
-        Err(poisoned) => poisoned.into_inner().clone(),
-    };
+    assert_bomb_decoded_as_srgb(&decoded, "plain bomb");
+}
+
+#[test]
+fn bomb_png_iccp_with_trailing_byte_and_truncated_tail_never_reverts_to_original() {
+    capture_icc_logs();
+    let tails: [(&str, Vec<u8>); 3] = [
+        ("trailing byte", vec![0x5a]),
+        (
+            "truncated trailing chunk",
+            vec![0, 0, 0, 0x20, b't', b'e', b'x', b't', 1, 2, 3],
+        ),
+        (
+            "truncated second chunk header",
+            vec![0, 0, 0, 0, b'I', b'D'],
+        ),
+    ];
+    for (label, tail) in tails {
+        clear_icc_logs();
+        let mut png = png_with_icc_bomb();
+        png.extend_from_slice(&tail);
+        let started = std::time::Instant::now();
+        let decoded = decode_bytes(&png, Some(FormatKind::Png)).unwrap_or_else(|error| {
+            panic!("{label}: PNG with iCCP bomb + tail must still decode: {error}")
+        });
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "{label}: bounded work: {elapsed:?}"
+        );
+        assert_bomb_decoded_as_srgb(&decoded, label);
+    }
+}
+
+#[test]
+fn valid_png_iccp_with_trailing_malformed_tail_preserves_icc() {
+    capture_icc_logs();
+    clear_icc_logs();
+    let p3 = p3_icc();
+    let mut png = encode_png_with_icc(2, 2, &rgba_pixels(2, 2), &p3);
+    png.extend_from_slice(&[0, 0, 0, 0x18, b'b', b'a', b'd', b't', 9, 9]);
+    let decoded =
+        decode_bytes(&png, Some(FormatKind::Png)).expect("trailing damage after valid iCCP");
+    assert_eq!(decoded.color.primaries, ColorPrimaries::DisplayP3);
+    assert_eq!(decoded.color.icc_description.as_deref(), Some("Display P3"));
+    assert_eq!(decoded.color.icc_profile.as_deref(), Some(p3.as_slice()));
+    assert!(icc_logs().iter().all(|line| !line.contains("iCCP")));
+}
+
+#[test]
+fn recognized_srgb_icc_is_an_unchanged_fast_path() {
+    use rv_image::color::{is_srgb_unchanged_color, parse_icc_profile};
+    let srgb_icc = ColorProfile::new_srgb()
+        .encode()
+        .unwrap_or_else(|error| panic!("encode synthetic sRGB ICC: {error}"));
+    let guarded = parse_icc_profile(&srgb_icc).expect("synthetic sRGB ICC parses");
     assert!(
-        logs.iter()
-            .any(|line| line.contains("iCCP") && line.contains("4194304")),
-        "expected capped iCCP warning, got {logs:?}"
+        guarded.is_srgb(),
+        "moxcms sRGB profile must be recognized structurally"
+    );
+    let info = color_info_from_icc_bytes(&srgb_icc);
+    assert!(is_srgb_unchanged_color(&info));
+    let original = vec![180u8, 120, 60, 255];
+    let mut srgb_pixels = original.clone();
+    let report =
+        apply_color_management_rgba8(&mut srgb_pixels, &info, ColorManagementMode::Srgb, None);
+    assert_eq!(report.outcome, ColorTransformOutcome::UnchangedSrgb);
+    assert_eq!(
+        srgb_pixels, original,
+        "recognized sRGB ICC must not rewrite pixels"
+    );
+
+    let p3_icc = parse_icc_profile(&p3_icc()).expect("P3 ICC parses");
+    let p3_info = color_info_from_icc_bytes(p3_icc.bytes());
+    assert!(
+        !p3_info
+            .icc_profile
+            .as_deref()
+            .is_some_and(|_| is_srgb_unchanged_color(&p3_info))
+    );
+
+    let adobe = adobe_icc();
+    let mut monitor_pixels = original.clone();
+    let report = apply_color_management_rgba8(
+        &mut monitor_pixels,
+        &info,
+        ColorManagementMode::Monitor,
+        Some(&adobe),
+    );
+    assert_eq!(report.outcome, ColorTransformOutcome::ConvertedMonitor);
+    assert_ne!(
+        monitor_pixels, original,
+        "sRGB source still transforms to a wide monitor"
     );
 }

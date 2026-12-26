@@ -98,13 +98,13 @@ enum SurfaceTileSource<'a> {
     OwnedRgba8 {
         width: u32,
         height: u32,
-        rgba8: Vec<u8>,
+        rgba8: &'a [u8],
         color: ColorInfo,
     },
     OwnedRgba16F {
         width: u32,
         height: u32,
-        rgba16f: Vec<u16>,
+        rgba16f: &'a [u16],
         color: ColorInfo,
     },
 }
@@ -255,35 +255,142 @@ impl TilePixelSource for SurfaceTileSource<'_> {
     }
 }
 
-fn rgba8_is_plain_srgb(color: &ColorInfo) -> bool {
-    color.icc_profile.is_none()
-        && !color.is_hdr
-        && color.primaries == ColorPrimaries::Bt709
-        && matches!(
-            color.transfer,
-            TransferFunction::Srgb | TransferFunction::Unknown
-        )
+enum OwnedSurfaceBuffer {
+    Rgba8 {
+        width: u32,
+        height: u32,
+        rgba8: Vec<u8>,
+        color: ColorInfo,
+    },
+    Rgba16F {
+        width: u32,
+        height: u32,
+        rgba16f: Vec<u16>,
+        color: ColorInfo,
+    },
 }
 
-/// Prepare a GPU tile source with v0.3.0 color management: Rgba8 is transformed through
-/// moxcms source->sRGB or source->monitor before upload; Rgba16F linear pixels are converted
-/// from wider primaries into the linear Rec.709 working space before the WGSL pipeline.
-fn prepare_surface_tile_source<'a>(
-    image: &'a DecodedImage,
+#[derive(Clone)]
+struct SourceIdentity {
+    bytes_per_sample: u8,
+    ptr: usize,
+    len: usize,
+    width: u32,
+    height: u32,
+    color: ColorInfo,
+}
+
+fn same_icc_bytes(left: &Option<Arc<[u8]>>, right: &Option<Arc<[u8]>>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a.as_ref() == b.as_ref(),
+        _ => false,
+    }
+}
+
+impl PartialEq for SourceIdentity {
+    fn eq(&self, other: &Self) -> bool {
+        self.bytes_per_sample == other.bytes_per_sample
+            && self.ptr == other.ptr
+            && self.len == other.len
+            && self.width == other.width
+            && self.height == other.height
+            && self.color.primaries == other.color.primaries
+            && self.color.transfer == other.color.transfer
+            && self.color.is_hdr == other.color.is_hdr
+            && self.color.hdr_metadata == other.color.hdr_metadata
+            && self.color.icc_description == other.color.icc_description
+            && same_icc_bytes(&self.color.icc_profile, &other.color.icc_profile)
+    }
+}
+
+impl SourceIdentity {
+    fn new(image: &DecodedImage) -> Self {
+        match &image.pixels {
+            PixelBuffer::Rgba8(bytes) => Self {
+                bytes_per_sample: 8,
+                ptr: bytes.as_ptr() as usize,
+                len: bytes.len(),
+                width: image.width,
+                height: image.height,
+                color: image.color.clone(),
+            },
+            PixelBuffer::Rgba16F(words) => Self {
+                bytes_per_sample: 16,
+                ptr: words.as_ptr() as usize,
+                len: words.len(),
+                width: image.width,
+                height: image.height,
+                color: image.color.clone(),
+            },
+        }
+    }
+}
+
+#[derive(Clone)]
+struct PreparedColorKey {
+    primary_id: u64,
+    secondary_id: Option<u64>,
+    primary_source: SourceIdentity,
+    secondary_source: Option<SourceIdentity>,
+    mode: ColorManagementMode,
+    monitor_icc: Option<Arc<[u8]>>,
+}
+
+impl PartialEq for PreparedColorKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.primary_id == other.primary_id
+            && self.secondary_id == other.secondary_id
+            && self.primary_source == other.primary_source
+            && self.secondary_source == other.secondary_source
+            && self.mode == other.mode
+            && same_icc_bytes(&self.monitor_icc, &other.monitor_icc)
+    }
+}
+
+impl PreparedColorKey {
+    fn new(req: &SurfaceRenderRequest<'_>, effects: &SurfaceRenderEffects) -> Self {
+        Self {
+            primary_id: req.primary_id.get(),
+            secondary_id: req.secondary.map(|(id, _)| id.get()),
+            primary_source: SourceIdentity::new(req.primary),
+            secondary_source: req.secondary.map(|(_, image)| SourceIdentity::new(image)),
+            mode: effects.color_management_mode,
+            monitor_icc: effects.monitor_icc.clone(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct PreparedColorCache {
+    key: Option<PreparedColorKey>,
+    primary: Option<OwnedSurfaceBuffer>,
+    secondary: Option<OwnedSurfaceBuffer>,
+}
+
+fn working_linear_rec709_color(source: &ColorInfo) -> ColorInfo {
+    let mut working = source.clone();
+    working.primaries = ColorPrimaries::Bt709;
+    working.transfer = TransferFunction::Linear;
+    working.icc_profile = None;
+    working.icc_description = None;
+    working
+}
+
+/// Build one owned transformed buffer for a frame key. Returns None when the raw decoded pixels
+/// can be borrowed zero-copy (Off, plain/recognized-sRGB Srgb, or already-Rec.709 Off paths).
+fn prepare_owned_surface(
+    image: &DecodedImage,
     effects: &SurfaceRenderEffects,
-) -> SurfaceTileSource<'a> {
+) -> Option<OwnedSurfaceBuffer> {
+    let mode = effects.color_management_mode;
     match &image.pixels {
         PixelBuffer::Rgba8(bytes) => {
-            let mode = effects.color_management_mode;
             if mode == ColorManagementMode::Off
-                || (mode == ColorManagementMode::Srgb && rgba8_is_plain_srgb(&image.color))
+                || (mode == ColorManagementMode::Srgb
+                    && rv_image::color::is_srgb_unchanged_color(&image.color))
             {
-                return SurfaceTileSource::Rgba8(BorrowedRgbaTileSource {
-                    width: image.width,
-                    height: image.height,
-                    rgba8: bytes,
-                    color: image.color.clone(),
-                });
+                return None;
             }
             let mut managed = bytes.clone();
             let report = rv_image::color::apply_color_management_rgba8(
@@ -298,49 +405,168 @@ fn prepare_surface_tile_source<'a>(
                     | rv_image::color::ColorTransformOutcome::BypassedOff
                     | rv_image::color::ColorTransformOutcome::FallbackSrgb
             ) {
-                return SurfaceTileSource::Rgba8(BorrowedRgbaTileSource {
-                    width: image.width,
-                    height: image.height,
-                    rgba8: bytes,
-                    color: image.color.clone(),
-                });
+                return None;
             }
-            SurfaceTileSource::OwnedRgba8 {
+            Some(OwnedSurfaceBuffer::Rgba8 {
                 width: image.width,
                 height: image.height,
                 rgba8: managed,
                 color: image.color.clone(),
-            }
+            })
         }
         PixelBuffer::Rgba16F(words) => {
-            if let Some(converted) =
-                rv_image::color::convert_linear_rgba16f_to_rec709(words, &image.color)
-            {
-                let mut working = image.color.clone();
-                working.primaries = ColorPrimaries::Bt709;
-                working.transfer = TransferFunction::Linear;
-                working.icc_profile = None;
-                working.icc_description = None;
-                return SurfaceTileSource::OwnedRgba16F {
-                    width: image.width,
-                    height: image.height,
-                    rgba16f: converted,
-                    color: working,
-                };
+            // Off bypasses color management entirely (raw linear source primaries, no matrix).
+            if mode == ColorManagementMode::Off {
+                return None;
             }
-            SurfaceTileSource::Rgba16F(BorrowedRgba16FTileSource {
+            // Srgb and Monitor both need the linear Rec.709 working space before the WGSL
+            // pipeline; Monitor additionally transforms the tone-mapped SDR output below.
+            let converted = rv_image::color::convert_linear_rgba16f_to_rec709(words, &image.color)?;
+            Some(OwnedSurfaceBuffer::Rgba16F {
                 width: image.width,
                 height: image.height,
-                rgba16f: words,
-                color: image.color.clone(),
+                rgba16f: converted,
+                color: working_linear_rec709_color(&image.color),
             })
         }
     }
 }
+
+fn cached_tile_source<'a>(
+    image: &'a DecodedImage,
+    owned: Option<&'a OwnedSurfaceBuffer>,
+) -> SurfaceTileSource<'a> {
+    if let Some(owned) = owned {
+        return match owned {
+            OwnedSurfaceBuffer::Rgba8 {
+                width,
+                height,
+                rgba8,
+                color,
+            } => SurfaceTileSource::OwnedRgba8 {
+                width: *width,
+                height: *height,
+                rgba8,
+                color: color.clone(),
+            },
+            OwnedSurfaceBuffer::Rgba16F {
+                width,
+                height,
+                rgba16f,
+                color,
+            } => SurfaceTileSource::OwnedRgba16F {
+                width: *width,
+                height: *height,
+                rgba16f,
+                color: color.clone(),
+            },
+        };
+    }
+    match &image.pixels {
+        PixelBuffer::Rgba8(bytes) => SurfaceTileSource::Rgba8(BorrowedRgbaTileSource {
+            width: image.width,
+            height: image.height,
+            rgba8: bytes,
+            color: image.color.clone(),
+        }),
+        PixelBuffer::Rgba16F(words) => SurfaceTileSource::Rgba16F(BorrowedRgba16FTileSource {
+            width: image.width,
+            height: image.height,
+            rgba16f: words,
+            color: image.color.clone(),
+        }),
+    }
+}
+
+/// Displayed region of one Rgba16F page in viewport pixels, clipped to its slot and the frame.
+fn monitor_page_region(
+    page: &PageLayer<'_>,
+    frame_w: u32,
+    frame_h: u32,
+) -> Option<(u32, u32, u32, u32)> {
+    let (disp_w, disp_h) = page
+        .transform
+        .size_after(page.image_width, page.image_height);
+    let rect = page.target_rect;
+    let x0 = (rect.x + page.offset_x).max(rect.x).max(0.0).floor();
+    let y0 = (rect.y + page.offset_y).max(rect.y).max(0.0).floor();
+    let x1 = (rect.x + page.offset_x + disp_w as f32 * page.zoom)
+        .min(rect.x + rect.width)
+        .min(frame_w as f32)
+        .ceil();
+    let y1 = (rect.y + page.offset_y + disp_h as f32 * page.zoom)
+        .min(rect.y + rect.height)
+        .min(frame_h as f32)
+        .ceil();
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let left = x0.max(0.0) as u32;
+    let top = y0.max(0.0) as u32;
+    let right = (x1.max(0.0) as u32).min(frame_w);
+    let bottom = (y1.max(0.0) as u32).min(frame_h);
+    (right > left && bottom > top).then_some((left, top, right - left, bottom - top))
+}
+
+/// Monitor mode for Rgba16F: apply the monitor ICC to the already tone-mapped sRGB SDR output.
+/// Only displayed Rgba16F page regions are transformed; checkerboard/transparency within those
+/// regions is treated as part of the SDR surface (documented reduced scope for alpha overlays).
+fn transform_monitor_region(
+    bgra8: &mut [u8],
+    frame_w: u32,
+    region: (u32, u32, u32, u32),
+    monitor_icc: &[u8],
+) {
+    let (x, y, w, h) = region;
+    let row_bytes = (w as usize).saturating_mul(4);
+    let mut rgba = Vec::with_capacity(row_bytes.saturating_mul(h as usize));
+    for row in y..y + h {
+        let start = ((row as usize) * (frame_w as usize) + x as usize) * 4;
+        let Some(slice) = bgra8.get(start..start + row_bytes) else {
+            return;
+        };
+        for px in slice.as_chunks::<4>().0 {
+            rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+        }
+    }
+    let report = rv_image::color::apply_color_management_rgba8(
+        &mut rgba,
+        &ColorInfo::srgb(),
+        ColorManagementMode::Monitor,
+        Some(monitor_icc),
+    );
+    if report.outcome != rv_image::color::ColorTransformOutcome::ConvertedMonitor {
+        return;
+    }
+    for (row_offset, row) in (y..y + h).enumerate() {
+        let start = ((row as usize) * (frame_w as usize) + x as usize) * 4;
+        let Some(dst) = bgra8.get_mut(start..start + row_bytes) else {
+            return;
+        };
+        let src = &rgba[row_offset * row_bytes..(row_offset + 1) * row_bytes];
+        for (target, pixel) in dst
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(src.as_chunks::<4>().0.iter())
+        {
+            target[0] = pixel[2];
+            target[1] = pixel[1];
+            target[2] = pixel[0];
+            target[3] = pixel[3];
+        }
+    }
+}
+
 pub(crate) struct WgpuSurfaceProvider {
     session: ViewportRenderSession,
     uploaded_color_identity: Option<(ColorManagementMode, Option<Arc<[u8]>>)>,
     touched_image_ids: HashSet<u64>,
+    uploaded_primary_source: Option<(u64, SourceIdentity)>,
+    uploaded_secondary_source: Option<(u64, SourceIdentity)>,
+    color_prep: PreparedColorCache,
+    #[cfg(test)]
+    color_prep_builds: u64,
 }
 
 impl WgpuSurfaceProvider {
@@ -349,6 +575,11 @@ impl WgpuSurfaceProvider {
             session,
             uploaded_color_identity: None,
             touched_image_ids: HashSet::new(),
+            uploaded_primary_source: None,
+            uploaded_secondary_source: None,
+            color_prep: PreparedColorCache::default(),
+            #[cfg(test)]
+            color_prep_builds: 0,
         }
     }
 }
@@ -449,7 +680,13 @@ impl WgpuSurfaceProvider {
         effects: SurfaceRenderEffects,
     ) -> Result<SurfaceFrame, ImageError> {
         let color_identity = (effects.color_management_mode, effects.monitor_icc.clone());
-        if self.uploaded_color_identity.as_ref() != Some(&color_identity) {
+        if self
+            .uploaded_color_identity
+            .as_ref()
+            .is_none_or(|(old_mode, old_icc)| {
+                *old_mode != color_identity.0 || !same_icc_bytes(old_icc, &color_identity.1)
+            })
+        {
             if self.uploaded_color_identity.is_some() {
                 for image_id in &self.touched_image_ids {
                     let _ = self.session.evict_image(*image_id);
@@ -461,6 +698,42 @@ impl WgpuSurfaceProvider {
         if let Some((secondary_id, _)) = req.secondary {
             self.touched_image_ids.insert(secondary_id.get());
         }
+        let primary_source_id = SourceIdentity::new(req.primary);
+        if self
+            .uploaded_primary_source
+            .as_ref()
+            .is_some_and(|(id, old)| *id == req.primary_id.get() && old != &primary_source_id)
+        {
+            let _ = self.session.evict_image(req.primary_id.get());
+        }
+        self.uploaded_primary_source = Some((req.primary_id.get(), primary_source_id));
+        if let Some((secondary_id, secondary_image)) = req.secondary {
+            let secondary_source_id = SourceIdentity::new(secondary_image);
+            if self
+                .uploaded_secondary_source
+                .as_ref()
+                .is_some_and(|(id, old)| *id == secondary_id.get() && old != &secondary_source_id)
+            {
+                let _ = self.session.evict_image(secondary_id.get());
+            }
+            self.uploaded_secondary_source = Some((secondary_id.get(), secondary_source_id));
+        } else {
+            self.uploaded_secondary_source = None;
+        }
+        let prep_key = PreparedColorKey::new(req, &effects);
+        if self.color_prep.key.as_ref() != Some(&prep_key) {
+            self.color_prep = PreparedColorCache {
+                key: Some(prep_key),
+                primary: prepare_owned_surface(req.primary, &effects),
+                secondary: req
+                    .secondary
+                    .and_then(|(_, image)| prepare_owned_surface(image, &effects)),
+            };
+            #[cfg(test)]
+            {
+                self.color_prep_builds += 1;
+            }
+        }
         let rects = split_dual_page_rects_for_pages(
             req.phys_width,
             req.phys_height,
@@ -468,14 +741,14 @@ impl WgpuSurfaceProvider {
             req.reading_mode,
             req.secondary.is_some(),
         );
-        // Apply color management before upload; Rgba8 plain sRGB stays zero-copy and Rgba16F
-        // keeps linear half-float precision (no 8-bit downsampling).
-        let primary_src = prepare_surface_tile_source(req.primary, &effects);
+        // Color prep is cached by (primary+secondary load/source identities, mode, monitor ICC)
+        // and kept alive here so tile reads borrow it across pan/zoom frames without rebuilding.
+        let primary_src = cached_tile_source(req.primary, self.color_prep.primary.as_ref());
         let secondary_src = req.secondary.map(|(sec_id, sec_img)| {
             (
                 sec_id,
                 sec_img,
-                prepare_surface_tile_source(sec_img, &effects),
+                cached_tile_source(sec_img, self.color_prep.secondary.as_ref()),
             )
         });
 
@@ -544,7 +817,19 @@ impl WgpuSurfaceProvider {
             tone_map_operator: effects.tone_map_operator,
             ..RenderEffects::default()
         };
-        let frame = self.session.render_frame_with_effects(
+        let monitor_regions: Vec<(u32, u32, u32, u32)> = if effects.color_management_mode
+            == ColorManagementMode::Monitor
+            && effects.monitor_icc.is_some()
+        {
+            pages
+                .iter()
+                .filter(|page| page.source.pixel_format() == TilePixelFormat::Rgba16Float)
+                .filter_map(|page| monitor_page_region(page, req.phys_width, req.phys_height))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut frame = self.session.render_frame_with_effects(
             &RenderScene {
                 viewport_width: req.phys_width,
                 viewport_height: req.phys_height,
@@ -557,6 +842,11 @@ impl WgpuSurfaceProvider {
             },
             &render_effects,
         )?;
+        if let Some(monitor_icc) = effects.monitor_icc.as_deref() {
+            for region in monitor_regions {
+                transform_monitor_region(&mut frame.bgra8, frame.width, region, monitor_icc);
+            }
+        }
 
         Ok(SurfaceFrame {
             width: frame.width,
@@ -620,371 +910,5 @@ pub(crate) fn make_surface_poller(
 }
 
 #[cfg(test)]
-mod surface_pipeline_tests {
-    use super::*;
-    use rv_core::{
-        ColorInfo, ColorManagementMode, ColorPrimaries, FormatKind, ImageAdjustments,
-        ImageFilterKind, ImageTransform, ReadingMode, ResampleFilterKind, ToneMapOperator,
-        TransferFunction,
-    };
-    use rv_render::wgpu_engine::WgpuGpuContext;
-    use rv_ui::presenter::{SurfaceRenderEffects, SurfaceRenderRequest, ViewportSurfaceProvider};
-
-    fn hdr_two_point_zero() -> DecodedImage {
-        DecodedImage::from_rgba16f(
-            1,
-            1,
-            // IEEE 754 binary16: 2.0 = 0x4000, 1.0 = 0x3c00.
-            vec![0x4000, 0x4000, 0x4000, 0x3c00],
-            FormatKind::Hdr,
-        )
-        .with_color(ColorInfo {
-            is_hdr: true,
-            ..ColorInfo::srgb()
-        })
-    }
-
-    fn rgba8_solid(r: u8, g: u8, b: u8) -> DecodedImage {
-        DecodedImage::from_rgba8(1, 1, vec![r, g, b, 255], FormatKind::Png)
-    }
-
-    fn request_for(image: &DecodedImage, primary_id: u64) -> SurfaceRenderRequest<'_> {
-        SurfaceRenderRequest {
-            primary_id: LoadId::new(primary_id),
-            primary: image,
-            secondary: None,
-            transform: ImageTransform::new(),
-            reading_mode: ReadingMode::Single,
-            zoom: 1.0,
-            pan_x: 0.0,
-            pan_y: 0.0,
-            phys_width: image.width,
-            phys_height: image.height,
-            filter: ResampleFilterKind::Bilinear,
-            is_interacting: false,
-            checkerboard: false,
-            canvas_bg: 0x202020,
-        }
-    }
-
-    fn bgra_rgb(frame: &SurfaceFrame, index: usize) -> [u8; 3] {
-        let offset = index * 4;
-        [
-            frame.bgra8[offset + 2],
-            frame.bgra8[offset + 1],
-            frame.bgra8[offset],
-        ]
-    }
-
-    #[test]
-    fn surface_tile_source_keeps_rgba16f_words_without_downsampling() {
-        let words = vec![
-            0x4000, 0x3800, 0x0000, 0x3c00, 0x3c00, 0x4200, 0x3400, 0x3c00,
-        ];
-        let image = DecodedImage::from_rgba16f(2, 1, words.clone(), FormatKind::Hdr).with_color(
-            ColorInfo {
-                is_hdr: true,
-                ..ColorInfo::srgb()
-            },
-        );
-        let source = prepare_surface_tile_source(&image, &SurfaceRenderEffects::default());
-        assert_eq!(source.pixel_format(), TilePixelFormat::Rgba16Float);
-        assert!(source.color_info().is_hdr);
-        let rect = TileRect {
-            key: rv_render::TileKey {
-                image_id: 1,
-                level: 0,
-                col: 0,
-                row: 0,
-            },
-            x: 0,
-            y: 0,
-            width: 2,
-            height: 1,
-        };
-        let mut out = Vec::new();
-        source.read_tile_rgba16f(rect, &mut out);
-        assert_eq!(out, words, "Rgba16F words must be copied losslessly");
-
-        let rgba8 = DecodedImage::from_rgba8(1, 1, vec![10, 20, 30, 255], FormatKind::Png);
-        let source8 = prepare_surface_tile_source(&rgba8, &SurfaceRenderEffects::default());
-        assert_eq!(source8.pixel_format(), TilePixelFormat::Rgba8Unorm);
-        let mut out8 = Vec::new();
-        source8.read_tile_rgba8(
-            TileRect {
-                key: rect.key,
-                x: 0,
-                y: 0,
-                width: 1,
-                height: 1,
-            },
-            &mut out8,
-        );
-        assert_eq!(out8, vec![10, 20, 30, 255]);
-    }
-
-    #[test]
-    fn wgpu_surface_provider_forwards_rgba16f_tone_map_color_and_filter_effects() {
-        let Ok(context) = WgpuGpuContext::new() else {
-            eprintln!("[rv-app surface test] skipping: no local wgpu adapter");
-            return;
-        };
-        let gpu = Arc::new(context);
-        let new_provider = || {
-            WgpuSurfaceProvider::new(ViewportRenderSession::new(
-                Arc::clone(&gpu),
-                RenderBudget {
-                    tile_size_px: 512,
-                    gpu_cache_bytes: 8 * 1024 * 1024,
-                },
-            ))
-        };
-
-        // 1) Rgba16F HDR 2.0 reaches WGSL un-downsampled and tone-map choice is forwarded.
-        let hdr = hdr_two_point_zero();
-        let req = request_for(&hdr, 1);
-        let mut provider = new_provider();
-        let bt2408 = provider
-            .render_surface_with_effects(
-                &req,
-                SurfaceRenderEffects {
-                    tone_map_operator: ToneMapOperator::Bt2408,
-                    ..SurfaceRenderEffects::default()
-                },
-            )
-            .expect("BT.2408 HDR surface");
-        let reinhard = provider
-            .render_surface_with_effects(
-                &req,
-                SurfaceRenderEffects {
-                    tone_map_operator: ToneMapOperator::Reinhard,
-                    ..SurfaceRenderEffects::default()
-                },
-            )
-            .expect("Reinhard HDR surface");
-        let bt_px = bgra_rgb(&bt2408, 0);
-        let rh_px = bgra_rgb(&reinhard, 0);
-        assert!(
-            bt_px[0].abs_diff(250) <= 3,
-            "BT.2408 2.0 -> 250, got {bt_px:?}"
-        );
-        assert!(
-            rh_px[0].abs_diff(213) <= 3,
-            "Reinhard 2.0 -> 213, got {rh_px:?}"
-        );
-        assert_ne!(bt2408.bgra8, reinhard.bgra8);
-        assert_eq!((bt2408.bgra8[3], reinhard.bgra8[3]), (255, 255));
-        // Downsampled RGBA8 fallback would clip 2.0 to white (255) for both tone maps.
-        assert!(bt_px[0] < 255 && rh_px[0] < 255);
-
-        // 2) Color adjustments are forwarded (Invert on an Rgba8 SDR surface).
-        let white = rgba8_solid(255, 255, 255);
-        let white_req = request_for(&white, 2);
-        let baseline = provider
-            .render_surface_with_effects(&white_req, SurfaceRenderEffects::default())
-            .expect("baseline white");
-        assert_eq!(bgra_rgb(&baseline, 0), [255, 255, 255]);
-        let inverted = provider
-            .render_surface_with_effects(
-                &white_req,
-                SurfaceRenderEffects {
-                    adjustments: ImageAdjustments {
-                        invert: true,
-                        ..ImageAdjustments::default()
-                    },
-                    ..SurfaceRenderEffects::default()
-                },
-            )
-            .expect("inverted surface");
-        assert_eq!(
-            bgra_rgb(&inverted, 0),
-            [0, 0, 0],
-            "invert adjustment must be forwarded"
-        );
-
-        // 3) ImageFilterKind is forwarded: Soften on a 3x3 white impulse spreads energy.
-        let mut pixels = vec![0u8; 3 * 3 * 4];
-        for px in pixels.as_chunks_mut::<4>().0 {
-            px[3] = 255;
-        }
-        pixels[4 * 4..4 * 4 + 4].copy_from_slice(&[255, 255, 255, 255]);
-        let impulse = DecodedImage::from_rgba8(3, 3, pixels, FormatKind::Png);
-        let impulse_req = request_for(&impulse, 3);
-        let sharp = provider
-            .render_surface_with_effects(&impulse_req, SurfaceRenderEffects::default())
-            .expect("unfiltered impulse");
-        let softened = provider
-            .render_surface_with_effects(
-                &impulse_req,
-                SurfaceRenderEffects {
-                    image_filter: ImageFilterKind::Soften,
-                    ..SurfaceRenderEffects::default()
-                },
-            )
-            .expect("softened impulse");
-        assert_eq!(bgra_rgb(&sharp, 4), [255, 255, 255]);
-        let center = bgra_rgb(&softened, 4);
-        assert!(
-            center[0].abs_diff(64) <= 3,
-            "Soften must filter the center impulse to ~64, got {center:?}"
-        );
-        assert_ne!(sharp.bgra8, softened.bgra8);
-    }
-
-    #[test]
-    fn wgpu_surface_provider_applies_off_srgb_monitor_management_to_display_p3() {
-        let Ok(context) = WgpuGpuContext::new() else {
-            eprintln!("[rv-app surface test] skipping: no local wgpu adapter");
-            return;
-        };
-        let p3_icc = moxcms::ColorProfile::new_display_p3()
-            .encode()
-            .unwrap_or_else(|error| panic!("encode P3 ICC: {error}"));
-        let adobe_icc = moxcms::ColorProfile::new_adobe_rgb()
-            .encode()
-            .unwrap_or_else(|error| panic!("encode Adobe RGB ICC: {error}"));
-        let raw = vec![180, 120, 60, 255];
-        let color = ColorInfo {
-            primaries: ColorPrimaries::DisplayP3,
-            icc_profile: Some(Arc::from(p3_icc)),
-            icc_description: Some("Display P3".to_owned()),
-            ..ColorInfo::srgb()
-        };
-        let image =
-            DecodedImage::from_rgba8(1, 1, raw.clone(), FormatKind::Png).with_color(color.clone());
-        let req = request_for(&image, 1);
-        let gpu = Arc::new(context);
-        let mut provider = WgpuSurfaceProvider::new(ViewportRenderSession::new(
-            Arc::clone(&gpu),
-            RenderBudget {
-                tile_size_px: 512,
-                gpu_cache_bytes: 8 * 1024 * 1024,
-            },
-        ));
-        let effects = |mode, monitor: Option<Vec<u8>>| SurfaceRenderEffects {
-            color_management_mode: mode,
-            monitor_icc: monitor.map(Arc::from),
-            ..SurfaceRenderEffects::default()
-        };
-        let expected_for = |mode, monitor: Option<&[u8]>| {
-            let mut pixels = raw.clone();
-            let report =
-                rv_image::color::apply_color_management_rgba8(&mut pixels, &color, mode, monitor);
-            assert!(report.warning.is_none(), "{report:?}");
-            [pixels[0], pixels[1], pixels[2]]
-        };
-        let off_frame = provider
-            .render_surface_with_effects(&req, effects(ColorManagementMode::Off, None))
-            .expect("off surface");
-        let srgb_frame = provider
-            .render_surface_with_effects(&req, effects(ColorManagementMode::Srgb, None))
-            .expect("srgb surface");
-        let monitor_frame = provider
-            .render_surface_with_effects(
-                &req,
-                effects(ColorManagementMode::Monitor, Some(adobe_icc.clone())),
-            )
-            .expect("monitor surface");
-        let fallback_frame = provider
-            .render_surface_with_effects(&req, effects(ColorManagementMode::Monitor, None))
-            .expect("monitor fallback surface");
-
-        let off = bgra_rgb(&off_frame, 0);
-        let srgb = bgra_rgb(&srgb_frame, 0);
-        let monitor = bgra_rgb(&monitor_frame, 0);
-        let fallback = bgra_rgb(&fallback_frame, 0);
-        let expected_off = expected_for(ColorManagementMode::Off, None);
-        let expected_srgb = expected_for(ColorManagementMode::Srgb, None);
-        let expected_monitor = expected_for(ColorManagementMode::Monitor, Some(&adobe_icc));
-        for (actual, expected, label) in [
-            (off, expected_off, "Off"),
-            (srgb, expected_srgb, "Srgb"),
-            (monitor, expected_monitor, "Monitor"),
-            (fallback, expected_srgb, "Monitor fallback"),
-        ] {
-            for channel in 0..3 {
-                assert!(
-                    actual[channel].abs_diff(expected[channel]) <= 3,
-                    "{label} channel {channel}: got {actual:?}, expected {expected:?}"
-                );
-            }
-        }
-        assert_ne!(
-            off, srgb,
-            "Display P3 -> sRGB must differ from raw Off pixels"
-        );
-        assert_ne!(
-            srgb, monitor,
-            "sRGB target and Adobe RGB monitor target must differ"
-        );
-        assert_ne!(off, monitor);
-        assert_eq!(
-            fallback, srgb,
-            "unavailable monitor ICC must fail closed to sRGB"
-        );
-        assert_ne!(fallback, off);
-    }
-
-    #[test]
-    fn surface_provider_converts_rgba16f_wide_primaries_to_linear_rec709_working_space() {
-        let Ok(context) = WgpuGpuContext::new() else {
-            eprintln!("[rv-app surface test] skipping: no local wgpu adapter");
-            return;
-        };
-        let half = |value: f32| rv_image::color::f32_to_f16(value);
-        let raw_words = vec![half(0.2), half(0.8), half(0.1), half(1.0)];
-        let p3 = ColorInfo {
-            primaries: ColorPrimaries::DisplayP3,
-            transfer: TransferFunction::Linear,
-            is_hdr: true,
-            ..ColorInfo::srgb()
-        };
-        let bt709 = ColorInfo {
-            primaries: ColorPrimaries::Bt709,
-            transfer: TransferFunction::Linear,
-            is_hdr: true,
-            ..ColorInfo::srgb()
-        };
-        let converted = rv_image::color::convert_linear_rgba16f_to_rec709(&raw_words, &p3)
-            .expect("Display P3 linear RGBA16F has a Rec.709 conversion matrix");
-        assert_ne!(
-            converted, raw_words,
-            "working-space conversion must change wide-gamut samples"
-        );
-        let p3_image =
-            DecodedImage::from_rgba16f(1, 1, raw_words.clone(), FormatKind::Hdr).with_color(p3);
-        let raw_709_image =
-            DecodedImage::from_rgba16f(1, 1, raw_words, FormatKind::Hdr).with_color(bt709.clone());
-        let converted_image =
-            DecodedImage::from_rgba16f(1, 1, converted, FormatKind::Hdr).with_color(bt709);
-        let gpu = Arc::new(context);
-        let mut provider = WgpuSurfaceProvider::new(ViewportRenderSession::new(
-            Arc::clone(&gpu),
-            RenderBudget {
-                tile_size_px: 512,
-                gpu_cache_bytes: 8 * 1024 * 1024,
-            },
-        ));
-        let p3_req = request_for(&p3_image, 1);
-        let raw_req = request_for(&raw_709_image, 2);
-        let converted_req = request_for(&converted_image, 3);
-        let p3_frame = provider
-            .render_surface_with_effects(&p3_req, SurfaceRenderEffects::default())
-            .expect("P3 Rgba16F surface");
-        let raw_frame = provider
-            .render_surface_with_effects(&raw_req, SurfaceRenderEffects::default())
-            .expect("raw Rgba16F surface");
-        let converted_frame = provider
-            .render_surface_with_effects(&converted_req, SurfaceRenderEffects::default())
-            .expect("converted Rgba16F surface");
-        assert_ne!(
-            p3_frame.bgra8, raw_frame.bgra8,
-            "wide-gamut Rgba16F must be converted before the WGSL pipeline"
-        );
-        assert_eq!(
-            p3_frame.bgra8, converted_frame.bgra8,
-            "P3 Rgba16F output must match explicitly converted linear Rec.709 input"
-        );
-        assert_ne!(converted_frame.bgra8, raw_frame.bgra8);
-    }
-}
+#[path = "surface_provider_tests.rs"]
+mod surface_pipeline_tests;

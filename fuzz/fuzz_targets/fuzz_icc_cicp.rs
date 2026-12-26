@@ -10,6 +10,7 @@ use rv_image::color::{
     parse_png_color_metadata, tiff_icc_profile,
 };
 use rv_image::jpeg_guard::{JpegIntegrity, inspect_jpeg_integrity};
+use rv_image::DecodeLimits;
 
 fuzz_target!(|data: &[u8]| {
     // 1. ICC parser + 4 MiB guard + fail-closed sRGB fallback must never panic.
@@ -36,7 +37,7 @@ fuzz_target!(|data: &[u8]| {
     let _ = rv_image::color::avif_color_info(&avif);
 
     // 4. BL-065 pure-std EOI marker scan + zune-jpeg strict raw iMCU row validation.
-    let integrity = inspect_jpeg_integrity(data);
+    let integrity = inspect_jpeg_integrity(data, DecodeLimits::DEFAULT);
     assert_eq!(
         integrity.is_fatal(),
         matches!(integrity, JpegIntegrity::NoScan | JpegIntegrity::NoDecodedRows),

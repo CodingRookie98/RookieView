@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use moxcms::{
     CicpColorPrimaries, CicpProfile, ColorProfile, Layout, MatrixCoefficients, ProfileText,
-    RenderingIntent, TransferCharacteristics, TransformOptions,
+    RenderingIntent, ToneReprCurve, TransferCharacteristics, TransformOptions,
 };
 use rv_core::{
     ColorInfo, ColorManagementMode, ColorPrimaries, MAX_ICC_PROFILE_BYTES, TransferFunction,
@@ -136,6 +136,12 @@ impl GuardedIccProfile {
             icc_profile: Some(Arc::clone(&self.bytes)),
             icc_description: self.description.clone(),
         }
+    }
+
+    /// Whether this profile is a plain matrix/TRC sRGB profile (D65 Rec.709 primaries +
+    /// the IEC 61966-2-1 transfer curve), which is already the sRGB working space.
+    pub fn is_srgb(&self) -> bool {
+        profile_is_srgb(&self.profile)
     }
 }
 
@@ -348,7 +354,11 @@ fn to_cicp_transfer(transfer: TransferFunction) -> Option<TransferCharacteristic
 
 fn source_profile_from_color_info(color: &ColorInfo) -> Result<Option<ColorProfile>, ColorError> {
     if let Some(icc) = color.icc_profile.as_deref() {
-        return parse_icc_profile(icc).map(|guarded| Some(guarded.profile));
+        let guarded = parse_icc_profile(icc)?;
+        if guarded.is_srgb() {
+            return Ok(None);
+        }
+        return Ok(Some(guarded.profile));
     }
     match color.primaries {
         ColorPrimaries::AdobeRgb => Ok(Some(ColorProfile::new_adobe_rgb())),
@@ -374,6 +384,75 @@ fn source_profile_from_color_info(color: &ColorInfo) -> Result<Option<ColorProfi
                 matrix_coefficients: MatrixCoefficients::Identity,
                 full_range: true,
             })))
+        }
+    }
+}
+
+fn xyz_close(a: moxcms::Xyzd, b: moxcms::Xyzd) -> bool {
+    (a.x - b.x).abs() <= 0.002 && (a.y - b.y).abs() <= 0.002 && (a.z - b.z).abs() <= 0.002
+}
+
+fn tone_curve_matches_srgb(curve: &ToneReprCurve) -> bool {
+    let Ok(evaluator) = curve.make_linear_evaluator() else {
+        return false;
+    };
+    for encoded in [0.0f32, 0.02, 0.04, 0.1, 0.25, 0.5, 0.75, 1.0] {
+        let expected = if encoded <= 0.04045 {
+            encoded / 12.92
+        } else {
+            ((encoded + 0.055) / 1.055).powf(2.4)
+        };
+        let actual = evaluator.evaluate_value(encoded);
+        if !actual.is_finite() || (actual - expected).abs() > 0.004 {
+            return false;
+        }
+    }
+    true
+}
+
+fn profile_is_srgb(profile: &ColorProfile) -> bool {
+    let srgb = ColorProfile::new_srgb();
+    profile.color_space == srgb.color_space
+        && profile.pcs == srgb.pcs
+        && xyz_close(profile.red_colorant, srgb.red_colorant)
+        && xyz_close(profile.green_colorant, srgb.green_colorant)
+        && xyz_close(profile.blue_colorant, srgb.blue_colorant)
+        && (profile.lut_a_to_b_perceptual.is_none()
+            && profile.lut_a_to_b_colorimetric.is_none()
+            && profile.lut_a_to_b_saturation.is_none()
+            && profile.lut_b_to_a_perceptual.is_none()
+            && profile.lut_b_to_a_colorimetric.is_none()
+            && profile.lut_b_to_a_saturation.is_none()
+            && profile.gamut.is_none())
+        && profile
+            .red_trc
+            .as_ref()
+            .is_some_and(tone_curve_matches_srgb)
+        && profile
+            .green_trc
+            .as_ref()
+            .is_some_and(tone_curve_matches_srgb)
+        && profile
+            .blue_trc
+            .as_ref()
+            .is_some_and(tone_curve_matches_srgb)
+}
+
+/// Fast-path predicate shared by GPU, CPU fallback and thumbnail color management:
+/// plain sRGB or a recognized matrix/TRC sRGB ICC needs no source transform.
+#[must_use]
+pub fn is_srgb_unchanged_color(color: &ColorInfo) -> bool {
+    if color.is_hdr {
+        return false;
+    }
+    match color.icc_profile.as_deref() {
+        Some(icc) => parse_icc_profile(icc).is_ok_and(|guarded| guarded.is_srgb()),
+        None => {
+            color.primaries == ColorPrimaries::Bt709
+                && matches!(
+                    color.transfer,
+                    TransferFunction::Srgb | TransferFunction::Unknown
+                )
         }
     }
 }

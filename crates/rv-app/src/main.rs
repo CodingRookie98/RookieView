@@ -189,8 +189,8 @@ impl NeighborPrefetcher for LazyAppPrefetcher {
 
 fn build_thumbnail_color_source(
     live_config: Arc<std::sync::Mutex<AppConfig>>,
+    monitor_cache: Arc<rv_app::platform::display_icc::MonitorIccCache>,
 ) -> thumbnail_provider::ThumbnailColorSource {
-    let monitor_cache = Arc::new(rv_app::platform::display_icc::MonitorIccCache::new());
     Arc::new(move || {
         let mode = live_config
             .lock()
@@ -433,7 +433,8 @@ fn main() {
     let heif_availability = rv_app::platform::wic_heif::probe_heif_availability();
     timing.mark("after_wic_probe");
     log::info!("HEIF/HEIC runtime availability: {heif_availability:?}");
-    let startup_monitor_icc = rv_app::platform::display_icc::probe_active_monitor_icc();
+    let monitor_icc_cache = Arc::new(rv_app::platform::display_icc::MonitorIccCache::new());
+    let startup_monitor_icc = monitor_icc_cache.current();
     log::info!(
         "color management mode={:?} {}",
         cfg.color_management_mode,
@@ -484,7 +485,7 @@ fn main() {
         Arc::new(LazyAppPrefetcher::new(prefetch_bytes));
     let thumbnail_pool: Arc<dyn ThumbnailProvider> = Arc::new(
         thumbnail_provider::LazyAppThumbnailPool::new_with_color_source(
-            build_thumbnail_color_source(Arc::clone(&live_config)),
+            build_thumbnail_color_source(Arc::clone(&live_config), Arc::clone(&monitor_icc_cache)),
         ),
     );
     let metadata_extractor: Arc<dyn MetadataExtractor> = Arc::new(
@@ -567,13 +568,16 @@ fn main() {
         can_auto_apply_on_exit: install_kind.can_auto_apply_on_exit(),
         initial_update_rx,
     }));
-    let host_platform = Arc::new(AppHostPlatform::new(
-        persist_config,
-        persist_bookmarks,
-        open_logs_dir,
-        app_paths.logs_dir,
-        app_paths.is_portable,
-    ));
+    let host_platform = Arc::new(
+        AppHostPlatform::new(
+            persist_config,
+            persist_bookmarks,
+            open_logs_dir,
+            app_paths.logs_dir,
+            app_paths.is_portable,
+        )
+        .with_monitor_icc_cache(Arc::clone(&monitor_icc_cache)),
+    );
     let update_service_bg = Arc::clone(&update_service);
 
     // Defer GPU context initialization and optional update check threads until after the first

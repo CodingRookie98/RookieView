@@ -13,6 +13,7 @@ use crate::color::{
     self, PngColorMetadata, extract_png_icc_chunk, f32_to_f16, linearize_sample,
     parse_png_color_metadata, parse_png_header,
 };
+use crate::color_metadata::{gif_icc_profile, jpeg_icc_profile, webp_icc_profile};
 use crate::jpeg_guard::inspect_jpeg_integrity;
 
 use super::HeaderInfo;
@@ -88,7 +89,7 @@ pub(crate) fn decode_with_image_format(
     let mut reader = ImageReader::with_format(Cursor::new(bytes), image_format);
     reader.limits(decode_limits_for(limits));
     let decoder = reader.into_decoder().map_err(crate::map_image_error)?;
-    decode_with_decoder_meta(decoder, format, limits, Some(bytes), None)
+    decode_with_decoder_meta(decoder, format, limits, Some(bytes), None, None)
 }
 
 struct PredecodedPng {
@@ -107,7 +108,7 @@ fn decode_png_bounded(
         let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Png);
         reader.limits(decode_limits_for(limits));
         let decoder = reader.into_decoder().map_err(crate::map_image_error)?;
-        return decode_with_decoder_meta(decoder, format, limits, Some(bytes), None);
+        return decode_with_decoder_meta(decoder, format, limits, Some(bytes), None, None);
     };
     crate::check_dimensions_with(header.width, header.height, limits)?;
     let metadata = parse_png_color_metadata(bytes);
@@ -151,16 +152,24 @@ fn decode_png_bounded(
         icc: preflight.icc,
         metadata,
     };
-    decode_with_decoder_meta(decoder, format, limits, Some(bytes), Some(&mut predecoded))
+    decode_with_decoder_meta(
+        decoder,
+        format,
+        limits,
+        Some(bytes),
+        Some(&mut predecoded),
+        None,
+    )
 }
 
-/// Shared post-header pipeline for any image::ImageDecoder.
-pub(crate) fn decode_with_decoder<D: image::ImageDecoder>(
+/// Shared post-header pipeline for codecs that extract a bounded color profile themselves.
+pub(crate) fn decode_with_decoder_and_icc<D: image::ImageDecoder>(
     decoder: D,
     format: FormatKind,
     limits: DecodeLimits,
+    icc: Option<Vec<u8>>,
 ) -> Result<DecodedImage, ImageError> {
-    decode_with_decoder_meta(decoder, format, limits, None, None)
+    decode_with_decoder_meta(decoder, format, limits, None, None, icc)
 }
 
 fn is_high_precision_color_type(color_type: ColorType) -> bool {
@@ -195,22 +204,34 @@ fn decode_with_decoder_meta<D: image::ImageDecoder>(
     limits: DecodeLimits,
     source_bytes: Option<&[u8]>,
     mut predecoded_png: Option<&mut PredecodedPng>,
+    precomputed_icc: Option<Vec<u8>>,
 ) -> Result<DecodedImage, ImageError> {
     let (width, height) = decoder.dimensions();
     crate::check_dimensions_with(width, height, limits)?;
     let color_type = decoder.color_type();
     // Baseline memory precheck before touching untrusted ICC payloads.
     crate::check_memory_with_output(width, height, decoder.total_bytes(), 4, limits)?;
-    let mut decoder_icc = if let Some(pre) = predecoded_png.as_deref_mut() {
+    let mut decoder_icc = if let Some(icc) = precomputed_icc {
+        Some(icc)
+    } else if let Some(pre) = predecoded_png.as_deref_mut() {
         pre.icc.take()
-    } else {
-        match decoder.icc_profile() {
-            Ok(profile) => profile,
-            Err(error) => {
-                log::warn!("failed to read embedded ICC profile: {error}");
+    } else if let Some(source) = source_bytes {
+        let extracted = match format {
+            FormatKind::Jpeg => jpeg_icc_profile(source),
+            FormatKind::Webp => webp_icc_profile(source),
+            FormatKind::Gif => gif_icc_profile(source),
+            FormatKind::Tiff => Ok(color::tiff_icc_profile(source)),
+            _ => Ok(None),
+        };
+        match extracted {
+            Ok(icc) => icc,
+            Err(warning) => {
+                log::warn!("{warning}; falling back to sRGB");
                 None
             }
         }
+    } else {
+        None
     };
     if decoder_icc
         .as_ref()
@@ -220,9 +241,6 @@ fn decode_with_decoder_meta<D: image::ImageDecoder>(
             "embedded ICC profile exceeds {MAX_ICC_PROFILE_BYTES} bytes; falling back to sRGB"
         );
         decoder_icc = None;
-    }
-    if decoder_icc.is_none() && format == FormatKind::Tiff {
-        decoder_icc = source_bytes.and_then(color::tiff_icc_profile);
     }
     let png_metadata = if let Some(pre) = predecoded_png.as_deref() {
         pre.metadata.clone()

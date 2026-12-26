@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use rv_core::MAX_ICC_PROFILE_BYTES;
 use rv_image::color::parse_icc_profile;
@@ -201,7 +202,7 @@ fn validate_monitor_icc_bytes(bytes: Vec<u8>, redacted_path: Option<String>) -> 
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg(any(windows, test))]
-enum MonitorIccPathQuery {
+pub(crate) enum MonitorIccPathQuery {
     Found(PathBuf),
     Missing,
 }
@@ -312,11 +313,28 @@ fn probe_with(query: impl FnOnce() -> MonitorIccPathQuery) -> MonitorIccProfile 
     }
 }
 
-/// Small cache that re-queries the active monitor path and reloads when the window moves
-/// to a display with a different ICC profile (or when the cached result was invalid).
-#[derive(Debug, Default)]
 pub struct MonitorIccCache {
-    inner: Mutex<Option<(Option<PathBuf>, MonitorIccProfile)>>,
+    inner: Mutex<MonitorIccCacheState>,
+    refresh_interval: Duration,
+    #[cfg(windows)]
+    query: Arc<dyn Fn() -> MonitorIccPathQuery + Send + Sync>,
+}
+
+#[derive(Debug, Default)]
+struct MonitorIccCacheState {
+    last_query: Option<Instant>,
+    profile: Option<MonitorIccProfile>,
+}
+
+impl Default for MonitorIccCache {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(MonitorIccCacheState::default()),
+            refresh_interval: Duration::from_secs(2),
+            #[cfg(windows)]
+            query: Arc::new(query_active_monitor_icc_path),
+        }
+    }
 }
 
 impl MonitorIccCache {
@@ -324,6 +342,18 @@ impl MonitorIccCache {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[cfg(all(test, windows))]
+    pub(crate) fn with_query(
+        query: Arc<dyn Fn() -> MonitorIccPathQuery + Send + Sync>,
+        refresh_interval: Duration,
+    ) -> Self {
+        Self {
+            inner: Mutex::new(MonitorIccCacheState::default()),
+            refresh_interval,
+            query,
+        }
     }
 
     /// Refresh from the OS and return the current profile snapshot.
@@ -334,26 +364,35 @@ impl MonitorIccCache {
 
     #[cfg(windows)]
     fn current_for_platform(&self) -> MonitorIccProfile {
-        let path_query = query_active_monitor_icc_path();
+        let now = Instant::now();
+        {
+            let guard = match self.inner.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            if let Some(last_query) = guard.last_query
+                && now.duration_since(last_query) < self.refresh_interval
+                && let Some(profile) = guard.profile.as_ref()
+            {
+                return profile.clone();
+            }
+        }
+        let path_query = (self.query)();
         let mut guard = match self.inner.lock() {
             Ok(guard) => guard,
             Err(poisoned) => poisoned.into_inner(),
         };
         match path_query {
             MonitorIccPathQuery::Found(path) => {
-                if let Some((cached_path, cached_profile)) = guard.as_ref()
-                    && cached_path.as_deref() == Some(path.as_path())
-                    && cached_profile.available()
-                {
-                    return cached_profile.clone();
-                }
                 let profile = load_monitor_icc_file(&path);
-                *guard = Some((Some(path), profile.clone()));
+                guard.profile = Some(profile.clone());
+                guard.last_query = Some(now);
                 profile
             }
             MonitorIccPathQuery::Missing => {
                 let profile = MonitorIccProfile::unavailable(MonitorIccState::Missing);
-                *guard = None;
+                guard.profile = Some(profile.clone());
+                guard.last_query = Some(now);
                 profile
             }
         }
@@ -488,5 +527,43 @@ mod tests {
         let second = cache.current();
         assert_eq!(first, second);
         eprintln!("[display_icc] active probe: {}", info.diagnostics_line());
+    }
+    #[test]
+    #[cfg(windows)]
+    fn cache_ttl_avoids_requerying_icc_and_refreshes_periodically() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let bytes = moxcms::ColorProfile::new_display_p3()
+            .encode()
+            .unwrap_or_else(|error| panic!("encode P3 fixture: {error}"));
+        let path = temp_path("ttl_cache", "icc");
+        std::fs::write(&path, &bytes).unwrap_or_else(|error| panic!("write icc: {error}"));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_for_query = Arc::clone(&calls);
+        let path_for_query = path.clone();
+        let cache = MonitorIccCache::with_query(
+            Arc::new(move || {
+                calls_for_query.fetch_add(1, Ordering::SeqCst);
+                MonitorIccPathQuery::Found(path_for_query.clone())
+            }),
+            Duration::from_millis(40),
+        );
+        let first = cache.current();
+        let second = cache.current();
+        assert!(first.available());
+        assert_eq!(first, second);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "TTL hit must not re-query OS"
+        );
+        std::thread::sleep(Duration::from_millis(70));
+        let third = cache.current();
+        assert_eq!(third, first);
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "expired TTL must refresh once"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 }

@@ -17,6 +17,28 @@ fn sample_frame(source: &dyn TilePixelSource, width: u32, height: u32) {
         return;
     };
     let gpu = Arc::new(gpu);
+    {
+        let info = gpu.adapter_info();
+        let lower_name = info.name.to_ascii_lowercase();
+        let software_name = [
+            "warp",
+            "llvmpipe",
+            "lavapipe",
+            "swiftshader",
+            "software",
+            "basic render",
+            "microsoft basic",
+        ]
+        .iter()
+        .any(|needle| lower_name.contains(needle));
+        if info.device_type.eq_ignore_ascii_case("Cpu") || software_name {
+            eprintln!(
+                "[v030_perf_gate] skipping timing assertions on software adapter: {} ({}, device_type={})",
+                info.name, info.backend, info.device_type
+            );
+            return;
+        }
+    }
     let mut session = ViewportRenderSession::new(
         gpu,
         RenderBudget {

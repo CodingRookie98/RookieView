@@ -457,7 +457,12 @@ fn inflate_png_icc_chunk(data: &[u8]) -> Result<Vec<u8>, String> {
     Ok(inflated)
 }
 
-/// Inspect all PNG chunks: inflate iCCP at most 4 MiB and optionally strip it for the decoder.
+/// Inspect PNG chunks: inflate iCCP at most 4 MiB and strip it for the decoder.
+///
+/// Once an iCCP chunk has been seen the original stream is never returned unchanged:
+/// scanning stops at IEND or a malformed/truncated tail while preserving the accumulated
+/// ICC/warning, and `sanitized` keeps the iCCP-free prefix plus the remaining original tail
+/// so the decoder can still diagnose/drop trailing damage without seeing any iCCP payload.
 pub(crate) fn extract_png_icc_chunk(bytes: &[u8]) -> PngIccPreflight {
     let mut result = PngIccPreflight::default();
     if !bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
@@ -466,34 +471,361 @@ pub(crate) fn extract_png_icc_chunk(bytes: &[u8]) -> PngIccPreflight {
     let mut pos = 8usize;
     let mut out: Option<Vec<u8>> = None;
     while pos < bytes.len() {
-        let Some((chunk_start, data, next)) = png_chunk_at(bytes, pos) else {
-            // Malformed/truncated tail: leave the original stream for the decoder to diagnose.
-            return PngIccPreflight::default();
+        if pos.saturating_add(8) > bytes.len() {
+            if let Some(sanitized) = out.as_mut() {
+                sanitized.extend_from_slice(&bytes[pos..]);
+            }
+            break;
+        }
+        let Some(length) = be_u32(bytes, pos).map(|value| value as usize) else {
+            if let Some(sanitized) = out.as_mut() {
+                sanitized.extend_from_slice(&bytes[pos..]);
+            }
+            break;
         };
-        let kind = &bytes[chunk_start + 4..chunk_start + 8];
+        let kind = &bytes[pos + 4..pos + 8];
+        let data_start = pos + 8;
+        let chunk_end = data_start
+            .checked_add(length)
+            .and_then(|end| end.checked_add(4));
+        let complete = chunk_end.filter(|&end| end <= bytes.len());
+        if kind == b"iCCP" && out.is_none() {
+            let mut copy = Vec::with_capacity(bytes.len());
+            copy.extend_from_slice(&bytes[..pos]);
+            out = Some(copy);
+        }
+        let Some(next) = complete else {
+            if let Some(sanitized) = out.as_mut() {
+                if kind == b"iCCP" {
+                    if result.icc.is_none() && result.warning.is_none() {
+                        result.warning = Some(format!(
+                            "PNG iCCP chunk is truncated (declared length {length} bytes)"
+                        ));
+                    }
+                } else {
+                    sanitized.extend_from_slice(&bytes[pos..]);
+                }
+            }
+            break;
+        };
+        if kind == b"IEND" {
+            if let Some(sanitized) = out.as_mut() {
+                sanitized.extend_from_slice(&bytes[pos..]);
+            }
+            break;
+        }
         if kind == b"iCCP" {
             if result.icc.is_none() && result.warning.is_none() {
-                match inflate_png_icc_chunk(data) {
-                    Ok(profile) => {
-                        result.icc = Some(profile);
-                    }
+                match inflate_png_icc_chunk(&bytes[data_start..next - 4]) {
+                    Ok(profile) => result.icc = Some(profile),
                     Err(warning) => {
                         result.warning = Some(warning);
                         result.icc = None;
                     }
                 }
             }
-            let sanitized = out.get_or_insert_with(|| {
-                let mut copy = Vec::with_capacity(bytes.len());
-                copy.extend_from_slice(&bytes[..chunk_start]);
-                copy
-            });
-            let _ = sanitized;
         } else if let Some(sanitized) = out.as_mut() {
-            sanitized.extend_from_slice(&bytes[chunk_start..next]);
+            sanitized.extend_from_slice(&bytes[pos..next]);
         }
         pos = next;
     }
     result.sanitized = out;
     result
+}
+
+/// Bounded JPEG APP2 ICC_PROFILE assembler. Validates the 4 MiB cap across all chunks
+/// before allocating the output, avoiding the image-crate decoder's post-allocation clone.
+pub(crate) fn jpeg_icc_profile(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    const HEADER: &[u8] = b"ICC_PROFILE\0";
+    if bytes.get(..2) != Some(&[0xff, 0xd8][..]) {
+        return Ok(None);
+    }
+    let mut chunks: [Option<&[u8]>; 255] = [None; 255];
+    let mut expected_count: Option<u8> = None;
+    let mut total = 0usize;
+    let mut pos = 2usize;
+    while pos < bytes.len() {
+        if bytes[pos] != 0xff {
+            break;
+        }
+        while pos < bytes.len() && bytes[pos] == 0xff {
+            pos += 1;
+        }
+        let Some(&marker) = bytes.get(pos) else {
+            break;
+        };
+        pos += 1;
+        match marker {
+            0xd8 | 0x01 | 0xd0..=0xd7 => continue,
+            0xd9 | 0xda => break,
+            0x00 => break,
+            _ => {}
+        }
+        let Some(length_bytes) = bytes.get(pos..pos + 2) else {
+            break;
+        };
+        let segment_len = usize::from(u16::from_be_bytes([length_bytes[0], length_bytes[1]]));
+        if segment_len < 2 {
+            break;
+        }
+        let Some(end) = pos.checked_add(segment_len) else {
+            break;
+        };
+        if end > bytes.len() {
+            break;
+        }
+        let data = &bytes[pos + 2..end];
+        if marker == 0xe2 && data.len() > HEADER.len() + 2 && data.starts_with(HEADER) {
+            let seq = data[HEADER.len()];
+            let count = data[HEADER.len() + 1];
+            if seq == 0 || count == 0 || seq > count {
+                return Err("malformed JPEG ICC_PROFILE chunk sequence".to_owned());
+            }
+            if let Some(existing_count) = expected_count {
+                if existing_count != count {
+                    return Err("inconsistent JPEG ICC_PROFILE chunk counts".to_owned());
+                }
+            } else {
+                expected_count = Some(count);
+            }
+            let payload = &data[HEADER.len() + 2..];
+            let slot = &mut chunks[usize::from(seq - 1)];
+            if let Some(existing) = *slot {
+                if existing != payload {
+                    return Err("conflicting duplicate JPEG ICC_PROFILE chunks".to_owned());
+                }
+            } else {
+                total = total.saturating_add(payload.len());
+                if total > MAX_ICC_PROFILE_BYTES {
+                    return Err(format!(
+                        "JPEG ICC profile exceeds the {MAX_ICC_PROFILE_BYTES}-byte cap"
+                    ));
+                }
+                *slot = Some(payload);
+            }
+        }
+        pos = end;
+    }
+    let Some(count) = expected_count else {
+        return Ok(None);
+    };
+    let count = usize::from(count);
+    let mut profile = Vec::new();
+    profile
+        .try_reserve_exact(total)
+        .map_err(|_| "JPEG ICC profile allocation failed".to_owned())?;
+    for slot in &chunks[..count] {
+        let Some(chunk) = slot else {
+            return Err("JPEG ICC_PROFILE chunks are incomplete".to_owned());
+        };
+        profile.extend_from_slice(chunk);
+    }
+    Ok(Some(profile))
+}
+
+/// Bounded WebP RIFF ICCP extractor; rejects oversized chunks before copying.
+pub(crate) fn webp_icc_profile(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    if bytes.len() < 12 || bytes.get(..4) != Some(b"RIFF") || bytes.get(8..12) != Some(b"WEBP") {
+        return Ok(None);
+    }
+    let mut pos = 12usize;
+    while pos.saturating_add(8) <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let size = u32::from_le_bytes([
+            bytes[pos + 4],
+            bytes[pos + 5],
+            bytes[pos + 6],
+            bytes[pos + 7],
+        ]) as usize;
+        let data_start = pos + 8;
+        let Some(end) = data_start.checked_add(size) else {
+            break;
+        };
+        if end > bytes.len() {
+            break;
+        }
+        if id == b"ICCP" {
+            if size > MAX_ICC_PROFILE_BYTES {
+                return Err(format!(
+                    "WebP ICC profile exceeds the {MAX_ICC_PROFILE_BYTES}-byte cap"
+                ));
+            }
+            let mut profile = Vec::new();
+            profile
+                .try_reserve_exact(size)
+                .map_err(|_| "WebP ICC profile allocation failed".to_owned())?;
+            profile.extend_from_slice(&bytes[data_start..end]);
+            return Ok(Some(profile));
+        }
+        let padded = end.saturating_add(size & 1);
+        if padded > bytes.len() {
+            break;
+        }
+        pos = padded;
+    }
+    Ok(None)
+}
+
+fn skip_gif_subblocks(bytes: &[u8], pos: &mut usize) -> bool {
+    loop {
+        let Some(&size) = bytes.get(*pos) else {
+            return false;
+        };
+        *pos += 1;
+        if size == 0 {
+            return true;
+        }
+        let Some(end) = pos.checked_add(usize::from(size)) else {
+            return false;
+        };
+        if end > bytes.len() {
+            return false;
+        }
+        *pos = end;
+    }
+}
+
+/// Bounded GIF ICCRGBG1012 application-extension extractor.
+pub(crate) fn gif_icc_profile(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    if bytes.len() < 13 || !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
+        return Ok(None);
+    }
+    let mut pos = 13usize;
+    if bytes[10] & 0x80 != 0 {
+        let entries = 1usize << (usize::from(bytes[10] & 0x07) + 1);
+        pos = pos.saturating_add(entries.saturating_mul(3));
+    }
+    while pos < bytes.len() {
+        match bytes[pos] {
+            0x3b => break,
+            0x21 => {
+                let Some(&label) = bytes.get(pos + 1) else {
+                    break;
+                };
+                pos += 2;
+                if label == 0xff {
+                    let Some(&block_size) = bytes.get(pos) else {
+                        break;
+                    };
+                    pos += 1;
+                    let Some(ident_end) = pos.checked_add(usize::from(block_size)) else {
+                        break;
+                    };
+                    if ident_end > bytes.len() {
+                        break;
+                    }
+                    let ident = &bytes[pos..ident_end];
+                    if block_size == 11 && ident == b"ICCRGBG1012" {
+                        let mut scan = ident_end;
+                        let mut total = 0usize;
+                        loop {
+                            let Some(&size) = bytes.get(scan) else {
+                                return Err("GIF ICC profile data is truncated".to_owned());
+                            };
+                            scan += 1;
+                            if size == 0 {
+                                break;
+                            }
+                            let Some(next) = scan.checked_add(usize::from(size)) else {
+                                return Err("GIF ICC profile data is malformed".to_owned());
+                            };
+                            if next > bytes.len() {
+                                return Err("GIF ICC profile data is truncated".to_owned());
+                            }
+                            total = total.saturating_add(usize::from(size));
+                            if total > MAX_ICC_PROFILE_BYTES {
+                                return Err(format!(
+                                    "GIF ICC profile exceeds the {MAX_ICC_PROFILE_BYTES}-byte cap"
+                                ));
+                            }
+                            scan = next;
+                        }
+                        let mut profile = Vec::new();
+                        profile
+                            .try_reserve_exact(total)
+                            .map_err(|_| "GIF ICC profile allocation failed".to_owned())?;
+                        let mut copy_pos = ident_end;
+                        loop {
+                            let size = usize::from(bytes[copy_pos]);
+                            copy_pos += 1;
+                            if size == 0 {
+                                break;
+                            }
+                            profile.extend_from_slice(&bytes[copy_pos..copy_pos + size]);
+                            copy_pos += size;
+                        }
+                        return Ok(Some(profile));
+                    }
+                    pos = ident_end;
+                    if !skip_gif_subblocks(bytes, &mut pos) {
+                        break;
+                    }
+                } else if !skip_gif_subblocks(bytes, &mut pos) {
+                    break;
+                }
+            }
+            0x2c | 0x00 => break,
+            _ => break,
+        }
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn jpeg_with_icc_chunks(count: u8, payload_len: usize) -> Vec<u8> {
+        let mut out = vec![0xff, 0xd8];
+        for seq in 1..=count {
+            let data_len = 14 + payload_len;
+            let seg_len = u16::try_from(data_len + 2).expect("segment length fits JPEG");
+            out.extend_from_slice(&[0xff, 0xe2]);
+            out.extend_from_slice(&seg_len.to_be_bytes());
+            out.extend_from_slice(b"ICC_PROFILE\0");
+            out.push(seq);
+            out.push(count);
+            out.resize(out.len() + payload_len, 0);
+        }
+        out.extend_from_slice(&[0xff, 0xd9]);
+        out
+    }
+
+    #[test]
+    fn jpeg_webp_gif_icc_parsers_reject_oversized_profiles_before_copy() {
+        let max = MAX_ICC_PROFILE_BYTES;
+
+        let jpeg = jpeg_with_icc_chunks(65, 65_500);
+        let err = jpeg_icc_profile(&jpeg).expect_err("65 x 65_500-byte chunks exceed 4 MiB");
+        assert!(err.contains("exceeds"), "{err}");
+        let small = jpeg_with_icc_chunks(2, 32);
+        let parsed = jpeg_icc_profile(&small)
+            .expect("bounded chunk sequence parses")
+            .expect("profile present");
+        assert_eq!(parsed.len(), 64);
+
+        let mut webp = b"RIFF".to_vec();
+        webp.extend_from_slice(&0u32.to_le_bytes());
+        webp.extend_from_slice(b"WEBPICCP");
+        webp.extend_from_slice(&u32::try_from(max + 1).expect("u32").to_le_bytes());
+        webp.resize(webp.len() + max + 1, 0);
+        let err = webp_icc_profile(&webp).expect_err("oversized WebP ICCP must be capped");
+        assert!(err.contains("exceeds"), "{err}");
+
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[1, 0, 1, 0, 0, 0, 0]);
+        gif.extend_from_slice(&[0x21, 0xff, 0x0b]);
+        gif.extend_from_slice(b"ICCRGBG1012");
+        let mut remaining = max + 1;
+        while remaining > 0 {
+            let block = remaining.min(255);
+            gif.push(block as u8);
+            gif.resize(gif.len() + block, 0);
+            remaining -= block;
+        }
+        gif.push(0);
+        gif.push(0x3b);
+        let err = gif_icc_profile(&gif).expect_err("oversized GIF ICC must be capped");
+        assert!(err.contains("exceeds"), "{err}");
+    }
 }

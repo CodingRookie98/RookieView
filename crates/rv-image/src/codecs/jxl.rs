@@ -17,10 +17,10 @@ use image::{ColorType, ImageDecoder as _};
 use jxl_oxide::frame::Encoding;
 use jxl_oxide::integration::JxlDecoder;
 use jxl_oxide::{AllocTracker, JxlImage};
-use rv_core::{DecodedImage, FormatKind, ImageError};
+use rv_core::{DecodedImage, FormatKind, ImageError, MAX_ICC_PROFILE_BYTES};
 
 use super::HeaderInfo;
-use super::builtin::{decode_limits_for, decode_with_decoder};
+use super::builtin::{decode_limits_for, decode_with_decoder_and_icc};
 use super::header_info_from_decoder;
 use crate::DecodeLimits;
 
@@ -38,6 +38,28 @@ const JXL_MODULAR_WORKING_BYTES_PER_PIXEL: u64 = 24;
 
 fn output_extra_bytes_per_pixel(output_bpp: u64) -> u64 {
     output_bpp.saturating_sub(4)
+}
+
+/// Read the rendered ICC from the header image under the 4 MiB cap before any copy.
+/// Embedded profiles are length-checked through `original_icc()` so an oversized
+/// profile never reaches `rendered_icc()`'s `.to_vec()` clone.
+fn bounded_rendered_icc(image: &JxlImage) -> Option<Vec<u8>> {
+    if let Some(original) = image.original_icc()
+        && original.len() > MAX_ICC_PROFILE_BYTES
+    {
+        log::warn!(
+            "JPEG XL ICC profile exceeds {MAX_ICC_PROFILE_BYTES} bytes; falling back to sRGB"
+        );
+        return None;
+    }
+    let rendered = image.rendered_icc();
+    if rendered.len() > MAX_ICC_PROFILE_BYTES {
+        log::warn!(
+            "JPEG XL rendered ICC profile exceeds {MAX_ICC_PROFILE_BYTES} bytes; falling back to sRGB"
+        );
+        return None;
+    }
+    Some(rendered)
 }
 
 pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
@@ -106,7 +128,8 @@ pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage,
         limits,
     )?;
 
-    decode_with_decoder(decoder, FormatKind::Jxl, limits)
+    let precomputed_icc = bounded_rendered_icc(&image);
+    decode_with_decoder_and_icc(decoder, FormatKind::Jxl, limits, precomputed_icc)
 }
 
 pub(crate) fn probe_header(bytes: &[u8]) -> HeaderInfo {

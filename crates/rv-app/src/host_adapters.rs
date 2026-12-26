@@ -275,6 +275,7 @@ impl AppHostPlatform {
         logs_dir: PathBuf,
         is_portable: bool,
     ) -> Self {
+        let default_monitor_cache = Arc::new(rv_app::platform::display_icc::MonitorIccCache::new());
         Self {
             persist_config,
             persist_bookmarks,
@@ -283,16 +284,25 @@ impl AppHostPlatform {
             is_portable,
             raw_client: CodecHostClient::default(),
             spawn_window: OnceLock::new(),
-            monitor_icc_probe: Arc::new(rv_app::platform::display_icc::probe_active_monitor_icc),
+            monitor_icc_probe: Arc::new(move || default_monitor_cache.current()),
         }
     }
 
     /// Override the active monitor ICC probe (used by deterministic diagnostics tests).
+    /// Also usable in production to share one cached probe across host and thumbnail paths.
     #[must_use]
-    #[cfg(test)]
     pub fn with_monitor_icc_probe(mut self, probe: MonitorIccProbeFn) -> Self {
         self.monitor_icc_probe = probe;
         self
+    }
+
+    /// Share one cached active-monitor ICC source between host presentation and thumbnails.
+    #[must_use]
+    pub fn with_monitor_icc_cache(
+        self,
+        cache: Arc<rv_app::platform::display_icc::MonitorIccCache>,
+    ) -> Self {
+        self.with_monitor_icc_probe(Arc::new(move || cache.current()))
     }
 
     /// Override the [`CodecHostClient`] used when probing LibRaw status for diagnostics.
