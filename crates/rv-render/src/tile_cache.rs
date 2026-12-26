@@ -7,7 +7,9 @@ use std::collections::{HashMap, VecDeque};
 
 use rv_core::{ReadingMode, ResampleFilterKind};
 
-/// Default square tile edge in pixels (`512x512` RGBA8 = 1 MiB per tile).
+use crate::tile_source::TilePixelFormat;
+
+/// Default square tile edge in pixels (`512x512` RGBA8 = 1 MiB, RGBA16F = 2 MiB per tile).
 pub const TILE_SIZE: u32 = 512;
 
 /// Default GPU tile cache budget: 256 MiB (leaves headroom inside the 512 MiB process budget).
@@ -51,6 +53,14 @@ impl TileRect {
         (self.width as usize)
             .saturating_mul(self.height as usize)
             .saturating_mul(4)
+    }
+
+    /// Exact resident bytes for this tile in the given pixel format (4 B/px RGBA8 or 8 B/px RGBA16F).
+    #[must_use]
+    pub fn byte_len_for_format(&self, format: TilePixelFormat) -> usize {
+        (self.width as usize)
+            .saturating_mul(self.height as usize)
+            .saturating_mul(format.bytes_per_pixel())
     }
 }
 
@@ -451,5 +461,55 @@ impl<V> LruTileCache<V> {
         if let Some(pos) = self.order.iter().position(|k| *k == key) {
             let _ = self.order.remove(pos);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tile_rect_format_byte_lengths_and_lru_accounting_are_exact() {
+        let rect = TileRect {
+            key: TileKey {
+                image_id: 1,
+                level: 0,
+                col: 0,
+                row: 0,
+            },
+            x: 0,
+            y: 0,
+            width: 64,
+            height: 32,
+        };
+        let rgba8_bytes = rect.byte_len_for_format(TilePixelFormat::Rgba8Unorm);
+        let rgba16f_bytes = rect.byte_len_for_format(TilePixelFormat::Rgba16Float);
+        assert_eq!(rgba8_bytes, 64 * 32 * 4);
+        assert_eq!(rgba16f_bytes, 64 * 32 * 8);
+        assert_eq!(rect.byte_len(), rgba8_bytes, "legacy helper stays RGBA8");
+
+        // 16 bytes of budget margin: two RGBA8 tiles fit, only one RGBA16F tile fits.
+        let budget = rgba8_bytes * 2;
+        let mut cache = LruTileCache::new(budget);
+        let mut key = rect.key;
+        let _ = cache.insert(key, "a", rgba8_bytes);
+        key.col = 1;
+        let _ = cache.insert(key, "b", rgba8_bytes);
+        assert_eq!(cache.stats().resident_tiles, 2);
+        assert_eq!(cache.stats().resident_bytes, budget);
+        cache.clear();
+        let mut hdr_cache = LruTileCache::new(budget);
+        key.col = 0;
+        let _ = hdr_cache.insert(key, "a", rgba16f_bytes);
+        key.col = 1;
+        let evicted = hdr_cache.insert(key, "b", rgba16f_bytes);
+        assert_eq!(
+            evicted.len(),
+            1,
+            "512-byte RGBA16F tile must evict at 256-byte margin"
+        );
+        assert_eq!(hdr_cache.stats().resident_tiles, 1);
+        assert_eq!(hdr_cache.stats().resident_bytes, rgba16f_bytes);
+        assert_eq!(hdr_cache.stats().evictions, 1);
     }
 }

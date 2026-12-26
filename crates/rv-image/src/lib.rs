@@ -11,7 +11,7 @@
 //! * Formats are identified by magic bytes (with TGA footer/header validation) and must agree
 //!   with the declared format. `decode_path` derives the declared format from the file
 //!   extension; `decode_bytes` takes it as an argument (or sniffs it when `None`).
-//! * EXIF orientation is applied before returning, so `width`, `height`, and `rgba8`
+//! * EXIF orientation is applied before returning, so `width`, `height`, and `pixels`
 //!   describe the upright image.
 //! * Resource limits (see the `MAX_*` constants) are enforced before pixel decoding;
 //!   violations return [`ImageError::TooLarge`]. Decoder panics on malformed input are
@@ -19,7 +19,10 @@
 
 pub mod animation;
 pub mod codecs;
+pub mod color;
+mod color_metadata;
 pub mod date_taken;
+pub mod jpeg_guard;
 pub mod metadata;
 pub mod prefetch;
 pub mod thumbnail;
@@ -38,7 +41,7 @@ pub use rv_core::{
     AnimatedImageStream, AnimationFrame, AnimationOpener, DecodedImage, FormatKind, ImageDecoder,
     ImageError, ImageMetadata, ImageTransform, MetadataExtractor,
 };
-pub use transform::{transform_decoded, transform_rgba8};
+pub use transform::{transform_decoded, transform_rgba8, transform_rgba16f};
 
 /// Default [`ImageDecoder`] implementation backed by the [`codecs::CodecRegistry`] pipeline.
 #[derive(Debug, Default, Clone, Copy)]
@@ -255,10 +258,22 @@ pub(crate) fn check_memory_with(
     native_bytes: u64,
     limits: DecodeLimits,
 ) -> Result<(), ImageError> {
-    let rgba_bytes = u64::from(width)
+    check_memory_with_output(width, height, native_bytes, 4, limits)
+}
+
+/// Estimate native buffers plus the final pixel buffer using the actual output bytes per
+/// pixel (4 for RGBA8, 8 for RGBA16F). Rgba16F budgets must never under-count as RGBA8.
+pub(crate) fn check_memory_with_output(
+    width: u32,
+    height: u32,
+    native_bytes: u64,
+    output_bytes_per_pixel: u64,
+    limits: DecodeLimits,
+) -> Result<(), ImageError> {
+    let output_bytes = u64::from(width)
         .saturating_mul(u64::from(height))
-        .saturating_mul(4);
-    let estimated = native_bytes.saturating_add(rgba_bytes);
+        .saturating_mul(output_bytes_per_pixel);
+    let estimated = native_bytes.saturating_add(output_bytes);
     if estimated > limits.max_decode_alloc {
         return Err(ImageError::TooLarge(format!(
             "estimated decode memory {estimated} bytes exceeds the {}-byte limit",
@@ -266,6 +281,22 @@ pub(crate) fn check_memory_with(
         )));
     }
     Ok(())
+}
+
+/// Charge the real peak of high-precision decoders: native decoder bytes, the f32
+/// conversion buffer (16 B/px for `to_rgba32f`, 12 B/px for `to_rgb32f`, which may also
+/// clone the native image) and the final 8 B/px Rgba16F output.
+pub(crate) fn check_memory_with_float_conversion(
+    width: u32,
+    height: u32,
+    native_bytes: u64,
+    conversion_bytes_per_pixel: u64,
+    limits: DecodeLimits,
+) -> Result<(), ImageError> {
+    let pixels = u64::from(width).saturating_mul(u64::from(height));
+    let conversion_bytes = pixels.saturating_mul(conversion_bytes_per_pixel);
+    let charged_native = native_bytes.saturating_add(conversion_bytes);
+    check_memory_with_output(width, height, charged_native, 8, limits)
 }
 
 pub(crate) fn map_image_error(error: image::ImageError) -> ImageError {
@@ -297,7 +328,10 @@ mod tests {
         let out = decode_bytes(buf.get_ref(), Some(FormatKind::Png)).unwrap();
         assert_eq!((out.width, out.height), (2, 1));
         assert_eq!(out.format, FormatKind::Png);
-        assert_eq!(&out.rgba8[..4], &[255, 0, 0, 255]);
+        assert_eq!(
+            out.as_rgba8().map(|pixels| &pixels[..4]),
+            Some(&[255, 0, 0, 255][..])
+        );
     }
 
     #[test]
@@ -388,5 +422,37 @@ mod tests {
             );
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rgba16f_output_memory_budget_charges_eight_bytes_per_pixel() {
+        let (width, height) = (64u32, 64u32);
+        let pixels = u64::from(width) * u64::from(height);
+        let rgba8_limit = DecodeLimits {
+            max_decode_alloc: pixels * 4,
+            ..DecodeLimits::DEFAULT
+        };
+        assert!(check_memory_with_output(width, height, 0, 4, rgba8_limit).is_ok());
+        let err = check_memory_with_output(width, height, 0, 8, rgba8_limit)
+            .expect_err("64x64 RGBA16F is 32 KiB, not 16 KiB");
+        assert!(matches!(err, ImageError::TooLarge(_)));
+        let exact_rgba16f_limit = DecodeLimits {
+            max_decode_alloc: pixels * 8,
+            ..DecodeLimits::DEFAULT
+        };
+        assert!(check_memory_with_output(width, height, 0, 8, exact_rgba16f_limit).is_ok());
+        let with_native_limit = DecodeLimits {
+            max_decode_alloc: pixels * 8 + pixels * 2,
+            ..DecodeLimits::DEFAULT
+        };
+        assert!(check_memory_with_output(width, height, pixels * 2, 8, with_native_limit).is_ok());
+        let short_limit = DecodeLimits {
+            max_decode_alloc: pixels * 8 + pixels * 2 - 1,
+            ..DecodeLimits::DEFAULT
+        };
+        assert!(matches!(
+            check_memory_with_output(width, height, pixels * 2, 8, short_limit),
+            Err(ImageError::TooLarge(_))
+        ));
     }
 }

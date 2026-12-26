@@ -3,7 +3,10 @@
 
 use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb, rgba};
-use rv_core::{Command, LoadState, OsdHint, ReadingMode, UpdateChannel, UpdateState, ViewSnapshot};
+use rv_core::{
+    ColorManagementMode, Command, LoadState, OsdHint, ReadingMode, UpdateChannel, UpdateState,
+    ViewSnapshot,
+};
 
 use super::{action_button, top_chrome_height};
 use crate::error_format::format_image_error;
@@ -34,7 +37,7 @@ const WHATS_NEW_MAX_ROWS: f32 = 4.0;
 
 /// Whether the non-modal update notice is currently rendered for `snap`.
 pub fn update_notice_visible(snap: &ViewSnapshot<'_>) -> bool {
-    !snap.update_notice_dismissed && matches!(snap.update_state, UpdateState::Available(_))
+    !snap.update.notice_dismissed && matches!(snap.update.state, UpdateState::Available(_))
 }
 
 /// Whether the non-blocking post-upgrade What's New banner should be rendered.
@@ -288,7 +291,7 @@ pub(super) fn render_update_notice(
     if !update_notice_visible(snap) {
         return None;
     }
-    let UpdateState::Available(info) = snap.update_state else {
+    let UpdateState::Available(info) = snap.update.state else {
         return None;
     };
 
@@ -436,7 +439,8 @@ pub(super) fn render_whats_new_banner(
     )
 }
 
-fn format_osd_hint(hint: &OsdHint, tr: &Translator) -> String {
+/// Format an [`OsdHint`] into the active locale for the non-intrusive canvas OSD.
+pub fn format_osd_hint(hint: &OsdHint, tr: &Translator) -> String {
     match hint {
         OsdHint::BoundaryFirst => tr.t("osd-boundary-first"),
         OsdHint::BoundaryLast => tr.t("osd-boundary-last"),
@@ -460,5 +464,12 @@ fn format_osd_hint(hint: &OsdHint, tr: &Translator) -> String {
                 .unwrap_or_else(|| dir.display().to_string());
             tr.t_args("osd-copied-to-folder", &[("name", FluentValue::from(name))])
         }
+        OsdHint::ColorManagementModeChanged(mode) => match mode {
+            ColorManagementMode::Off => tr.t("osd-color-mode-off"),
+            ColorManagementMode::Srgb => tr.t("osd-color-mode-srgb"),
+            ColorManagementMode::Monitor => tr.t("osd-color-mode-monitor"),
+        },
+        OsdHint::FixZoomLevelChanged(true) => tr.t("osd-fix-zoom-on"),
+        OsdHint::FixZoomLevelChanged(false) => tr.t("osd-fix-zoom-off"),
     }
 }

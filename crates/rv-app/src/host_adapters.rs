@@ -11,8 +11,8 @@ use gpui::{App, Window};
 use rv_codec_host::CodecHostClient;
 use rv_core::ports::{AnimationOpener, ImageDecoder, MetadataExtractor};
 use rv_core::{
-    AppConfig, BookmarkEntry, DeleteFileError, DeleteMode, LocalizedReleaseNotes,
-    UpdateCheckOutcome, UpdateInfo, UpdateNotes,
+    AppConfig, BookmarkEntry, ColorInfo, ColorManagementMode, DeleteFileError, DeleteMode,
+    LocalizedReleaseNotes, UpdateCheckOutcome, UpdateInfo, UpdateNotes,
 };
 use rv_ui::shell::{
     HostPlatform, MediaPipelinePorts, MoveFileFailure, NeighborPrefetcher, ThumbnailProvider,
@@ -39,7 +39,7 @@ pub type LogsDirOpener = Arc<dyn Fn() + Send + Sync>;
 pub type WindowSpawner = Box<dyn Fn(Option<PathBuf>, &mut App) + Send + Sync>;
 
 /// Compile-time embedded release notes so What's New works fully offline.
-pub const EMBEDDED_RELEASE_NOTES_JSON: &str = include_str!("../../../release-notes/v0.2.3.json");
+pub const EMBEDDED_RELEASE_NOTES_JSON: &str = include_str!("../../../release-notes/v0.3.0.json");
 
 #[derive(Debug, Clone, Default, Deserialize)]
 struct LocalizedNotesDto {
@@ -259,7 +259,12 @@ pub struct AppHostPlatform {
     is_portable: bool,
     raw_client: CodecHostClient,
     spawn_window: OnceLock<WindowSpawner>,
+    monitor_icc_probe: MonitorIccProbeFn,
 }
+
+/// Callback returning the active monitor ICC snapshot for diagnostics.
+pub type MonitorIccProbeFn =
+    Arc<dyn Fn() -> rv_app::platform::display_icc::MonitorIccProfile + Send + Sync>;
 
 impl AppHostPlatform {
     /// Build the host platform from app-level persistence/log-directory callbacks.
@@ -270,6 +275,7 @@ impl AppHostPlatform {
         logs_dir: PathBuf,
         is_portable: bool,
     ) -> Self {
+        let default_monitor_cache = Arc::new(rv_app::platform::display_icc::MonitorIccCache::new());
         Self {
             persist_config,
             persist_bookmarks,
@@ -278,7 +284,25 @@ impl AppHostPlatform {
             is_portable,
             raw_client: CodecHostClient::default(),
             spawn_window: OnceLock::new(),
+            monitor_icc_probe: Arc::new(move || default_monitor_cache.current()),
         }
+    }
+
+    /// Override the active monitor ICC probe (used by deterministic diagnostics tests).
+    /// Also usable in production to share one cached probe across host and thumbnail paths.
+    #[must_use]
+    pub fn with_monitor_icc_probe(mut self, probe: MonitorIccProbeFn) -> Self {
+        self.monitor_icc_probe = probe;
+        self
+    }
+
+    /// Share one cached active-monitor ICC source between host presentation and thumbnails.
+    #[must_use]
+    pub fn with_monitor_icc_cache(
+        self,
+        cache: Arc<rv_app::platform::display_icc::MonitorIccCache>,
+    ) -> Self {
+        self.with_monitor_icc_probe(Arc::new(move || cache.current()))
     }
 
     /// Override the [`CodecHostClient`] used when probing LibRaw status for diagnostics.
@@ -302,6 +326,25 @@ impl HostPlatform for AppHostPlatform {
 
     fn persist_bookmarks(&self, bookmarks: &[BookmarkEntry]) {
         (self.persist_bookmarks)(bookmarks);
+    }
+
+    fn monitor_icc_profile(&self) -> Option<Arc<[u8]>> {
+        let profile = (self.monitor_icc_probe)();
+        if profile.available() {
+            profile.profile_bytes()
+        } else {
+            None
+        }
+    }
+
+    fn apply_color_management_rgba8(
+        &self,
+        pixels: &mut [u8],
+        color: &ColorInfo,
+        mode: ColorManagementMode,
+        monitor_icc: Option<&[u8]>,
+    ) {
+        let _ = rv_image::color::apply_color_management_rgba8(pixels, color, mode, monitor_icc);
     }
 
     fn delete_file(&self, path: &Path, mode: DeleteMode) -> Result<(), DeleteFileError> {
@@ -382,6 +425,7 @@ impl HostPlatform for AppHostPlatform {
             gpu_backend: backend,
             libraw_status,
             config: config.clone(),
+            monitor_icc: (self.monitor_icc_probe)(),
         };
         rv_app::logging::diagnostics::export_sanitized_diagnostics_zip(&req)
     }
@@ -439,7 +483,7 @@ mod tests {
     #[test]
     fn embedded_release_notes_parse_both_locales_and_reject_malformed_payloads() {
         let notes = embedded_release_notes().expect("embedded release notes must parse");
-        assert_eq!(notes.version, "0.2.3");
+        assert_eq!(notes.version, "0.3.0");
         assert!(!notes.en.is_empty());
         assert!(!notes.zh_cn.is_empty());
         assert!(!notes.localized("zh-CN").added.is_empty());
@@ -693,6 +737,14 @@ mod tests {
             .map_or(0, |d| d.as_nanos());
         let logs_dir =
             std::env::temp_dir().join(format!("rv_host_diag_test_{}_{nanos}", std::process::id()));
+        let icc_dir = logs_dir.join("SecretMonitorCalibration");
+        std::fs::create_dir_all(&icc_dir).unwrap_or_else(|error| panic!("create icc dir: {error}"));
+        let icc_path = icc_dir.join("private_monitor.icc");
+        let icc_bytes = moxcms::ColorProfile::new_display_p3()
+            .encode()
+            .unwrap_or_else(|error| panic!("encode P3 ICC: {error}"));
+        std::fs::write(&icc_path, icc_bytes).unwrap_or_else(|error| panic!("write ICC: {error}"));
+        let probe_path = icc_path;
         let host = AppHostPlatform::new(
             Arc::new(|_| {}),
             Arc::new(|_| {}),
@@ -700,12 +752,18 @@ mod tests {
             logs_dir.clone(),
             true,
         )
+        .with_monitor_icc_probe(Arc::new(move || {
+            rv_app::platform::display_icc::MonitorIccProfile::load_file(&probe_path)
+        }))
         .with_raw_client(CodecHostClient::new(rv_codec_host::CodecHostConfig {
             host_binary: Some(logs_dir.join("missing-host.exe")),
             ..rv_codec_host::CodecHostConfig::default()
         }));
 
         let cfg = AppConfig {
+            color_management_mode: rv_core::ColorManagementMode::Monitor,
+            image_filter: rv_core::ImageFilterKind::Soften,
+            tone_map_operator: rv_core::ToneMapOperator::Reinhard,
             photo_folders: vec![PathBuf::from("C:\\SecretAlbum\\Private")],
             ..AppConfig::default()
         };
@@ -728,6 +786,16 @@ mod tests {
         assert!(summary.contains("Vulkan"), "{summary}");
         assert!(summary.contains("LibRaw Status: unavailable"), "{summary}");
         assert!(summary.contains("Mode: portable"), "{summary}");
+        assert!(
+            summary.contains("Color Management Mode: monitor"),
+            "{summary}"
+        );
+        assert!(summary.contains("Image Filter: soften"), "{summary}");
+        assert!(summary.contains("Tone Map Operator: reinhard"), "{summary}");
+        assert!(summary.contains("Monitor ICC: available"), "{summary}");
+        assert!(summary.contains("<redacted>.icc"), "{summary}");
+        assert!(!summary.contains("SecretMonitorCalibration"), "{summary}");
+        assert!(!summary.contains("private_monitor"), "{summary}");
         assert!(!summary.contains("SecretAlbum"), "{summary}");
 
         let _ = std::fs::remove_dir_all(&logs_dir);

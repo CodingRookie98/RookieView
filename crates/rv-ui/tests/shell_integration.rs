@@ -188,16 +188,22 @@ fn language_channel_skip_and_open_logs_commands_emit_expected_effects() {
         "zh-CN".to_owned(),
     )));
     assert_eq!(lang_effects, vec![Effect::PersistConfig]);
-    let tr = Translator::from_preference(session.snapshot().language);
+    let tr = Translator::from_preference(&session.snapshot().config.language);
     assert_eq!(tr.locale(), "zh-CN");
 
     let ch_effects = session.dispatch(Command::SetUpdateChannel(UpdateChannel::Preview));
     assert_eq!(ch_effects, vec![Effect::PersistConfig]);
-    assert_eq!(session.snapshot().update_channel, UpdateChannel::Preview);
+    assert_eq!(
+        session.snapshot().config.update_channel,
+        UpdateChannel::Preview
+    );
 
     let skip_effects = session.dispatch(Command::SkipUpdateVersion("0.3.0-preview.1".to_owned()));
     assert_eq!(skip_effects, vec![Effect::PersistConfig]);
-    assert_eq!(session.snapshot().skipped_version, Some("0.3.0-preview.1"));
+    assert_eq!(
+        session.snapshot().config.skipped_version.as_deref(),
+        Some("0.3.0-preview.1")
+    );
 
     let logs_effects = session.dispatch(Command::OpenLogsDir);
     assert_eq!(logs_effects, vec![Effect::OpenLogsDir]);
@@ -229,12 +235,12 @@ fn dual_page_session_and_presenter_keep_primary_and_secondary_distinct() {
         .collect();
     assert_eq!(ids.len(), 2);
 
-    let img = Arc::new(DecodedImage {
-        width: 4,
-        height: 4,
-        rgba8: vec![255; 64],
-        format: FormatKind::Png,
-    });
+    let img = Arc::new(DecodedImage::from_rgba8(
+        4,
+        4,
+        vec![255; 64],
+        FormatKind::Png,
+    ));
     assert!(session.on_decoded(ids[0], Ok(Arc::clone(&img))));
     assert!(session.on_secondary_decoded(ids[1], Ok(Arc::clone(&img))));
 
@@ -277,19 +283,19 @@ fn dual_page_session_and_presenter_keep_primary_and_secondary_distinct() {
 #[test]
 fn wave5d_theme_preference_palette_and_about_metadata_contract() {
     let mut session = ViewerSession::empty();
-    assert_eq!(session.snapshot().theme, ThemePreference::System);
+    assert_eq!(session.snapshot().config.theme, ThemePreference::System);
 
     let dark_effects = session.dispatch(Command::SetTheme(ThemePreference::Dark));
     assert_eq!(dark_effects, vec![Effect::PersistConfig]);
-    assert_eq!(session.snapshot().theme, ThemePreference::Dark);
+    assert_eq!(session.snapshot().config.theme, ThemePreference::Dark);
 
     let light_effects = session.dispatch(Command::SetTheme(ThemePreference::Light));
     assert_eq!(light_effects, vec![Effect::PersistConfig]);
-    assert_eq!(session.snapshot().theme, ThemePreference::Light);
+    assert_eq!(session.snapshot().config.theme, ThemePreference::Light);
 
     let sys_effects = session.dispatch(Command::SetTheme(ThemePreference::System));
     assert_eq!(sys_effects, vec![Effect::PersistConfig]);
-    assert_eq!(session.snapshot().theme, ThemePreference::System);
+    assert_eq!(session.snapshot().config.theme, ThemePreference::System);
 
     assert_eq!(
         resolve_theme(ThemePreference::System, true),

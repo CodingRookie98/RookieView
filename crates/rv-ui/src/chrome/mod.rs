@@ -7,6 +7,9 @@ mod exif_overlay;
 mod hover_bar;
 mod menubar;
 mod osd_and_status;
+mod panel_controls;
+mod panel_image;
+mod panel_zoom;
 mod titlebar;
 
 use fluent_bundle::FluentValue;
@@ -15,7 +18,6 @@ use gpui::{
 };
 use rv_core::{Command, LoadState, OverlayState, ViewSnapshot};
 
-use crate::dialogs::ThumbnailRenderCache;
 use crate::i18n::Translator;
 use crate::icons::{UiIcon, icon};
 use crate::input::InputAction;
@@ -31,9 +33,18 @@ pub use hover_bar::{
 };
 pub use menubar::{MenuVisibility, visible_menu_items};
 pub use osd_and_status::{
-    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, osd_toast_right_inset,
+    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, format_osd_hint, osd_toast_right_inset,
     top_banner_exif_clearance, update_notice_exif_clearance, update_notice_reserved_height,
     update_notice_visible, whats_new_banner_visible,
+};
+pub use panel_image::{
+    ADJUST_TRACK_SEGMENTS, AdjustmentField, IMAGE_COLOR_EFFECT_OPTIONS, IMAGE_FILTER_OPTIONS,
+    IMAGE_ICC_MODE_OPTIONS, IMAGE_TONE_MAP_OPTIONS, icc_monitor_fallback_note_visible,
+    image_adjustments_indicator_visible, with_color_effect, with_invert_toggled,
+};
+pub use panel_zoom::{
+    ZOOM_PRESETS, ZoomPreset, zoom_fine_command, zoom_lock_indicator_visible, zoom_percent_label,
+    zoom_preset_command, zoom_preset_is_active,
 };
 
 /// Whether a top-bar dropdown/panel should be rendered (independent of chrome visibility).
@@ -73,7 +84,7 @@ pub fn render_chrome_layers(
     }
     if top_visible {
         layers.push(titlebar::render_titlebar(snap, params, cx));
-        if !snap.mini_title {
+        if !snap.chrome.mini_title {
             layers.push(menubar::render_menubar(snap, ui, params, cx));
         }
     }
@@ -123,7 +134,7 @@ pub fn render_chrome_layers(
 pub(super) fn top_chrome_height(snap: &ViewSnapshot<'_>, top_visible: bool) -> f32 {
     if !top_visible {
         0.0
-    } else if snap.mini_title {
+    } else if snap.chrome.mini_title {
         titlebar::MINI_TITLEBAR_HEIGHT
     } else {
         titlebar::TITLEBAR_HEIGHT + menubar::MENUBAR_HEIGHT
@@ -299,7 +310,7 @@ pub(crate) fn classify_non_ready(
     }
     match snap.state {
         LoadState::Empty => {
-            let msg = if snap.has_list {
+            let msg = if snap.document.has_list {
                 tr.t("empty-no-supported-images")
             } else {
                 tr.t_args(
@@ -337,7 +348,7 @@ pub(crate) fn render_empty_center(message: String, text_color: u32) -> AnyElemen
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "shell root forwards layers, snapshot, ui state, chrome params, thumbnail cache, window, and context"
+    reason = "shell root forwards layers, snapshot, ui state, chrome params, modal views, window, and context"
 )]
 pub(crate) fn compose_shell_root(
     mut root: Stateful<gpui::Div>,
@@ -345,7 +356,7 @@ pub(crate) fn compose_shell_root(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
     params: ChromeFrameParams<'_>,
-    cache: &mut ThumbnailRenderCache,
+    modal_views: crate::dialogs::ActiveModalViews<'_>,
     window: &mut Window,
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
@@ -365,12 +376,12 @@ pub(crate) fn compose_shell_root(
     if let Some(modal) = crate::dialogs::render_active_modal(
         snap,
         ui,
+        modal_views,
         params.version,
         params.view_w,
         params.view_h,
         params.translator,
         palette,
-        cache,
         window,
         cx,
     ) {
@@ -421,7 +432,7 @@ pub(crate) fn handle_shell_key_down(
         event.keystroke.modifiers.alt,
         event.keystroke.modifiers.shift,
     );
-    let overlay = shell.session.snapshot().overlay;
+    let overlay = shell.session.snapshot().chrome.overlay;
     match route_modal_or_overlay_key(&shell.ui_state, overlay, key, !ctrl && !alt && !shift) {
         ModalKeyResult::NotConsumed => {}
         ModalKeyResult::Consumed => return,
@@ -443,7 +454,7 @@ pub(crate) fn handle_shell_key_down(
         .input_router
         .map_key(key, ctrl, alt, shift, window.is_fullscreen())
     {
-        let current_mode = shell.session.snapshot().reading_mode;
+        let current_mode = shell.session.snapshot().document.reading_mode;
         match action.resolve_for_mode(current_mode) {
             InputAction::Single(cmd) => shell.dispatch_command(cmd, window, cx),
             InputAction::Rotate180 => shell.dispatch_rotate_180(window, cx),

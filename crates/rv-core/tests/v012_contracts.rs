@@ -192,13 +192,16 @@ fn settings_commands_update_config_and_emit_persist_effects() {
         session.dispatch(Command::SetUpdateMode(UpdateMode::AutoDownload)),
         vec![Effect::PersistConfig]
     );
-    assert_eq!(session.snapshot().update_mode, UpdateMode::AutoDownload);
+    assert_eq!(
+        session.snapshot().config.update_mode,
+        UpdateMode::AutoDownload
+    );
     assert_eq!(
         session.dispatch(Command::SetInputProfile(rv_core::InputProfile::ClassicZoom)),
         vec![Effect::PersistConfig]
     );
     assert_eq!(
-        session.snapshot().input_profile,
+        session.snapshot().config.input_profile,
         rv_core::InputProfile::ClassicZoom
     );
     assert_eq!(
@@ -208,7 +211,7 @@ fn settings_commands_update_config_and_emit_persist_effects() {
         vec![Effect::PersistConfig]
     );
     assert_eq!(
-        session.snapshot().esc_action,
+        session.snapshot().config.esc_action,
         rv_core::EscAction::ExitFullscreenOnly
     );
     assert_eq!(
@@ -216,14 +219,14 @@ fn settings_commands_update_config_and_emit_persist_effects() {
         vec![Effect::PersistConfig]
     );
     assert_eq!(
-        session.snapshot().nav_boundary,
+        session.snapshot().config.nav_boundary,
         rv_core::NavBoundaryPolicy::Wrap
     );
     assert_eq!(
         session.dispatch(Command::SetDebugLog(true)),
         vec![Effect::PersistConfig]
     );
-    assert!(session.snapshot().debug_log);
+    assert!(session.snapshot().config.debug_log);
     assert_eq!(
         session.dispatch(Command::SetCacheBudgets {
             gpu_tile_budget_mib: 512,
@@ -231,8 +234,8 @@ fn settings_commands_update_config_and_emit_persist_effects() {
         }),
         vec![Effect::PersistConfig]
     );
-    assert_eq!(session.snapshot().gpu_tile_budget_mib, 512);
-    assert_eq!(session.snapshot().prefetch_budget_mib, 128);
+    assert_eq!(session.snapshot().config.gpu_tile_budget_mib, 512);
+    assert_eq!(session.snapshot().config.prefetch_budget_mib, 128);
 
     assert_eq!(
         session.dispatch(Command::SetPhotoFolders(vec![
@@ -243,7 +246,7 @@ fn settings_commands_update_config_and_emit_persist_effects() {
         vec![Effect::PersistConfig]
     );
     assert_eq!(
-        session.snapshot().photo_folders,
+        session.snapshot().config.photo_folders,
         &[PathBuf::from("a"), PathBuf::from("b")]
     );
     assert_eq!(
@@ -263,7 +266,7 @@ fn settings_commands_update_config_and_emit_persist_effects() {
         vec![Effect::PersistConfig]
     );
     assert_eq!(
-        session.snapshot().photo_folders,
+        session.snapshot().config.photo_folders,
         &[PathBuf::from("a"), PathBuf::from("c")]
     );
 
@@ -274,7 +277,7 @@ fn settings_commands_update_config_and_emit_persist_effects() {
         vec![Effect::PersistConfig]
     );
     assert_eq!(
-        session.snapshot().update_manifest_url,
+        session.snapshot().config.update_manifest_url,
         "https://example.invalid/channels.json"
     );
     assert_eq!(
@@ -297,7 +300,7 @@ fn settings_commands_update_config_and_emit_persist_effects() {
         session.dispatch(Command::DismissWhatsNew),
         Vec::<Effect>::new()
     );
-    assert!(session.snapshot().whats_new_dismissed);
+    assert!(session.snapshot().update.whats_new_dismissed);
 }
 
 #[test]
@@ -379,7 +382,7 @@ fn update_commands_are_gated_while_downloading_or_ready_to_install() {
         Vec::<Effect>::new()
     );
     assert!(matches!(
-        session.snapshot().update_state,
+        session.snapshot().update.state,
         UpdateState::Downloading(_)
     ));
     assert_eq!(

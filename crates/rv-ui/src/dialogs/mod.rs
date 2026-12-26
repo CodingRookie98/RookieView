@@ -6,14 +6,20 @@ mod about;
 mod bookmarks;
 mod delete_confirm;
 mod file_navigator;
+mod file_navigator_chrome;
 pub mod file_navigator_strip;
+pub mod file_navigator_view;
 pub mod group_labels;
 pub mod meta_info;
+pub mod meta_info_view;
+mod modal_controls;
 mod photo_folders;
 mod settings;
+pub mod settings_view;
 mod update;
+pub mod update_view;
 
-use gpui::{AnyElement, Context, Window};
+use gpui::{AnyElement, Context, Entity, IntoElement, Window};
 use rv_core::ViewSnapshot;
 
 use crate::i18n::Translator;
@@ -32,10 +38,11 @@ pub use file_navigator::{
 pub use file_navigator_strip::{
     FILE_NAV_STRIP_REQUEST_MARGIN, FILE_NAV_STRIP_WINDOW_SIZE, STRIP_NARROW_WIDTH_PX, StripLayout,
     StripTileStatus, StripTileStyle, ThumbnailRenderCache, compute_strip_window,
-    fit_thumbnail_dimensions, render_file_navigator_strip, should_continue_thumbnail_poll,
-    strip_layout, strip_request_paths, strip_request_range, strip_tile_status,
-    strip_tile_status_with_failure, strip_tile_style, strip_tile_style_with_failure,
+    fit_thumbnail_dimensions, should_continue_thumbnail_poll, strip_layout, strip_request_paths,
+    strip_request_range, strip_tile_status, strip_tile_status_with_failure, strip_tile_style,
+    strip_tile_style_with_failure,
 };
+pub use file_navigator_view::FileNavigatorView;
 pub use group_labels::{
     PairedBadge, PairedIndex, companions_with_fallback, linked_companions_for_path,
     linked_operation_file_names, paired_badge_for_path, paired_badge_label, scan_paired_candidates,
@@ -43,10 +50,13 @@ pub use group_labels::{
 };
 pub use meta_info::{
     META_SECTION_EXIF, META_SECTION_FILE, META_SECTION_IMAGE, META_SECTION_NOTES, MetaRow,
-    MetaSection, build_meta_information, format_file_size_human,
-    format_meta_information_clipboard_text, format_unix_utc, map_coordinates, meta_modal_size,
-    meta_path_for_log, render_meta_info_modal,
+    MetaSection, build_meta_information, format_file_size_human, format_meta_color_summary,
+    format_meta_icc_mode, format_meta_information_clipboard_text, format_meta_nits,
+    format_meta_pixel_format, format_unix_utc, map_coordinates, meta_modal_size, meta_path_for_log,
+    render_meta_info_modal,
 };
+pub use meta_info_view::MetaInfoModalView;
+pub use modal_controls::DialogActionHost;
 pub use photo_folders::{
     MAX_PHOTO_FOLDER_SLOTS, format_photo_folder_name, photo_folder_slot_number,
     render_photo_folders_panel, valid_photo_folder_slots,
@@ -55,48 +65,54 @@ pub use settings::{
     RESERVED_SETTINGS_SLOTS, SETTINGS_SECTIONS, SettingsSectionSpec, mode_after_toggle,
     render_settings_modal,
 };
+pub use settings_view::SettingsModalView;
 pub use update::{
     download_percent_label, format_bytes_human, localized_note_groups, preferred_update_asset,
     render_update_dialog, render_whats_new_modal,
 };
+pub use update_view::UpdateModalView;
+
+/// Borrowed lazy child entities for the four heavy modal dialogs.
+#[derive(Clone, Copy, Default)]
+pub struct ActiveModalViews<'a> {
+    pub file_navigator: Option<&'a Entity<FileNavigatorView>>,
+    pub settings: Option<&'a Entity<SettingsModalView>>,
+    pub meta_info: Option<&'a Entity<MetaInfoModalView>>,
+    pub update: Option<&'a Entity<UpdateModalView>>,
+}
 
 /// Render the currently active modal dialog, if open.
 #[expect(
     clippy::too_many_arguments,
-    reason = "modal dispatcher forwards snapshot, ui state, version, viewport, translator, palette, thumbnail cache, window, and context"
+    reason = "modal dispatcher forwards snapshot, ui state, lazy child views, version, viewport, translator, palette, window, and context"
 )]
 pub fn render_active_modal(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
+    views: ActiveModalViews<'_>,
     version: &str,
     view_w: f32,
     view_h: f32,
     tr: &Translator,
     palette: &ThemePalette,
-    cache: &mut ThumbnailRenderCache,
     window: &mut Window,
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
+    let _ = (window, snap);
     match ui.active_modal {
         UiModalKind::None => None,
-        UiModalKind::FileNavigator => Some(file_navigator::render_file_navigator_modal(
-            snap, ui, view_w, tr, palette, cache, window, cx,
-        )),
+        UiModalKind::FileNavigator => views
+            .file_navigator
+            .map(|view| view.clone().into_any_element()),
         UiModalKind::About => Some(about::render_about_modal(
             snap, version, view_w, tr, palette, cx,
         )),
-        UiModalKind::Settings => Some(settings::render_settings_modal(
-            snap, ui, view_w, view_h, tr, palette, cx,
-        )),
-        UiModalKind::Update => Some(update::render_update_dialog(
-            snap, ui, view_w, tr, palette, cx,
-        )),
+        UiModalKind::Settings => views.settings.map(|view| view.clone().into_any_element()),
+        UiModalKind::Update => views.update.map(|view| view.clone().into_any_element()),
         UiModalKind::WhatsNew => Some(update::render_whats_new_modal(ui, view_w, tr, palette, cx)),
         UiModalKind::DeleteConfirm => {
             delete_confirm::render_delete_confirm_modal(snap, ui, view_w, view_h, tr, palette, cx)
         }
-        UiModalKind::MetaInformation => Some(meta_info::render_meta_info_modal(
-            snap, view_w, view_h, tr, palette, cx,
-        )),
+        UiModalKind::MetaInformation => views.meta_info.map(|view| view.clone().into_any_element()),
     }
 }

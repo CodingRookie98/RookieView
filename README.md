@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.2.3-blue" alt="Version v0.2.3" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.3.0-blue" alt="Version v0.3.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** is an open-source local image viewer focused on fast startup, sharp GPU-accelerated rendering, keyboard-first workflows, and zero telemetry. Its long-term clean-room feature baseline targets **BandiView v8.06 Professional** (`Build 35311`, see [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)).
 
 - **Author**: `CodingRookie98` · **Repository**: [https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **Stage**: `v0.2.3` (Windows x64 feature release; evolves through `0.x.0` until `1.0.0` stability)
+- **Stage**: `v0.3.0` (Windows x64 feature release; evolves through `0.x.0` until `1.0.0` stability)
 
 ---
 
@@ -57,28 +57,35 @@
 
 | Platform | Status | Notes |
 | :--- | :---: | :--- |
-| **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User installer, portable zip, CLI companion, 19 built-in formats + 19 camera RAW extensions (`rv-codec-host` + `LibRaw 0.22.3`), and shell registration verified for `v0.2.3` |
-| **Linux (`x86_64`)** | **Paused / Experimental** | No official Linux support in `v0.2.0`. Build, tests, `cargo-deny`, fuzz smoke, and XDG install scripts (`K1`/`K2`) passed in WSL2, while GUI visual/interaction acceptance (`K3`) is deferred (`BL-024`) |
+| **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User installer, portable zip, CLI companion, 19 built-in formats + 19 camera RAW extensions (`rv-codec-host` + `LibRaw 0.22.3`), shell registration, and the `v0.3.0` linear RGBA16F color/HDR pipeline with Image/Zoom panels verified on Windows x64 |
+| **Linux (`x86_64`)** | **Paused / Experimental** | Official Linux desktop support remains paused (`BL-024`); XDG developer scripts are retained. Core/image/render crates stay cross-platform (non-Windows monitor ICC safely falls back to sRGB), while `v0.3.0` visual acceptance targets Windows x64 |
 | **macOS** | **Not yet supported** | No test hardware yet; core crates (`rv-core` / `rv-image`) remain pure Rust and platform-free |
 
 ---
 
-## Implemented Features (`v0.2.3`)
+## Implemented Features (`v0.3.0`)
 
 ### Image Decoding & Browsing
 - **19 built-in image formats + 19 camera RAW extensions**: the original 10 formats — PNG, JPEG (`.jpg` / `.jpeg`), BMP, WebP, GIF, TIFF, ICO, TGA, QOI, and PNM (via `image 0.25.10`) — nine pure-Rust decoders added in `v0.2.0` (**Radiance HDR**, **OpenEXR**, **DDS**, **JPEG XL**, **PSD**, **SVG**, **JPEG 2000**, **PCX**, and **AVIF**), plus **19 camera RAW extensions** (`.dng`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.orf`, `.rw2`, `.raf`, `.pef`, `.srw`, `.3fr`, `.erf`, `.kdc`, `.dcr`, `.mrw`, `.x3f`) decoded out-of-process by the sandboxed `rv-codec-host` binary via bundled replaceable `LibRaw 0.22.3` (`LGPL-2.1-only`, lazy-started only for RAW files, 128 MiB file cap, embedded-thumbnail fast path). Every path validates magic bytes, enforces pre-decode dimension/pixel/memory limits, and contains panics/crashes; automatic **EXIF orientation** correction and structured bilingual (`en` / `zh-CN`) errors apply across formats.
-- **Format limits & honest boundaries**: AVIF accepts only a single reduced still-picture sequence header with strict size-delimited OBU framing; JPEG XL applies conservative working-set limits to all encodings, including Modular/lossless (VarDCT 32 B/px, Modular 24 B/px, 32 B/px fallback), plus decoded output-buffer headroom. **HEIC/HEIF** pixels are not decoded in-process and no HEVC soft decoder is bundled — on Windows a WIC runtime probe reports whether the Microsoft HEIF Decoder extension is installed and returns a readable hint. `.psb` and `.clip` are not decoded in `v0.2.3`.
+- **Format limits & honest boundaries**: AVIF accepts only a single reduced still-picture sequence header with strict size-delimited OBU framing; JPEG XL applies conservative working-set limits to all encodings, including Modular/lossless (VarDCT 32 B/px, Modular 24 B/px, 32 B/px fallback), plus decoded output-buffer headroom. **HEIC/HEIF** pixels are not decoded in-process and no HEVC soft decoder is bundled — on Windows a WIC runtime probe reports whether the Microsoft HEIF Decoder extension is installed and returns a readable hint. `.psb` and `.clip` are not decoded in `v0.3.0`.
 - **Fast directory browsing**: Single-level directory scanning with natural filename sorting, `Left`/`Right`, `Home`/`End`, `PageUp`/`PageDown`, native `Ctrl+O` file dialog, and drag-and-drop opening.
-- **Instant File Navigator (`Enter`) with thumbnail filmstrip**: List/Grid view toggle, sorting by Name, Date, Size, or Type, and quick jump, plus a bounded top filmstrip backed by an isolated 64 MiB `ThumbnailPool` (160x120 fitted thumbnails, click-to-select synchronization, file-stamp cache invalidation on hot replacement).
-- **Meta Information dialog**: read-only categorized modal opened from the EXIF overlay's third document button or the context menu; lists file, image, capture/EXIF, and copyright/notes fields (bit depth, pixel format, color space, orientation, lens, exposure program, metering, flash, white balance, artist, copyright, GPS when present) and offers one-click **Copy All**.
+- **Instant File Navigator (`Enter`) with thumbnail filmstrip**: List/Grid view toggle, sorting by Name, Date, Size, or Type, and quick jump, plus a bounded top filmstrip backed by an isolated 64 MiB `ThumbnailPool` (160x120 fitted thumbnails, click-to-select synchronization, file-stamp cache invalidation on hot replacement). In `v0.3.0`, `gpui::uniform_list` virtual scrolling keeps large directories bounded to the visible rows and their expanded window while closures capture only a weak child entity.
+- **Meta Information dialog**: read-only categorized modal opened from the EXIF overlay's third document button or the context menu; lists file, image, capture/EXIF, and copyright/notes fields (bit depth, pixel format, color space, orientation, lens, exposure program, metering, flash, white balance, artist, copyright, GPS when present) and offers one-click **Copy All**. In `v0.3.0` the Image group reports the actual decoded pixel format (`RGBA8` / `RGBA16F Linear`), color-space/ICC summary (such as `Display P3 (ICC)`, `Rec.2020 PQ (cICP)`, `Linear Rec.709 (HDR)` or `sRGB`), active ICC mode, and `MaxCLL` / `MaxFALL` HDR light levels when present.
 - **Optional same-name paired-file grouping (`JPEG First` / `RAW First`)**: off by default (`group_paired_files`); when enabled pairs same-directory same-stem `RAW+JPG` and `PSD+CLIP` files, lets you pick `JPEG First` or `RAW First` under **Settings → View & Input**, shows lightweight group badges in the navigator and EXIF overlay, marks `.clip` companions as not previewable, and lists every affected member in delete confirmation while deleting only the displayed primary image and preserving companion files.
 - **Bookmarks & Photo Folders**: Local bookmarks panel (`Ctrl+B`) and `Copy to Photo Folder` (`1..=20` configurable slots) with per-slot **Move** and **Open folder** actions.
 - **Navigation polish**: Top-bar `GPS` button opens the current photo's EXIF coordinates in OpenStreetMap; a draggable bottom **Scrubber** jumps across large folders; the Sort panel adds `Date taken` / `Date created` ascending and descending (images without a date sort last).
 
 - **Safe image deletion (`Delete` / `Shift+Delete`)**: `Delete` moves the current primary image to the system Recycle Bin by default and opens a confirmation dialog with an optional **Don't ask again** checkbox; `Shift+Delete` requests a one-off permanent deletion with mandatory confirmation. Configure the default action and confirmation preference under **Settings → View & Input**. Dual-page mode deletes only the primary image and refills from the next image in the active sort order; locations without a Recycle Bin show an explicit **Cancel / Delete Permanently** choice instead of silently deleting. `Backspace` is intentionally unbound.
 
+### Color Management, HDR Pipelines & Effects (`v0.3.0`)
+
+- **Linear RGBA16F GPU pipeline**: HDR (Radiance HDR, OpenEXR), 10-bit HDR AVIF, high-bit-depth/float JPEG XL and cICP HDR PNG sources decode to linear `Rgba16F` pixels (`PixelBuffer::{Rgba8, Rgba16F}` + `ColorInfo`). The WGSL pipeline renders linear light with exact sRGB EOTF/OETF, unclipped Bicubic/Lanczos3 highlights, Soften/Soften+Sharpen filters, Invert, Normal/Grayscale/Sepia, linear brightness/contrast/saturation/gamma, Exposure EV and BT.2408/Reinhard/Clip HDR→SDR tone mapping, with an identity SDR fast path. Embedded ICC and cICP/cLLI/mDCV metadata is extracted from PNG, JPEG, WebP, TIFF, GIF, JPEG XL and AVIF.
+- **ICC color management `Off` / `sRGB` / `Monitor`**: moxcms 0.8.2 transforms with a 4 MiB profile cap, panic-isolated parsing and fail-closed sRGB fallback for missing, oversized or corrupt profiles. Windows discovers the active monitor ICC profile through `GetICMProfileW` and reports availability in diagnostics with strictly redacted paths; non-Windows safely degrades to sRGB. Thumbnails and prefetch preserve `Rgba16F`, GPU surfaces upload it without 8-bit downsampling, and Monitor mode converts thumbnails to the display profile.
+- **Image & Zoom panels, shortcuts and sessions**: the **Image** panel keeps Fit/Reading/Resample/Transform/Theme and adds persisted Filter (None/Soften/Soften+Sharpen), session-only Color Effects & Adjustments (Invert, Normal/Grayscale/Sepia, Brightness/Contrast/Saturation/Gamma step controls with clickable tracks, Reset Adjustments and a non-default indicator dot on the Image button), persisted ICC Mode, HDR→SDR Tone Map and Exposure EV; **Zoom** adds −1%/+1% fine steps, 25/50/100/150/200/400% presets, Fit/FitWidth/FitHeight and Fix zoom level (`Ctrl+K`) / Fix scroll position. `Ctrl+Shift+I` cycles ICC mode with a localized OSD; `Ctrl+K` toggles Fix zoom level with a localized OSD. `AppConfig` persists `image_filter`, `color_management_mode` and `tone_map_operator`, while visual adjustments and zoom/scroll locks remain session-only and are never written to `config.json`. `v0.3.0` outputs through the linear pipeline to SDR surfaces; native HDR10 display output and the HDR Settings panel are deferred to `v0.3.1`.
+- **Truncated JPEG guard (BL-065)**: JPEG decoding validates complete iMCU rows; partially truncated frames with at least one complete row decode with a warning, complete frames missing EOI are accepted, and zero-row or malformed truncated streams return structured decode errors instead of mis-rendered images.
+
 ### Reading Modes, Interaction & Rendering
-- **GPU-accelerated viewport (`wgpu`)**: Lanczos3 / Bicubic resampling and background pre-decode prefetch pool.
+- **GPU-accelerated viewport (`wgpu`)**: linear Rgba16Float / Rgba8 offscreen pipeline with Lanczos3 / Bicubic resampling and background pre-decode prefetch pool.
 - **Viewport controls & transforms**: Fit-to-window (`0`), `1:1` actual size (`1`), cursor-anchored mouse wheel zoom, click-and-drag panning, 90°/180° rotation, horizontal/vertical flip, and fullscreen (`F11` / double-click, `Esc` to exit).
 - **Dual-Page reading mode**: `L→R` / `R→L` spread view, separate cover toggle (`cover_separate`), and page swap (`7`).
 - **Animation & Slideshow**: GIF / animated image playback bar (Play/Pause, speed controls, segmented progress bar) and slideshow mode with progress badge.
@@ -89,7 +96,8 @@
 - **Borderless adaptive shell**: 32px titlebar + 34px responsive menubar, Hide Chrome (`Space`), Mini Titlebar (`Alt+Enter`), and full-screen edge auto-show floating bottom bar (with lock & exit grace timer).
 - **Themes**: `System` (live OS appearance sync, default), `Dark` (`#202020`), and `Light` (`#f3f4f6`).
 - **Overlays & feedback**: Toggleable EXIF/file metadata corner overlay (`Tab`) with three round buttons (close, copy metadata, open Meta Information), top-right zoom percentage & boundary folder jump OSD (`↑`/`↓`), and context menu.
-- **Bilingual UI (Fluent)**: Built-in **English** and **简体中文** with `Auto` OS locale detection and instant runtime switching.
+- **Bilingual UI (Fluent)**: Built-in **English** and **简体中文** with `Auto` OS locale detection and instant runtime switching; `v0.3.0` adds complete entries for every new Image/Zoom panel control, OSD, MetaInfo color row and Monitor fallback note.
+- **Lazy modal entities & modular shell (`v0.3.0`)**: FileNavigator, Settings, MetaInfo and Update dialogs are lazily created child entities that release their caches on close and repaint locally (e.g. update progress ticks); `ViewSnapshot` is a compact grouped projection, and `shell.rs` / `shell_actions.rs` / `shell_effects.rs` / `chrome/menubar.rs` each stay within 700 lines.
 - **Application icon**: Transparent rounded RV-eye icon assets embedded across the Windows executable, taskbar, titlebar, and installer.
 - **Monochrome SVG icon set**: All chrome and dialog glyphs use embedded Lucide (ISC) outline SVGs tinted by the active Dark/Light palette, with an aligned menu quick bar and hover states.
 
@@ -107,11 +115,11 @@
 
 ## Roadmap (Planned Features)
 
-`v0.2.3` delivers bundled replaceable `LibRaw 0.22.3` out-of-process RAW decoding, `RawFirst` grouping, daily + 5 MiB × 14 log rotation, one-click sanitized diagnostics export, and structured bilingual error localization on top of `v0.2.2`. The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
+`v0.3.0` delivers the linear RGBA16F color/HDR pipeline (moxcms 0.8.2 ICC/cICP, SDR tone mapping), Image/Zoom panels with shortcuts and MetaInfo color fields, the BL-065 truncated JPEG guard, and architecture/UI lifecycle convergence (virtualized navigator, lazy modal entities, modular shell). The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
-| **`v0.3.0`** | Image Effects, Color & HDR | `Image` panel (interpolation selector, soften/sharpen, invert/gamma/brightness/grayscale/sepia, stretch small, fit W/H), `Zoom` panel (`Ctrl+K` lock, scroll lock), `lcms2` ICC & `HDR Settings` panel |
+| **`v0.3.1`** | Native HDR10 & HDR Settings | Native HDR10 (PQ) display output, per-display HDR capability/settings panel, and HDR-specific controls deferred under Option A |
 | **`v0.4.0`** | Archives & Webtoon | Direct archive viewing (ZIP/CBZ/7Z/RAR… + nested/passwords), Webtoon vertical scroll + floating Minimap, archive/folder sort options, optional archive associations |
 | **`v0.5.0`** | File Ops & Slideshow Polish | In-app context-menu quick icons, clipboard copy/paste, rename, reveal in Explorer, external editor (`Ctrl+E`), Slideshow intervals (`Ctrl+1~9`)/repeat/random/transitions |
 | **`v0.6.0`** | Batch Converter & CLI | Standalone `Image Conversion` dialog (queue, rotate/resize, checkerboard live preview & estimated size) + CLI batch pipeline & Explorer menu action |
@@ -124,8 +132,8 @@
 
 - **Requirements**: Windows 10 / Windows 11 (`x86_64`) with **Microsoft Visual C++ 2015–2022 Redistributable (x64)** (`VCRUNTIME140.dll`); setup detects missing runtime and guides you to Microsoft's official download page.
   - *Why dynamic CRT (`/MD`)?* Most Windows PCs already have it installed, and keeping `/MD` avoids cross-DLL heap conflicts with the MSVC runtime toolchain and any future out-of-process native plugin companion binaries.
-- **Installer** (`RookieView-v0.2.3-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall, and upgrades previous installations in place with config preserved. **Shell integration** tasks (enabled by default) add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate for 20 formats (47 extension aliases, including 19 camera RAW extensions); existing default associations are never taken over. The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
-- **Portable** (`RookieView-v0.2.3-win-x64.zip`): Unzip anywhere; ships with `portable.flag`, `rookieview-updater.exe`, `rv-codec-host.exe`, and `raw_r.dll` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries. (Note: `v0.2.2` portable users need a one-time manual download to `v0.2.3`; `v0.2.3+` portable updates seamlessly in-app.)
+- **Installer** (`RookieView-v0.3.0-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall, and upgrades previous installations in place with config preserved. **Shell integration** tasks (enabled by default) add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate for 20 formats (47 extension aliases, including 19 camera RAW extensions); existing default associations are never taken over. The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
+- **Portable** (`RookieView-v0.3.0-win-x64.zip`): Unzip anywhere; ships with `portable.flag`, `rookieview-updater.exe`, `rv-codec-host.exe`, and `raw_r.dll` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries. (Note: `v0.2.2` portable users need a one-time manual download to `v0.2.3` or later; `v0.2.3+` portable copies—including `v0.3.0`—update seamlessly in-app because no new executable binaries were added.)
 - **Scripted version check**: Use `rookieview-cli.exe --version`.
 
 Full directory layout, log redaction rules, and uninstall behavior: [docs/guides/installation-and-data.md](docs/guides/installation-and-data.md).

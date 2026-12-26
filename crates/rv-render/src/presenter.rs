@@ -7,6 +7,7 @@
 
 use rv_core::ImageError;
 
+use crate::effects::RenderEffects;
 use crate::validate_target_dimensions;
 use crate::wgpu_engine::{RenderScene, RenderedFrame, ViewportRenderSession};
 
@@ -52,6 +53,15 @@ impl OffscreenViewportPresenter {
     #[must_use]
     pub fn last_frame(&self) -> Option<&RenderedFrame> {
         self.last_frame.as_ref()
+    }
+
+    /// Render with explicit linear-light filters, adjustments, tone mapping and output seam.
+    pub fn render_frame_with_effects(
+        &mut self,
+        scene: &RenderScene<'_>,
+        effects: &RenderEffects,
+    ) -> Result<RenderedFrame, ImageError> {
+        self.session.render_frame_with_effects(scene, effects)
     }
 }
 

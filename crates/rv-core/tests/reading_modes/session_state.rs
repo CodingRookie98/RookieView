@@ -108,14 +108,14 @@ fn overlays_bookmarks_photo_folders_prefetch_and_update_state_work() {
 
     // Overlays.
     session.dispatch(Command::ToggleExifOverlay);
-    assert_eq!(session.snapshot().overlay, OverlayState::Exif);
+    assert_eq!(session.snapshot().chrome.overlay, OverlayState::Exif);
     session.dispatch(Command::OpenContextMenu { x: 12.0, y: 34.0 });
     assert_eq!(
-        session.snapshot().overlay,
+        session.snapshot().chrome.overlay,
         OverlayState::ContextMenu { x: 12.0, y: 34.0 }
     );
     session.dispatch(Command::CloseOverlays);
-    assert_eq!(session.snapshot().overlay, OverlayState::None);
+    assert_eq!(session.snapshot().chrome.overlay, OverlayState::None);
 
     // Bookmarks & Photo folders.
     let bm_effects = session.dispatch(Command::AddBookmark);
@@ -151,7 +151,7 @@ fn overlays_bookmarks_photo_folders_prefetch_and_update_state_work() {
         session.dispatch(Command::ToggleAlwaysOnTop),
         vec![Effect::SetAlwaysOnTop(true)]
     );
-    assert!(session.snapshot().always_on_top);
+    assert!(session.snapshot().chrome.always_on_top);
     assert_eq!(
         session.dispatch(Command::NavNextFolder),
         vec![Effect::OpenSiblingFolder { next: true }]
@@ -166,7 +166,7 @@ fn overlays_bookmarks_photo_folders_prefetch_and_update_state_work() {
             .is_empty()
     );
     assert_eq!(
-        session.snapshot().resample_filter,
+        session.snapshot().config.resample_filter,
         ResampleFilterKind::Bilinear
     );
 
@@ -174,7 +174,7 @@ fn overlays_bookmarks_photo_folders_prefetch_and_update_state_work() {
         session.dispatch(Command::CheckForUpdates { manual: true }),
         vec![Effect::FetchUpdateManifest { manual: true }]
     );
-    assert_eq!(session.snapshot().update_state, &UpdateState::Checking);
+    assert_eq!(session.snapshot().update.state, &UpdateState::Checking);
     session.on_update_state(UpdateState::Available(UpdateInfo {
         version: "0.2.0".into(),
         channel: UpdateChannel::Stable,
@@ -182,9 +182,9 @@ fn overlays_bookmarks_photo_folders_prefetch_and_update_state_work() {
         assets: BTreeMap::new(),
         notes: None,
     }));
-    assert!(!session.snapshot().update_notice_dismissed);
+    assert!(!session.snapshot().update.notice_dismissed);
     session.dispatch(Command::DismissUpdateNotice);
-    assert!(session.snapshot().update_notice_dismissed);
+    assert!(session.snapshot().update.notice_dismissed);
 }
 
 #[test]
@@ -205,11 +205,11 @@ fn snapshot_exposes_folder_files_secondary_metadata_and_open_paths() {
         AppConfig::default(),
     );
     let snap = session.snapshot();
-    assert_eq!(snap.folder_name.as_deref(), Some("MangaVol1"));
-    assert_eq!(snap.current_path, Some(p1.as_path()));
-    assert_eq!(snap.files.len(), 2);
-    assert_eq!(snap.current_index, Some(0));
-    assert!(snap.exif_visible);
+    assert_eq!(snap.document.folder_name.as_deref(), Some("MangaVol1"));
+    assert_eq!(snap.document.current_path, Some(p1.as_path()));
+    assert_eq!(snap.document.files.len(), 2);
+    assert_eq!(snap.document.current_index, Some(0));
+    assert!(snap.chrome.exif_visible);
 
     // Dual-page mode emits secondary metadata request and keeps secondary metadata on snapshot.
     let dual_effects = session.dispatch(Command::SetReadingMode(ReadingMode::DualLtr {
@@ -229,19 +229,25 @@ fn snapshot_exposes_folder_files_secondary_metadata_and_open_paths() {
     };
     assert!(session.on_metadata(meta_ids[1], sec_meta));
     let snap2 = session.snapshot();
-    assert_eq!(snap2.secondary_file_name.as_deref(), Some("002.png"));
     assert_eq!(
-        snap2.secondary_metadata.map(|m| m.file_name.as_str()),
+        snap2.document.secondary_file_name.as_deref(),
+        Some("002.png")
+    );
+    assert_eq!(
+        snap2
+            .document
+            .secondary_metadata
+            .map(|m| m.file_name.as_str()),
         Some("002.png")
     );
 
     // OpenContextMenu / CloseOverlays do not clobber independent exif_visible state.
     session.dispatch(Command::OpenContextMenu { x: 1.0, y: 2.0 });
-    assert!(session.snapshot().exif_visible);
+    assert!(session.snapshot().chrome.exif_visible);
     session.dispatch(Command::CloseOverlays);
-    assert!(session.snapshot().exif_visible);
+    assert!(session.snapshot().chrome.exif_visible);
     session.dispatch(Command::ToggleExifOverlay);
-    assert!(!session.snapshot().exif_visible);
+    assert!(!session.snapshot().chrome.exif_visible);
 
     // OpenPaths opens multi-file list cleanly.
     let open_effects = session.dispatch(Command::OpenPaths(vec![p2, p1]));
@@ -250,6 +256,9 @@ fn snapshot_exposes_folder_files_secondary_metadata_and_open_paths() {
             .iter()
             .any(|e| matches!(e, Effect::Decode { .. }))
     );
-    assert_eq!(session.snapshot().file_name.as_deref(), Some("002.png"));
+    assert_eq!(
+        session.snapshot().document.file_name.as_deref(),
+        Some("002.png")
+    );
     assert_eq!(session.snapshot().position, Some((1, 2)));
 }

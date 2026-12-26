@@ -182,12 +182,12 @@ mod tests {
     impl ImageDecoder for SpyDecoder {
         fn decode_path(&self, _path: &Path) -> Result<DecodedImage, ImageError> {
             self.path_calls.fetch_add(1, Ordering::SeqCst);
-            Ok(DecodedImage {
-                width: 1,
-                height: 1,
-                rgba8: vec![1, 2, 3, 4],
-                format: FormatKind::Png,
-            })
+            Ok(DecodedImage::from_rgba8(
+                1,
+                1,
+                vec![1, 2, 3, 4],
+                FormatKind::Png,
+            ))
         }
 
         fn decode_bytes(
@@ -196,12 +196,12 @@ mod tests {
             declared: Option<FormatKind>,
         ) -> Result<DecodedImage, ImageError> {
             self.bytes_calls.fetch_add(1, Ordering::SeqCst);
-            Ok(DecodedImage {
-                width: 1,
-                height: 1,
-                rgba8: vec![1, 2, 3, 4],
-                format: declared.unwrap_or(FormatKind::Png),
-            })
+            Ok(DecodedImage::from_rgba8(
+                1,
+                1,
+                vec![1, 2, 3, 4],
+                declared.unwrap_or(FormatKind::Png),
+            ))
         }
     }
 

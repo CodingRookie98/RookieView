@@ -1,0 +1,42 @@
+{
+  "version": "0.3.0",
+  "published_at": "2026-12-26T00:00:00Z",
+  "en": {
+    "added": [
+      "New Image and Zoom top-bar panels: persisted spatial Filter (None / Soften / Soften + Sharpen), session-only Color Effects & Adjustments (Invert, Normal / Grayscale / Sepia, Brightness / Contrast / Saturation / Gamma step controls with clickable progress tracks, one-click Reset Adjustments and a non-default indicator dot on the Image button), persisted 3-way ICC Mode (Off / sRGB / Monitor with a safe sRGB-fallback note), HDR-to-SDR Tone Map (BT.2408 / Reinhard / Clip) and Exposure EV; the Zoom panel adds -1% / +1% fine steps, 25% / 50% / 100% / 150% / 200% / 400% presets, quick Fit / Fit Width / Fit Height switches, Fix zoom level (Ctrl+K) and Fix scroll position toggles.",
+      "Linear RGBA16F color pipeline built on moxcms 0.8.2 with ICC and cICP support: HDR (Radiance HDR, OpenEXR), 10-bit HDR AVIF, high-bit-depth / float JPEG XL and cICP HDR PNG sources render directly through a linear Rgba16Float GPU pipeline with accurate sRGB transfer curves, unclamped high-quality resampling, spatial filters, color adjustments, exposure EV and BT.2408 / Reinhard / Clip SDR tone mapping; embedded color metadata (ICC and cICP / cLLI / mDCV) is extracted from PNG, JPEG, WebP, TIFF, GIF, JPEG XL and AVIF.",
+      "ICC color management modes Off / sRGB / Monitor with a 4 MiB profile cap, panic-isolated profile parsing and fail-closed sRGB fallback when a monitor or embedded ICC profile is missing or malformed; on Windows the active monitor ICC profile is discovered through GetICMProfileW and reported in diagnostics with strict path redaction. Thumbnails, prefetch and geometric transforms preserve Rgba16F pixels, and Monitor mode applies the active display profile to thumbnails.",
+      "Ctrl+Shift+I cycles the ICC color-management mode with a localized on-screen display, and Ctrl+K toggles Fix zoom level with a localized on-screen display. The Meta Information dialog now reports the actual decoded pixel format (RGBA8 / RGBA16F Linear), a color-space / ICC summary (such as Display P3 (ICC), Rec.2020 PQ (cICP), Linear Rec.709 (HDR) or sRGB), the active ICC mode, and MaxCLL / MaxFALL when present; all new panel, OSD and dialog strings ship in English and Simplified Chinese.",
+      "Architecture and UI lifecycle convergence: File Navigator uses gpui::uniform_list virtual scrolling for large folders, FileNavigator / Settings / MetaInfo / Update dialogs are lazily created child entities that release caches on close and repaint locally, shell modules are split under the 700-line budget, and ViewSnapshot exposes a compact grouped projection while preserving existing viewer behavior."
+    ],
+    "changed": [
+      "Bumped workspace and Windows installer version from 0.2.3 to 0.3.0. AppConfig adds persisted image_filter, color_management_mode and tone_map_operator preferences; v0.2.3 config files load losslessly with sensible defaults (None / sRGB / BT.2408) and unknown JSON keys are preserved. Visual color adjustments and zoom/scroll locks remain session-only, are never written to config.json, and reset on application exit.",
+      "Diagnostics summary.txt and config-sanitized.json now report the active color-management mode, image filter, tone-map operator and monitor ICC availability while redacting raw ICC paths.",
+      "moxcms 0.8.2 and zune-jpeg 0.5.17 are declared as explicit workspace dependencies for rv-image (both were already locked; zero new third-party crates). Native HDR10 display output and the HDR Settings panel are intentionally deferred to v0.3.1 under Option A; v0.3.0 renders through the linear pipeline to SDR surfaces."
+    ],
+    "fixed": [
+      "Bitstream-exact truncated JPEG guard (BL-065): JPEG decoding now validates complete iMCU rows before rendering. A missing EOI is tolerated only when the frame is fully decoded or at least one complete row is available (partial frames are decoded with a warning), while zero complete rows or malformed truncated streams return a structured decode error instead of a broken or mis-rendered image.",
+      "Embedded and monitor ICC profiles are size-capped and validated before use; missing, oversized or corrupt profiles now fall back safely to sRGB without crashing or leaking raw filesystem paths into logs and diagnostics.",
+      "±1% fine zoom steps are clamped to the shared 5%–12000% range, and Fix zoom level / Fix scroll position preserve the previous zoom and pan offset across page changes while clamping the offset to the new image's legal bounds."
+    ]
+  },
+  "zh-CN": {
+    "added": [
+      "新增顶栏「图像 / Image」与「缩放 / Zoom」高级面板：持久化图像滤镜（无 / 柔化 / 柔化并锐化）、会话级色彩效果与精细调整（反相，原色 / 灰度 / 棕褐，亮度 / 对比度 / 饱和度 / 伽马步进控制与可点击进度条，一键「重置色彩调整」及「图像」按钮非默认指示点）、持久化三档 ICC 色彩管理模式（关闭 / sRGB / 显示器，选择显示器时提示不可用将安全回退 sRGB）、HDR→SDR 色调映射（BT.2408 / Reinhard / 裁切）与曝光 EV；缩放面板新增 -1% / +1% 精细步进、25% / 50% / 100% / 150% / 200% / 400% 快捷倍率、适应窗口 / 适应宽度 / 适应高度快速切换、固定缩放级别（Ctrl+K）与固定滚动位置。",
+      "基于 moxcms 0.8.2 的线性 RGBA16F 色彩管线与 ICC / cICP 支持：HDR（Radiance HDR、OpenEXR）、10 位 HDR AVIF、高位深 / 浮点 JPEG XL 与 cICP HDR PNG 直接通过线性 Rgba16Float GPU 管线渲染，提供精确 sRGB 传递曲线、高质量重采样、空间滤镜、色彩调整、曝光 EV 及 BT.2408 / Reinhard / 裁切 SDR 色调映射；可从 PNG、JPEG、WebP、TIFF、GIF、JPEG XL 与 AVIF 提取嵌入式色彩元数据（ICC 及 cICP / cLLI / mDCV）。",
+      "ICC 色彩管理支持关闭 / sRGB / 显示器三档，嵌入与显示器 ICC 配置均设 4 MiB 上限、解析 panic 隔离，并在配置缺失或损坏时安全回退 sRGB；Windows 通过 GetICMProfileW 查询当前显示器 ICC 配置，诊断信息中的路径严格脱敏。缩略图、预取与几何变换完整保留 Rgba16F 像素，显示器模式还会将当前屏幕配置应用于缩略图。",
+      "快捷键 Ctrl+Shift+I 循环切换 ICC 色彩管理模式并显示本地化 OSD，Ctrl+K 切换固定缩放级别并显示本地化 OSD。「元信息」弹窗新增实际解码像素格式（RGBA8 / RGBA16F Linear）、色彩空间 / ICC 摘要（如 Display P3 (ICC)、Rec.2020 PQ (cICP)、Linear Rec.709 (HDR) 或 sRGB）、当前 ICC 模式，以及存在时的 MaxCLL / MaxFALL；所有新增面板、OSD 与弹窗文案均提供英文与简体中文 Fluent 条目。",
+      "架构与界面生命周期收敛：文件导航器采用 gpui::uniform_list 实现大目录虚拟滚动，FileNavigator / Settings / MetaInfo / Update 弹窗改为按需创建的懒加载子 Entity，关闭即释放缓存并仅局部重绘；shell 相关模块拆分并守住 700 行上限，ViewSnapshot 收敛为紧凑分组投影同时保持既有浏览行为。"
+    ],
+    "changed": [
+      "工作区与 Windows 安装器版本由 0.2.3 升至 0.3.0。AppConfig 新增持久化字段 image_filter、color_management_mode 与 tone_map_operator；v0.2.3 旧配置文件可无损加载并取合理默认值（无 / sRGB / BT.2408），未知 JSON 字段继续保留。视觉色彩调整及缩放/滚动锁定仅会话内保持，绝不写入 config.json，关闭应用自动归零。",
+      "诊断包 summary.txt 与 config-sanitized.json 新增当前色彩管理模式、图像滤镜、色调映射算法及显示器 ICC 可用性，并对原始 ICC 路径严格脱敏。",
+      "moxcms 0.8.2 与 zune-jpeg 0.5.17 作为 rv-image 的显式工作区依赖固化（两者均已在锁定清单中，未引入新的第三方 crate）。按方案 A，原生 HDR10 输出与 HDR Settings 面板延后至 v0.3.1；v0.3.0 通过线性管线输出至 SDR 表面。"
+    ],
+    "fixed": [
+      "BL-065 位流精确的截断 JPEG 防护：JPEG 解码现按完整 iMCU 行校验。仅在整帧已解码或至少存在一整行完整数据时容忍缺少 EOI（部分截断帧会解码并记录警告）；零完整行或畸形截断流将返回结构化解码错误，避免显示损坏或误渲染的图像。",
+      "嵌入与显示器 ICC 配置在使用前均经过大小限制与有效性校验；缺失、超大或损坏的配置会安全回退至 sRGB，不崩溃且不在日志与诊断包中泄露原始文件系统路径。",
+      "±1% 精细缩放步进统一钳制在 5%–12000% 范围；固定缩放级别与固定滚动位置在翻页时保留上一张的缩放倍率与平移偏移，并将偏移自动钳制到新图的合法边界内。"
+    ]
+  }
+}

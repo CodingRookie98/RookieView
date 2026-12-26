@@ -7,14 +7,16 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rv_core::{
-    AppConfig, DeleteMode, EscAction, GroupingPreference, InputProfile, LanguagePreference,
-    NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel, UpdateMode,
+    AppConfig, ColorManagementMode, DeleteMode, EscAction, GroupingPreference, ImageFilterKind,
+    InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind, ThemePreference,
+    ToneMapOperator, UpdateChannel, UpdateMode,
 };
 use serde::Serialize;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 use super::format_utc_timestamp;
+use crate::platform::display_icc::MonitorIccProfile;
 
 const MAX_ROOKIEVIEW_LOG_FILES: usize = 14;
 const MAX_CRASH_LOG_FILES: usize = 10;
@@ -31,6 +33,7 @@ pub struct DiagnosticsExportRequest {
     pub gpu_backend: String,
     pub libraw_status: String,
     pub config: AppConfig,
+    pub monitor_icc: MonitorIccProfile,
 }
 
 #[derive(Serialize)]
@@ -53,6 +56,11 @@ struct SanitizedConfigSummary<'a> {
     group_paired_files: bool,
     grouping_preference: &'static str,
     photo_folders_count: usize,
+    image_filter: &'static str,
+    color_management_mode: &'static str,
+    tone_map_operator: &'static str,
+    monitor_icc_available: bool,
+    monitor_icc_status: &'static str,
 }
 
 /// Export a sanitized local diagnostics `.zip` archive into `req.logs_dir`.
@@ -95,7 +103,7 @@ fn write_diagnostics_zip(file: File, req: &DiagnosticsExportRequest) -> io::Resu
         .map_err(io::Error::other)?;
     writer.write_all(summary.as_bytes())?;
 
-    let sanitized_cfg = build_sanitized_config(&req.config);
+    let sanitized_cfg = build_sanitized_config(&req.config, &req.monitor_icc);
     let cfg_json = serde_json::to_vec_pretty(&sanitized_cfg)
         .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
     writer
@@ -240,6 +248,19 @@ fn build_summary_text(req: &DiagnosticsExportRequest) -> String {
     out.push_str(&format!("GPU Backend: {}\n", req.gpu_backend));
     out.push_str(&format!("LibRaw Status: {}\n", req.libraw_status));
     out.push_str(&format!(
+        "Color Management Mode: {}\n",
+        format_color_management_mode(req.config.color_management_mode)
+    ));
+    out.push_str(&format!(
+        "Image Filter: {}\n",
+        format_image_filter(req.config.image_filter)
+    ));
+    out.push_str(&format!(
+        "Tone Map Operator: {}\n",
+        format_tone_map_operator(req.config.tone_map_operator)
+    ));
+    out.push_str(&format!("{}\n", req.monitor_icc.diagnostics_line()));
+    out.push_str(&format!(
         "Cache Budgets (MiB): gpu_tile={}, prefetch={}\n",
         req.config.gpu_tile_budget_mib, req.config.prefetch_budget_mib
     ));
@@ -247,7 +268,10 @@ fn build_summary_text(req: &DiagnosticsExportRequest) -> String {
     out
 }
 
-fn build_sanitized_config(cfg: &AppConfig) -> SanitizedConfigSummary<'_> {
+fn build_sanitized_config<'a>(
+    cfg: &'a AppConfig,
+    monitor_icc: &MonitorIccProfile,
+) -> SanitizedConfigSummary<'a> {
     SanitizedConfigSummary {
         input_profile: match cfg.input_profile {
             InputProfile::BandiViewDefault => "bandi_view_default",
@@ -295,6 +319,35 @@ fn build_sanitized_config(cfg: &AppConfig) -> SanitizedConfigSummary<'_> {
             GroupingPreference::RawFirst => "raw_first",
         },
         photo_folders_count: cfg.photo_folders.len(),
+        image_filter: format_image_filter(cfg.image_filter),
+        color_management_mode: format_color_management_mode(cfg.color_management_mode),
+        tone_map_operator: format_tone_map_operator(cfg.tone_map_operator),
+        monitor_icc_available: monitor_icc.available(),
+        monitor_icc_status: monitor_icc.state().as_str(),
+    }
+}
+
+fn format_color_management_mode(mode: ColorManagementMode) -> &'static str {
+    match mode {
+        ColorManagementMode::Off => "off",
+        ColorManagementMode::Srgb => "srgb",
+        ColorManagementMode::Monitor => "monitor",
+    }
+}
+
+fn format_image_filter(filter: ImageFilterKind) -> &'static str {
+    match filter {
+        ImageFilterKind::None => "none",
+        ImageFilterKind::Soften => "soften",
+        ImageFilterKind::SoftenAndSharpen => "soften_and_sharpen",
+    }
+}
+
+fn format_tone_map_operator(operator: ToneMapOperator) -> &'static str {
+    match operator {
+        ToneMapOperator::Bt2408 => "bt2408",
+        ToneMapOperator::Reinhard => "reinhard",
+        ToneMapOperator::Clip => "clip",
     }
 }
 
@@ -375,4 +428,106 @@ fn append_part_suffix(path: &Path) -> PathBuf {
     let mut os = path.as_os_str().to_os_string();
     os.push(".part");
     PathBuf::from(os)
+}
+
+#[cfg(test)]
+mod diagnostics_color_tests {
+    use super::*;
+    use crate::platform::display_icc::{MonitorIccProfile, MonitorIccState};
+
+    fn request_with_profile(profile: MonitorIccProfile) -> DiagnosticsExportRequest {
+        DiagnosticsExportRequest {
+            logs_dir: std::env::temp_dir().join("rv-diagnostics-color-unit-logs"),
+            app_version: "0.3.0".to_owned(),
+            os_arch: "windows/x86_64".to_owned(),
+            is_portable: false,
+            gpu_backend: "vulkan".to_owned(),
+            libraw_status: "unavailable".to_owned(),
+            config: AppConfig {
+                image_filter: ImageFilterKind::SoftenAndSharpen,
+                color_management_mode: ColorManagementMode::Monitor,
+                tone_map_operator: ToneMapOperator::Reinhard,
+                photo_folders: vec![PathBuf::from(
+                    "C:/Users/SECRET_COLOR_USER/Pictures/PrivateAlbum",
+                )],
+                ..AppConfig::default()
+            },
+            monitor_icc: profile,
+        }
+    }
+
+    #[test]
+    fn summary_reports_color_mode_filter_tone_map_and_redacted_monitor_icc_path() {
+        let dir = std::env::temp_dir().join(format!("RV_SECRET_ICC_UNIT_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|error| panic!("create dir: {error}"));
+        let path = dir.join("secret_calibrated_display.icc");
+        let bytes = moxcms::ColorProfile::new_display_p3()
+            .encode()
+            .unwrap_or_else(|error| panic!("encode P3: {error}"));
+        std::fs::write(&path, &bytes).unwrap_or_else(|error| panic!("write ICC: {error}"));
+        let profile = MonitorIccProfile::load_file(&path);
+        assert_eq!(profile.state(), MonitorIccState::Available);
+
+        let req = request_with_profile(profile);
+        let summary = build_summary_text(&req);
+        assert!(
+            summary.contains("Color Management Mode: monitor"),
+            "{summary}"
+        );
+        assert!(
+            summary.contains("Image Filter: soften_and_sharpen"),
+            "{summary}"
+        );
+        assert!(summary.contains("Tone Map Operator: reinhard"), "{summary}");
+        assert!(summary.contains("Monitor ICC: available"), "{summary}");
+        assert!(summary.contains("<redacted>.icc"), "{summary}");
+        assert!(summary.contains("Display P3"), "{summary}");
+        assert!(!summary.contains("RV_SECRET_ICC_UNIT"), "{summary}");
+        assert!(!summary.contains("secret_calibrated_display"), "{summary}");
+        assert!(!summary.contains("SECRET_COLOR_USER"), "{summary}");
+
+        let sanitized = build_sanitized_config(&req.config, &req.monitor_icc);
+        let json = serde_json::to_value(&sanitized).unwrap_or_else(|error| panic!("json: {error}"));
+        assert_eq!(json["color_management_mode"], "monitor");
+        assert_eq!(json["image_filter"], "soften_and_sharpen");
+        assert_eq!(json["tone_map_operator"], "reinhard");
+        assert_eq!(json["monitor_icc_available"], true);
+        assert_eq!(json["monitor_icc_status"], "available");
+        let json_text = json.to_string();
+        assert!(!json_text.contains("RV_SECRET_ICC_UNIT"));
+        assert!(!json_text.contains("secret_calibrated_display"));
+
+        // Session-only ImageAdjustments are never part of the sanitized config summary.
+        for forbidden in [
+            "\"adjustments\"",
+            "\"brightness\"",
+            "\"contrast\"",
+            "\"saturation\"",
+            "\"gamma\"",
+            "\"exposure_ev\"",
+            "\"invert\"",
+            "\"color_effect\"",
+        ] {
+            assert!(
+                !json_text.contains(forbidden),
+                "unexpected session field {forbidden}"
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn summary_reports_missing_and_unsupported_monitor_icc_without_paths() {
+        let missing = MonitorIccProfile::load_file(Path::new(
+            "/home/SECRET_COLOR_USER/ICC/missing_display.icc",
+        ));
+        let summary = build_summary_text(&request_with_profile(missing));
+        assert!(summary.contains("Monitor ICC: missing"), "{summary}");
+        assert!(!summary.contains("SECRET_COLOR_USER"), "{summary}");
+        assert!(!summary.contains("missing_display"), "{summary}");
+
+        let unsupported = MonitorIccProfile::unavailable(MonitorIccState::Unsupported);
+        let summary = build_summary_text(&request_with_profile(unsupported));
+        assert!(summary.contains("Monitor ICC: unsupported"), "{summary}");
+    }
 }

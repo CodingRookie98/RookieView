@@ -78,12 +78,12 @@ pub fn rgba_response_to_decoded_image(resp: HostResponse) -> Result<DecodedImage
             resp.data.len()
         )));
     }
-    Ok(DecodedImage {
-        width: resp.width,
-        height: resp.height,
-        rgba8: resp.data,
-        format: FormatKind::Raw,
-    })
+    Ok(DecodedImage::from_rgba8(
+        resp.width,
+        resp.height,
+        resp.data,
+        FormatKind::Raw,
+    ))
 }
 
 /// [`ImageDecoder`] decorator routing [`FormatKind::Raw`] to isolated `rv-codec-host`

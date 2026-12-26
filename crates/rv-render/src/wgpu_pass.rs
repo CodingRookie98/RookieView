@@ -6,7 +6,9 @@ use bytemuck::{Pod, Zeroable};
 use rv_core::{ImageError, ResampleFilterKind};
 
 use crate::d4::{d4_disp_to_src, d4_src_to_disp, encode_d4, encode_filter};
+use crate::effects::{RenderEffects, TileEffectUniforms};
 use crate::tile_cache::{TileRect, mip_dimensions};
+use crate::tile_source::TilePixelFormat;
 use crate::wgpu_engine::{PageLayer, RenderScene, WgpuGpuContext};
 
 #[repr(C)]
@@ -15,6 +17,7 @@ pub(crate) struct TileUniforms {
     ndc_rect: [f32; 4],
     params: [f32; 4],
     extra: [f32; 4],
+    effects: TileEffectUniforms,
 }
 
 pub(crate) struct GpuTile {
@@ -22,6 +25,7 @@ pub(crate) struct GpuTile {
     pub(crate) view: wgpu::TextureView,
     pub(crate) width: u32,
     pub(crate) height: u32,
+    pub(crate) format: TilePixelFormat,
 }
 
 pub(crate) struct OffscreenTarget {
@@ -146,6 +150,7 @@ pub(crate) fn compute_page_visibility(
 pub(crate) fn build_tile_draw_call(
     gpu: &WgpuGpuContext,
     scene: &RenderScene<'_>,
+    effects: &RenderEffects,
     page: &PageLayer<'_>,
     vis: &PageVisibility,
     rect: TileRect,
@@ -166,6 +171,8 @@ pub(crate) fn build_tile_draw_call(
 
     let vw = scene.viewport_width as f32;
     let vh = scene.viewport_height as f32;
+    let source_is_hdr = page.source.color_info().is_hdr;
+    let source_is_float = gpu_tile.format == TilePixelFormat::Rgba16Float;
     let uniforms = TileUniforms {
         ndc_rect: [
             (px_x0 / vw) * 2.0 - 1.0,
@@ -189,6 +196,7 @@ pub(crate) fn build_tile_draw_call(
             0.0,
             0.0,
         ],
+        effects: TileEffectUniforms::from_effects(effects, source_is_hdr, source_is_float),
     };
 
     let ubuf = gpu.device.create_buffer(&wgpu::BufferDescriptor {

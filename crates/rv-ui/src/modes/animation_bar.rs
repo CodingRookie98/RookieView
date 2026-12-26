@@ -104,17 +104,17 @@ pub fn render_animation_bar(
     palette: &ThemePalette,
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
-    if !should_show_animation_bar(snap.animation) {
+    if !should_show_animation_bar(snap.playback.animation) {
         return None;
     }
 
-    let segments = animation_progress_segments(snap.animation);
-    let play_glyph = if snap.animation.playing {
+    let segments = animation_progress_segments(snap.playback.animation);
+    let play_glyph = if snap.playback.animation.playing {
         UiIcon::Pause
     } else {
         UiIcon::Play
     };
-    let frame_label: SharedString = animation_frame_label(snap.animation).into();
+    let frame_label: SharedString = animation_frame_label(snap.playback.animation).into();
 
     let progress_row = div()
         .id("rv-anim-progress-track")

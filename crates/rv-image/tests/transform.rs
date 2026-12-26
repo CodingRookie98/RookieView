@@ -4,7 +4,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 use rv_core::{DecodedImage, FormatKind, ImageDecoder, ImageError, ImageTransform};
-use rv_image::{DefaultDecoder, transform_decoded, transform_rgba8};
+use rv_image::{DefaultDecoder, transform_decoded, transform_rgba8, transform_rgba16f};
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const GREEN: [u8; 4] = [0, 255, 0, 255];
@@ -229,10 +229,10 @@ mod transform_decoded_tests {
 
     #[test]
     fn transform_decoded_updates_dimensions_pixels_and_preserves_format() {
-        let image = DecodedImage {
-            width: 3,
-            height: 2,
-            rgba8: rgba(&[
+        let image = DecodedImage::from_rgba8(
+            3,
+            2,
+            rgba(&[
                 [1, 0, 0, 255],
                 [2, 0, 0, 255],
                 [3, 0, 0, 255],
@@ -240,8 +240,8 @@ mod transform_decoded_tests {
                 [5, 0, 0, 255],
                 [6, 0, 0, 255],
             ]),
-            format: FormatKind::Png,
-        };
+            FormatKind::Png,
+        );
         let mut transform = ImageTransform::new();
         transform.flip_horizontal().rotate_cw();
 
@@ -251,32 +251,63 @@ mod transform_decoded_tests {
         assert_eq!(out.height, 3);
         assert_eq!(out.format, FormatKind::Png);
         assert_eq!(
-            out.rgba8,
-            rgba(&[
+            out.as_rgba8().map(<[u8]>::to_vec),
+            Some(rgba(&[
                 [6, 0, 0, 255],
                 [3, 0, 0, 255],
                 [5, 0, 0, 255],
                 [2, 0, 0, 255],
                 [4, 0, 0, 255],
                 [1, 0, 0, 255],
-            ])
+            ]))
         );
     }
 
     #[test]
     fn transform_decoded_returns_decode_error_on_corrupt_buffer_length() {
-        let image = DecodedImage {
-            width: 2,
-            height: 2,
-            rgba8: vec![0u8; 4],
-            format: FormatKind::Bmp,
-        };
+        let image = DecodedImage::from_rgba8(2, 2, vec![0u8; 4], FormatKind::Bmp);
         let err = transform_decoded(&image, ImageTransform::new())
             .expect_err("mismatched rgba8 length must fail");
         assert!(
             matches!(err, ImageError::Decode(_)),
             "expected ImageError::Decode, got {err:?}"
         );
+    }
+
+    #[test]
+    fn transform_decoded_preserves_rgba16f_variant_color_info_and_words() {
+        use rv_core::{ColorInfo, ColorPrimaries, HdrMetadata, TransferFunction};
+
+        let color = ColorInfo {
+            primaries: ColorPrimaries::DisplayP3,
+            transfer: TransferFunction::Pq,
+            is_hdr: true,
+            hdr_metadata: Some(HdrMetadata {
+                max_cll: Some(1000),
+                ..HdrMetadata::default()
+            }),
+            icc_profile: None,
+            icc_description: None,
+        };
+        let words = vec![0x3c00, 0, 0, 0x3c00, 0x3800, 0, 0, 0x3c00];
+        let image =
+            DecodedImage::from_rgba16f(2, 1, words, FormatKind::Hdr).with_color(color.clone());
+        let mut transform = ImageTransform::new();
+        transform.rotate_cw();
+        let out = transform_decoded(&image, transform).expect("rgba16f transforms");
+        assert_eq!((out.width, out.height), (1, 2));
+        assert_eq!(out.format, FormatKind::Hdr);
+        assert_eq!(out.color, color);
+        assert_eq!(out.byte_len(), 16);
+        assert!(out.as_rgba8().is_none());
+        assert_eq!(
+            out.as_rgba16f(),
+            Some([0x3c00, 0, 0, 0x3c00, 0x3800, 0, 0, 0x3c00].as_slice())
+        );
+        let (w, h, rotated) = transform_rgba16f(transform, 1, 2, out.as_rgba16f().unwrap_or(&[]))
+            .expect("2x3 rgba16f transforms back");
+        assert_eq!((w, h), (2, 1));
+        assert_eq!(rotated, vec![0x3800, 0, 0, 0x3c00, 0x3c00, 0, 0, 0x3c00]);
     }
 }
 
@@ -299,7 +330,10 @@ mod default_decoder_tests {
             .expect("decode PNG with declared format");
         assert_eq!((decoded.width, decoded.height), (2, 1));
         assert_eq!(decoded.format, FormatKind::Png);
-        assert_eq!(&decoded.rgba8[..4], &[10, 20, 30, 255]);
+        assert_eq!(
+            decoded.as_rgba8().map(|pixels| &pixels[..4]),
+            Some(&[10, 20, 30, 255][..])
+        );
 
         let sniffed = decoder
             .decode_bytes(buf.get_ref(), None)

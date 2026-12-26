@@ -21,17 +21,18 @@ pub fn format_window_title_localized(
         return tr.t_args("error-window-title", &[("error", FluentValue::from(error))]);
     }
 
-    let pos = match snapshot.reading_mode {
+    let pos = match snapshot.document.reading_mode {
         ReadingMode::Single => snapshot.position,
         ReadingMode::DualLtr { .. } | ReadingMode::DualRtl { .. } => snapshot
+            .document
             .spread_group_index
-            .map(|idx| (idx + 1, snapshot.spread_group_count))
-            .or(snapshot.spread_position)
+            .map(|idx| (idx + 1, snapshot.document.spread_group_count))
+            .or(snapshot.document.spread_position)
             .or(snapshot.position),
     };
 
-    if let (Some(name), Some((index, total))) = (snapshot.file_name.as_deref(), pos) {
-        return match snapshot.folder_name.as_deref() {
+    if let (Some(name), Some((index, total))) = (snapshot.document.file_name.as_deref(), pos) {
+        return match snapshot.document.folder_name.as_deref() {
             Some(folder) if !folder.is_empty() => {
                 format!("{folder} › {name} [{index}/{total}] — RookieView {version}")
             }
@@ -62,12 +63,12 @@ mod tests {
         let Effect::Decode { id, .. } = effects[0] else {
             panic!("expected decode effect");
         };
-        let image = Arc::new(DecodedImage {
-            width: 640,
-            height: 480,
-            rgba8: vec![0; 640 * 480 * 4],
-            format: FormatKind::Png,
-        });
+        let image = Arc::new(DecodedImage::from_rgba8(
+            640,
+            480,
+            vec![0; 640 * 480 * 4],
+            FormatKind::Png,
+        ));
         assert!(session.on_decoded(id, Ok(image)));
         session.dispatch(Command::ViewZoomTo(2.0));
 

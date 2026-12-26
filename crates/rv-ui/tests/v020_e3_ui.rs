@@ -247,7 +247,7 @@ fn meta_information_tolerates_missing_metadata_and_invalid_gps() {
     // No extracted metadata at all: rows remain structured and display the placeholder.
     let session = session_with_metadata(None);
     let snap = session.snapshot();
-    assert!(snap.metadata.is_none());
+    assert!(snap.document.metadata.is_none());
     let sections = build_meta_information(&snap, &tr);
     assert_eq!(sections.len(), 4);
     assert_eq!(

@@ -164,7 +164,7 @@ impl PoolState {
             return self.enqueue_retry(path);
         }
         self.retry_counts.remove(&path);
-        let bytes = image.rgba8.len();
+        let bytes = image.byte_len();
         if bytes > self.budget_bytes || self.budget_bytes == 0 {
             return false;
         }
@@ -489,12 +489,12 @@ mod tests {
     }
 
     fn test_image() -> Arc<DecodedImage> {
-        Arc::new(DecodedImage {
-            width: 1,
-            height: 1,
-            rgba8: vec![0, 0, 0, 255],
-            format: FormatKind::Png,
-        })
+        Arc::new(DecodedImage::from_rgba8(
+            1,
+            1,
+            vec![0, 0, 0, 255],
+            FormatKind::Png,
+        ))
     }
 
     #[test]

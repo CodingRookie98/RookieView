@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Lazy [`ThumbnailPool`] adapter injected into the viewer shell.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use rv_app::platform::display_icc::MonitorIccProfile;
 use rv_app::platform::raw_host::{
     MAX_RAW_FILE_BYTES, map_host_error, read_bounded_raw_file, rgba_response_to_decoded_image,
 };
 use rv_codec_host::{CodecHostClient, HostRequest, RequestKind, ResponseStatus};
-use rv_core::{DecodedImage, FormatKind, ImageError};
+use rv_core::{ColorManagementMode, DecodedImage, FormatKind, ImageError};
 use rv_image::DecodeLimits;
+use rv_image::color::{ColorTransformOutcome, apply_color_management_rgba8};
 use rv_image::thumbnail::{
     DEFAULT_THUMBNAIL_BUDGET_BYTES, DEFAULT_THUMBNAIL_SLOT_HEIGHT, DEFAULT_THUMBNAIL_SLOT_WIDTH,
     ThumbnailLookup, ThumbnailPool,
@@ -24,6 +27,26 @@ static RAW_THUMB_MUTEX: Mutex<()> = Mutex::new(());
 pub(crate) struct LazyAppThumbnailPool {
     pool: OnceLock<Arc<ThumbnailPool>>,
     raw_client: CodecHostClient,
+    color_source: Option<ThumbnailColorSource>,
+    color_cache: Mutex<HashMap<ThumbnailColorCacheKey, Arc<[u8]>>>,
+}
+
+/// Color-management inputs consulted when serving a filmstrip thumbnail.
+#[derive(Debug, Clone)]
+pub(crate) struct ThumbnailColorContext {
+    pub(crate) mode: ColorManagementMode,
+    pub(crate) monitor_icc: MonitorIccProfile,
+}
+
+pub(crate) type ThumbnailColorSource = Arc<dyn Fn() -> ThumbnailColorContext + Send + Sync>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct ThumbnailColorCacheKey {
+    path: PathBuf,
+    raw_ptr: usize,
+    mode: ColorManagementMode,
+    monitor_icc: Option<Arc<[u8]>>,
+    source_fingerprint: String,
 }
 
 impl LazyAppThumbnailPool {
@@ -32,9 +55,22 @@ impl LazyAppThumbnailPool {
     }
 
     pub(crate) fn with_raw_client(raw_client: CodecHostClient) -> Self {
+        Self::with_raw_client_and_color_source(raw_client, None)
+    }
+
+    pub(crate) fn new_with_color_source(color_source: ThumbnailColorSource) -> Self {
+        Self::with_raw_client_and_color_source(CodecHostClient::default(), Some(color_source))
+    }
+
+    fn with_raw_client_and_color_source(
+        raw_client: CodecHostClient,
+        color_source: Option<ThumbnailColorSource>,
+    ) -> Self {
         Self {
             pool: OnceLock::new(),
             raw_client,
+            color_source,
+            color_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -59,6 +95,89 @@ impl LazyAppThumbnailPool {
     #[cfg(test)]
     fn is_initialized(&self) -> bool {
         self.pool.get().is_some()
+    }
+
+    fn color_managed_frame(
+        &self,
+        path: &Path,
+        thumbnail: &rv_image::thumbnail::ThumbnailImage,
+    ) -> ThumbnailFrame {
+        let raw_frame = || ThumbnailFrame {
+            width: thumbnail.width,
+            height: thumbnail.height,
+            rgba8: Arc::clone(&thumbnail.rgba8),
+        };
+        let Some(source) = &self.color_source else {
+            return raw_frame();
+        };
+        let context = source();
+        if context.mode == ColorManagementMode::Off {
+            return raw_frame();
+        }
+        // Monitor without a valid ICC falls back to sRGB inside the color engine.
+        let monitor_bytes = if context.mode == ColorManagementMode::Monitor {
+            context.monitor_icc.profile_bytes()
+        } else {
+            None
+        };
+        let source_fingerprint = format!(
+            "{:?}:{:?}:{}:{}",
+            thumbnail.color.primaries,
+            thumbnail.color.transfer,
+            thumbnail
+                .color
+                .icc_profile
+                .as_ref()
+                .map_or(0, |icc| icc.len()),
+            thumbnail
+                .color
+                .icc_description
+                .as_deref()
+                .unwrap_or_default()
+        );
+        let key = ThumbnailColorCacheKey {
+            path: path.to_path_buf(),
+            raw_ptr: Arc::as_ptr(&thumbnail.rgba8) as *const u8 as usize,
+            mode: context.mode,
+            monitor_icc: monitor_bytes.clone(),
+            source_fingerprint,
+        };
+        if let Ok(cache) = self.color_cache.lock()
+            && let Some(cached) = cache.get(&key)
+        {
+            return ThumbnailFrame {
+                width: thumbnail.width,
+                height: thumbnail.height,
+                rgba8: Arc::clone(cached),
+            };
+        }
+        let mut pixels = thumbnail.rgba8.to_vec();
+        let report = apply_color_management_rgba8(
+            &mut pixels,
+            &thumbnail.color,
+            context.mode,
+            monitor_bytes.as_deref(),
+        );
+        if matches!(
+            report.outcome,
+            ColorTransformOutcome::BypassedOff
+                | ColorTransformOutcome::UnchangedSrgb
+                | ColorTransformOutcome::FallbackSrgb
+        ) {
+            return raw_frame();
+        }
+        let rgba8: Arc<[u8]> = Arc::from(pixels);
+        if let Ok(mut cache) = self.color_cache.lock() {
+            if cache.len() >= 512 {
+                cache.clear();
+            }
+            cache.insert(key, Arc::clone(&rgba8));
+        }
+        ThumbnailFrame {
+            width: thumbnail.width,
+            height: thumbnail.height,
+            rgba8,
+        }
     }
 }
 
@@ -123,11 +242,7 @@ impl ThumbnailProvider for LazyAppThumbnailPool {
     fn get_if_ready(&self, path: &Path) -> Option<ThumbnailFrame> {
         let pool = self.pool.get()?;
         let thumbnail = pool.get_if_ready(path)?;
-        Some(ThumbnailFrame {
-            width: thumbnail.width,
-            height: thumbnail.height,
-            rgba8: Arc::clone(&thumbnail.rgba8),
-        })
+        Some(self.color_managed_frame(path, &thumbnail))
     }
 
     fn get_outcome(&self, path: &Path) -> ThumbnailOutcome {
@@ -136,11 +251,9 @@ impl ThumbnailProvider for LazyAppThumbnailPool {
         };
         match pool.get_outcome(path) {
             ThumbnailLookup::Pending => ThumbnailOutcome::Pending,
-            ThumbnailLookup::Ready(thumbnail) => ThumbnailOutcome::Ready(ThumbnailFrame {
-                width: thumbnail.width,
-                height: thumbnail.height,
-                rgba8: Arc::clone(&thumbnail.rgba8),
-            }),
+            ThumbnailLookup::Ready(thumbnail) => {
+                ThumbnailOutcome::Ready(self.color_managed_frame(path, &thumbnail))
+            }
             ThumbnailLookup::Failed => ThumbnailOutcome::Failed,
         }
     }
@@ -155,181 +268,12 @@ impl ThumbnailProvider for LazyAppThumbnailPool {
         if let Some(pool) = self.pool.get() {
             pool.trim_to(max_bytes);
         }
+        if let Ok(mut cache) = self.color_cache.lock() {
+            cache.clear();
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
-    #[test]
-    fn provider_is_lazy_and_defaults_to_64_mib_budget() {
-        assert_eq!(DEFAULT_THUMBNAIL_BUDGET_BYTES, 64 * 1024 * 1024);
-        let provider = LazyAppThumbnailPool::new();
-        assert!(!provider.is_initialized());
-        assert!(provider.get_if_ready(Path::new("missing.png")).is_none());
-        assert!(!provider.is_initialized());
-        provider.cancel_older_than(1);
-        assert!(!provider.is_initialized());
-    }
-
-    #[test]
-    fn request_window_initializes_pool_and_serves_valid_frame() {
-        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../rv-image/tests/fixtures/good/png/rgba_3x2.png");
-        assert!(fixture.is_file(), "fixture missing: {}", fixture.display());
-        let provider = LazyAppThumbnailPool::new();
-        assert!(!provider.is_initialized());
-        provider.request_window(1, vec![fixture.clone()]);
-        assert!(provider.is_initialized());
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let frame = loop {
-            if let Some(frame) = provider.get_if_ready(&fixture) {
-                break frame;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "thumbnail frame was not ready before timeout"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        assert!(frame.is_valid());
-        assert_eq!((frame.width, frame.height), (3, 2));
-        assert_eq!(frame.rgba8.len(), 3 * 2 * 4);
-    }
-
-    #[test]
-    fn get_outcome_stays_lazy_when_uninitialized_and_reports_failed_for_missing_file() {
-        let provider = LazyAppThumbnailPool::new();
-        assert!(!provider.is_initialized());
-        assert!(matches!(
-            provider.get_outcome(Path::new("missing.png")),
-            ThumbnailOutcome::Pending
-        ));
-        assert!(!provider.is_initialized());
-
-        let dir = std::env::temp_dir().join(format!(
-            "rv_app_thumb_outcome_{}_{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |duration| duration.as_nanos())
-        ));
-        std::fs::create_dir_all(&dir).unwrap_or_else(|error| panic!("create temp dir: {error}"));
-        let missing = dir.join("missing.png");
-        provider.request_window(1, vec![missing.clone()]);
-        assert!(provider.is_initialized());
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            match provider.get_outcome(&missing) {
-                ThumbnailOutcome::Failed => break,
-                other => assert!(
-                    Instant::now() < deadline,
-                    "expected failed thumbnail outcome, got {other:?}"
-                ),
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-    #[test]
-    fn served_frame_shares_pool_pixel_allocation_without_copy() {
-        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../rv-image/tests/fixtures/good/png/rgba_3x2.png");
-        assert!(fixture.is_file(), "fixture missing: {}", fixture.display());
-        let provider = LazyAppThumbnailPool::new();
-        provider.request_window(1, vec![fixture.clone()]);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let frame = loop {
-            if let Some(frame) = provider.get_if_ready(&fixture) {
-                break frame;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "thumbnail frame was not ready before timeout"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        let pool = provider
-            .pool
-            .get()
-            .expect("pool initialized by request_window");
-        let thumbnail = pool
-            .get_if_ready(&fixture)
-            .expect("pool still caches thumbnail");
-        assert_eq!(
-            frame.rgba8.as_ptr(),
-            thumbnail.rgba8.as_ptr(),
-            "ThumbnailFrame must share the pool's RGBA8 allocation instead of copying"
-        );
-        assert_eq!(frame.rgba8.len(), thumbnail.rgba8.len());
-    }
-
-    #[test]
-    fn trim_to_is_lazy_before_init_and_shrinks_the_initialized_pool() {
-        let provider = LazyAppThumbnailPool::new();
-        provider.trim_to(0);
-        assert!(
-            !provider.is_initialized(),
-            "trim_to must not initialize the lazy thumbnail pool"
-        );
-
-        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../rv-image/tests/fixtures/good/png/rgba_3x2.png");
-        assert!(fixture.is_file(), "fixture missing: {}", fixture.display());
-        provider.request_window(1, vec![fixture.clone()]);
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            if let Some(pool) = provider.pool.get()
-                && pool.cached_count() == 1
-            {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "thumbnail frame was not ready before timeout"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let pool = provider
-            .pool
-            .get()
-            .expect("pool initialized by request_window");
-        assert!(pool.cached_bytes() > 0);
-
-        provider.trim_to(0);
-        assert_eq!(pool.cached_bytes(), 0);
-        assert_eq!(pool.cached_count(), 0);
-        assert!(provider.get_if_ready(&fixture).is_none());
-    }
-
-    #[test]
-    fn raw_thumbnail_decoder_rejects_missing_host_without_panicking() {
-        let dir = std::env::temp_dir().join(format!(
-            "rv_app_raw_thumb_missing_{}_{}",
-            std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |duration| duration.as_nanos())
-        ));
-        if let Err(err) = std::fs::create_dir_all(&dir) {
-            panic!("create temp dir: {err}");
-        }
-        let dng = dir.join("missing_host.dng");
-        if let Err(err) = std::fs::write(&dng, b"II*\x00\x08\x00\x00\x00") {
-            panic!("write temp dng: {err}");
-        }
-
-        let client = CodecHostClient::new(rv_codec_host::CodecHostConfig {
-            host_binary: Some(dir.join("nonexistent-rv-codec-host.exe")),
-            ..rv_codec_host::CodecHostConfig::default()
-        });
-        let err = decode_raw_thumbnail(&client, &dng, DecodeLimits::THUMBNAIL).err();
-        assert_eq!(
-            err.as_ref().map(ImageError::kind),
-            Some(rv_core::ImageErrorKind::RawPluginMissing)
-        );
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "thumbnail_provider_tests.rs"]
+mod tests;

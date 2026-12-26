@@ -128,6 +128,20 @@ const SHARED_BINDINGS: &[KeyBinding] = &[
         build: || InputAction::Single(Command::FlipHorizontal),
     },
     KeyBinding {
+        key: "k",
+        control: true,
+        alt: false,
+        shift: ShiftRule::Exact(false),
+        build: || InputAction::Single(Command::ToggleFixZoomLevel),
+    },
+    KeyBinding {
+        key: "i",
+        control: true,
+        alt: false,
+        shift: ShiftRule::Exact(true),
+        build: || InputAction::Single(Command::CycleColorManagementMode),
+    },
+    KeyBinding {
         key: "o",
         control: true,
         alt: false,

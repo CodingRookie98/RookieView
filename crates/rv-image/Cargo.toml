@@ -15,6 +15,10 @@ hayro-jpeg2000 = { workspace = true }
 pcx = { workspace = true }
 avif-decode = { workspace = true }
 avif-parse = { workspace = true }
+moxcms = { workspace = true }
+zune-jpeg = { workspace = true }
+miniz_oxide = { workspace = true }
+log = { workspace = true }
 
 [lints]
 workspace = true

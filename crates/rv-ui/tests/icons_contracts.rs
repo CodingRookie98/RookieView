@@ -303,7 +303,7 @@ fn icon_replacement_source_files() -> Vec<PathBuf> {
         "about.rs",
         "photo_folders.rs",
         "bookmarks.rs",
-        "file_navigator.rs",
+        "file_navigator_chrome.rs",
     ] {
         files.push(src.join("dialogs").join(dialog));
     }

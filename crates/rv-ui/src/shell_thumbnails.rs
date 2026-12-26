@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Non-render scheduling helpers: paired-file candidate cache and thumbnail filmstrip polling.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -9,10 +9,8 @@ use gpui::{AsyncApp, Context, WeakEntity, Window};
 
 use rv_core::{LoadState, ViewSnapshot};
 
-use super::{NeighborPrefetcher, ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider, ViewerShell};
-use crate::dialogs::file_navigator_strip::{
-    compute_strip_window, should_continue_thumbnail_poll, strip_request_paths,
-};
+use super::{NeighborPrefetcher, ThumbnailProvider, ViewerShell};
+use crate::dialogs::file_navigator_strip::{compute_strip_window, strip_request_paths};
 use crate::dialogs::group_labels::{PairedIndex, scan_paired_dirs};
 use crate::ui_actions::UiModalKind;
 
@@ -121,7 +119,7 @@ pub(super) fn resolve_snapshot_directory(
 }
 
 fn snapshot_directory(snap: &ViewSnapshot<'_>) -> Option<PathBuf> {
-    resolve_snapshot_directory(snap.current_path, snap.files)
+    resolve_snapshot_directory(snap.document.current_path, snap.document.files)
 }
 
 pub(super) fn clear_prefetch_cache_on_scope_change(
@@ -143,27 +141,6 @@ fn accept_paired_scan(generation: u64, current_generation: u64, grouped: bool) -
     grouped && generation == current_generation
 }
 
-fn apply_thumbnail_outcome(
-    frames: &mut BTreeMap<PathBuf, ThumbnailFrame>,
-    failures: &mut BTreeSet<PathBuf>,
-    path: &Path,
-    outcome: ThumbnailOutcome,
-) -> bool {
-    match outcome {
-        ThumbnailOutcome::Ready(frame) if frame.is_valid() => {
-            let removed_failure = failures.remove(path);
-            let inserted = frames.insert(path.to_path_buf(), frame).is_none();
-            removed_failure || inserted
-        }
-        ThumbnailOutcome::Ready(_) | ThumbnailOutcome::Failed => {
-            let removed_frame = frames.remove(path).is_some();
-            let inserted_failure = failures.insert(path.to_path_buf());
-            removed_frame || inserted_failure
-        }
-        ThumbnailOutcome::Pending => failures.remove(path),
-    }
-}
-
 impl ViewerShell {
     /// Refresh the language-independent paired index when grouping is enabled; clears it when
     /// grouping is off. Only directory-set or preference changes trigger an asynchronous rescan.
@@ -171,9 +148,9 @@ impl ViewerShell {
         let (enabled, preference, files) = {
             let snap = self.session.snapshot();
             (
-                snap.group_paired_files,
-                snap.grouping_preference,
-                snap.files.to_vec(),
+                snap.config.group_paired_files,
+                snap.config.grouping_preference,
+                snap.document.files.to_vec(),
             )
         };
         if !enabled {
@@ -212,7 +189,7 @@ impl ViewerShell {
                 if !accept_paired_scan(
                     generation,
                     view.media_jobs.paired_scan_generation,
-                    current_snap.group_paired_files,
+                    current_snap.config.group_paired_files,
                 ) || view.media_jobs.paired_scan_dirs_key != dirs_for_task
                 {
                     return;
@@ -220,7 +197,7 @@ impl ViewerShell {
                 view.ui_state.paired_index = PairedIndex::build_with_preference(
                     &candidates,
                     dirs_for_task,
-                    current_snap.grouping_preference,
+                    current_snap.config.grouping_preference,
                 );
                 cx.notify();
             });
@@ -237,128 +214,36 @@ impl ViewerShell {
         self.refresh_paired_candidates(cx);
     }
 
-    /// Request thumbnails only for the current filmstrip window plus its bounded neighbors.
+    /// Recompute the filmstrip request window and hand it to the lazy navigator child view.
     pub(super) fn refresh_thumbnail_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.media_jobs.thumbnail_generation = self.media_jobs.thumbnail_generation.wrapping_add(1);
-        let generation = self.media_jobs.thumbnail_generation;
-        let request_paths = {
+        let strip_paths = {
             let snap = self.session.snapshot();
-            let selected = self.ui_state.file_nav_selected;
-            let strip_window = compute_strip_window(snap.files.len(), selected);
-            strip_request_paths(snap.files, &strip_window)
+            let total = snap.document.files.len();
+            let selected = if total == 0 {
+                0
+            } else {
+                self.ui_state.file_nav_selected.min(total - 1)
+            };
+            let strip_window = compute_strip_window(total, selected);
+            strip_request_paths(snap.document.files, &strip_window)
         };
-        self.ui_state
-            .thumbnail_frames
-            .retain(|path, _| request_paths.iter().any(|candidate| candidate == path));
-        self.ui_state
-            .thumbnail_failures
-            .retain(|path| request_paths.iter().any(|candidate| candidate == path));
-        self.thumbnail_render_cache
-            .borrow_mut()
-            .retain_paths(&request_paths, |old| {
-                let _ = window.drop_image(old);
-            });
-        self.ui_state.thumbnail_pool_attached = self.media.thumbnail_pool.is_some();
-        if let Some(pool) = self.media.thumbnail_pool.clone() {
-            pool.cancel_older_than(generation);
-            pool.request_window(generation, request_paths);
-        } else {
-            self.ui_state.thumbnail_frames.clear();
-            self.ui_state.thumbnail_failures.clear();
-            self.thumbnail_render_cache.borrow_mut().clear_with(|old| {
-                let _ = window.drop_image(old);
+        if let Some(view) = self.file_navigator_modal.as_ref() {
+            view.update(cx, |view, child_cx| {
+                view.apply_strip_paths(strip_paths, window, child_cx);
             });
         }
-        self.start_thumbnail_poll_task(cx);
-        cx.notify();
     }
 
-    /// Start a lightweight polling task that harvests ready frames for the bounded strip window.
-    pub(super) fn start_thumbnail_poll_task(&mut self, cx: &mut Context<Self>) {
-        if self.media.thumbnail_pool.is_none()
-            || self.ui_state.active_modal != UiModalKind::FileNavigator
-        {
-            return;
+    /// Drop cached filmstrip frames, the child poll task, and recycled GPU handles.
+    pub(super) fn clear_thumbnail_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.file_navigator_modal.as_ref() {
+            view.update(cx, |view, child_cx| {
+                view.clear_thumbnail_state(window, child_cx);
+            });
         }
-        self.media_jobs.thumbnail_poll_generation =
-            self.media_jobs.thumbnail_poll_generation.wrapping_add(1);
-        let poll_generation = self.media_jobs.thumbnail_poll_generation;
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(120))
-                    .await;
-                let keep_going = this
-                    .update(cx, |view, cx| {
-                        view.poll_thumbnail_frames(poll_generation, cx)
-                    })
-                    .unwrap_or(false);
-                if !keep_going {
-                    return;
-                }
-            }
-        })
-        .detach();
-    }
-
-    fn poll_thumbnail_frames(&mut self, poll_generation: u64, cx: &mut Context<Self>) -> bool {
-        if self.ui_state.active_modal != UiModalKind::FileNavigator
-            || self.media_jobs.thumbnail_poll_generation != poll_generation
-        {
-            return false;
-        }
-        let Some(pool) = self.media.thumbnail_pool.clone() else {
-            return false;
-        };
-        let snap = self.session.snapshot();
-        let selected = self.ui_state.file_nav_selected;
-        let strip_window = compute_strip_window(snap.files.len(), selected);
-        let request_paths = strip_request_paths(snap.files, &strip_window);
-        let mut changed = false;
-        for path in &request_paths {
-            if self
-                .ui_state
-                .thumbnail_frames
-                .get(path)
-                .is_some_and(ThumbnailFrame::is_valid)
-            {
-                continue;
-            }
-            let outcome = pool.get_outcome(path);
-            if matches!(outcome, ThumbnailOutcome::Pending)
-                && self.ui_state.thumbnail_failures.contains(path)
-            {
-                pool.request_window(self.media_jobs.thumbnail_generation, vec![path.clone()]);
-            }
-            if apply_thumbnail_outcome(
-                &mut self.ui_state.thumbnail_frames,
-                &mut self.ui_state.thumbnail_failures,
-                path,
-                outcome,
-            ) {
-                changed = true;
-            }
-        }
-        if changed {
-            cx.notify();
-        }
-        should_continue_thumbnail_poll(
-            &request_paths,
-            &self.ui_state.thumbnail_frames,
-            &self.ui_state.thumbnail_failures,
-        )
-    }
-
-    /// Drop cached frames and render handles, and invalidate any in-flight strip request.
-    pub(super) fn clear_thumbnail_strip(&mut self, window: &mut Window) {
-        self.media_jobs.thumbnail_generation = self.media_jobs.thumbnail_generation.wrapping_add(1);
-        self.media_jobs.thumbnail_poll_generation =
-            self.media_jobs.thumbnail_poll_generation.wrapping_add(1);
         self.ui_state.thumbnail_frames.clear();
         self.ui_state.thumbnail_failures.clear();
-        self.thumbnail_render_cache.borrow_mut().clear_with(|old| {
-            let _ = window.drop_image(old);
-        });
+        self.ui_state.thumbnail_pool_attached = self.media.thumbnail_pool.is_some();
     }
 
     /// Synchronize prefetch cache scope and the idle thumbnail trim timer with current UI state.
@@ -422,7 +307,8 @@ impl ViewerShell {
 mod tests {
     use std::sync::Arc;
 
-    use super::{accept_paired_scan, apply_thumbnail_outcome};
+    use super::accept_paired_scan;
+    use crate::dialogs::file_navigator_view::apply_thumbnail_outcome;
     use crate::shell::{ThumbnailFrame, ThumbnailOutcome};
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};

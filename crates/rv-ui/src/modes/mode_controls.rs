@@ -129,15 +129,15 @@ pub fn render_mode_controls(
     palette: &ThemePalette,
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
-    let is_single = snap.reading_mode == ReadingMode::Single;
-    let is_ltr = matches!(snap.reading_mode, ReadingMode::DualLtr { .. });
-    let is_rtl = matches!(snap.reading_mode, ReadingMode::DualRtl { .. });
-    let dual_active = is_dual_reading_mode(snap.reading_mode);
-    let cover_active = cover_separate_enabled(snap.reading_mode);
+    let is_single = snap.document.reading_mode == ReadingMode::Single;
+    let is_ltr = matches!(snap.document.reading_mode, ReadingMode::DualLtr { .. });
+    let is_rtl = matches!(snap.document.reading_mode, ReadingMode::DualRtl { .. });
+    let dual_active = is_dual_reading_mode(snap.document.reading_mode);
+    let cover_active = cover_separate_enabled(snap.document.reading_mode);
 
     let spread_text: SharedString =
-        format_spread_indicator_localized(snap.spread_position, tr).into();
-    let mode_name = reading_mode_label_localized(snap.reading_mode, tr);
+        format_spread_indicator_localized(snap.document.spread_position, tr).into();
+    let mode_name = reading_mode_label_localized(snap.document.reading_mode, tr);
     let mode_summary: SharedString = tr
         .t_args(
             "panel-mode-summary",
@@ -163,7 +163,10 @@ pub fn render_mode_controls(
             tr.t("panel-mode-dual-ltr-key"),
             is_ltr,
             palette,
-            Command::SetReadingMode(dual_mode_preserving_cover(snap.reading_mode, false)),
+            Command::SetReadingMode(dual_mode_preserving_cover(
+                snap.document.reading_mode,
+                false,
+            )),
             cx,
         ))
         .child(mode_button(
@@ -171,7 +174,7 @@ pub fn render_mode_controls(
             tr.t("panel-mode-dual-rtl-key"),
             is_rtl,
             palette,
-            Command::SetReadingMode(dual_mode_preserving_cover(snap.reading_mode, true)),
+            Command::SetReadingMode(dual_mode_preserving_cover(snap.document.reading_mode, true)),
             cx,
         ));
 
@@ -194,7 +197,7 @@ pub fn render_mode_controls(
         .child(mode_button(
             "rv-win-always-on-top",
             tr.t("panel-win-always-on-top"),
-            snap.always_on_top,
+            snap.chrome.always_on_top,
             palette,
             Command::ToggleAlwaysOnTop,
             cx,
@@ -202,7 +205,7 @@ pub fn render_mode_controls(
         .child(mode_button(
             "rv-win-mini-title",
             tr.t("panel-win-mini-title"),
-            snap.mini_title,
+            snap.chrome.mini_title,
             palette,
             Command::ToggleMiniTitle,
             cx,
@@ -210,7 +213,7 @@ pub fn render_mode_controls(
         .child(mode_button(
             "rv-win-hide-chrome",
             tr.t("panel-win-hide-chrome"),
-            snap.hide_chrome,
+            snap.chrome.hide_chrome,
             palette,
             Command::ToggleHideChrome,
             cx,
@@ -220,7 +223,7 @@ pub fn render_mode_controls(
             tr.t("panel-win-new-window"),
             false,
             palette,
-            Command::OpenNewWindow(snap.current_path.map(Path::to_path_buf)),
+            Command::OpenNewWindow(snap.document.current_path.map(Path::to_path_buf)),
             cx,
         ));
 

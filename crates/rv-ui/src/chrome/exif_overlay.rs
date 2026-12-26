@@ -18,7 +18,7 @@ use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
 
 /// Whether the top-left EXIF overlay should be rendered for `snap`.
 fn exif_overlay_visible(snap: &ViewSnapshot<'_>) -> bool {
-    snap.exif_visible && snap.has_list && snap.current_path.is_some()
+    snap.chrome.exif_visible && snap.document.has_list && snap.document.current_path.is_some()
 }
 
 pub(super) fn render_exif_overlay(
@@ -41,13 +41,13 @@ pub(super) fn render_exif_overlay(
         + top_banner_exif_clearance(params.view_w, notice_visible, whats_new_visible);
     let is_failed = matches!(snap.state, LoadState::Failed { .. });
 
-    let pos = match snap.reading_mode {
+    let pos = match snap.document.reading_mode {
         ReadingMode::Single => snap.position,
         ReadingMode::DualLtr { .. } | ReadingMode::DualRtl { .. } => {
-            snap.spread_position.or(snap.position)
+            snap.document.spread_position.or(snap.position)
         }
     };
-    let name_line = match (snap.file_name.as_deref(), pos) {
+    let name_line = match (snap.document.file_name.as_deref(), pos) {
         (Some(name), Some((i, n))) => format!("{name} [{i}/{n}]"),
         (Some(name), None) => name.to_owned(),
         _ => tr.t("exif-unknown-name"),
@@ -110,8 +110,8 @@ pub(super) fn render_exif_overlay(
 
     card = append_primary_details(card, snap, is_failed, tr, palette);
 
-    if snap.group_paired_files
-        && let Some(path) = snap.current_path
+    if snap.config.group_paired_files
+        && let Some(path) = snap.document.current_path
         && let Some(badge) = ui.paired_index.badge_for_path(path, tr)
     {
         card = card.child(
@@ -130,8 +130,8 @@ pub(super) fn render_exif_overlay(
         }
     }
 
-    if snap.reading_mode != ReadingMode::Single
-        && let Some(sec_name) = snap.secondary_file_name.as_deref()
+    if snap.document.reading_mode != ReadingMode::Single
+        && let Some(sec_name) = snap.document.secondary_file_name.as_deref()
     {
         card = card
             .child(
@@ -150,7 +150,7 @@ pub(super) fn render_exif_overlay(
                         &[("name", FluentValue::from(sec_name))],
                     )),
             );
-        if let Some(sec_meta) = snap.secondary_metadata {
+        if let Some(sec_meta) = snap.document.secondary_metadata {
             card = append_metadata_lines(card, sec_meta, true, tr, palette);
         }
     }
@@ -166,7 +166,7 @@ fn append_primary_details(
     palette: &ThemePalette,
 ) -> gpui::Stateful<gpui::Div> {
     if is_failed {
-        if let Some(meta) = snap.metadata
+        if let Some(meta) = snap.document.metadata
             && let Some(ts) = meta.modified_unix_secs
         {
             card = card.child(meta_line(
@@ -178,7 +178,7 @@ fn append_primary_details(
         return card;
     }
 
-    if let Some(meta) = snap.metadata {
+    if let Some(meta) = snap.document.metadata {
         card = card.child(meta_line(
             &tr.t("exif-size"),
             &format_file_size(meta.file_size_bytes),
@@ -206,7 +206,7 @@ fn append_primary_details(
         card = card.child(meta_line(&tr.t("exif-zoom"), &format!("{pct}%"), palette));
     }
 
-    if let Some(meta) = snap.metadata {
+    if let Some(meta) = snap.document.metadata {
         card = append_metadata_lines(card, meta, false, tr, palette);
     }
 
@@ -347,14 +347,14 @@ mod tests {
     fn exif_overlay_hides_for_empty_list_and_shows_for_current_image() {
         let mut empty_list = ViewerSession::with_config(AppConfig::default());
         empty_list.with_open_list(DocumentList::from_paths(Vec::new(), None));
-        let had_exif_visible_default = empty_list.snapshot().exif_visible;
+        let had_exif_visible_default = empty_list.snapshot().chrome.exif_visible;
         let empty_snap = empty_list.snapshot();
         assert!(had_exif_visible_default);
         assert!(
-            empty_snap.has_list,
+            empty_snap.document.has_list,
             "empty folder still has a document list"
         );
-        assert!(empty_snap.current_path.is_none());
+        assert!(empty_snap.document.current_path.is_none());
         assert!(
             !exif_overlay_visible(&empty_snap),
             "empty-screen EXIF card must not render without a current image"
@@ -367,7 +367,7 @@ mod tests {
         ));
         let mut image_snap = with_image.snapshot();
         assert!(exif_overlay_visible(&image_snap));
-        image_snap.exif_visible = false;
+        image_snap.chrome.exif_visible = false;
         assert!(!exif_overlay_visible(&image_snap));
     }
 }

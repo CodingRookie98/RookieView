@@ -68,11 +68,11 @@ impl DeleteRuntime<'_> {
     /// Snapshot the ordered list and target index at request time, before any modal wait.
     fn capture_delete_target(&self, path: &Path, mode: DeleteMode) -> DeleteTarget {
         let snap = self.session.snapshot();
-        let ordered_files = snap.files.to_vec();
+        let ordered_files = snap.document.files.to_vec();
         let current_index = ordered_files
             .iter()
             .position(|candidate| candidate == path)
-            .or(snap.current_index)
+            .or(snap.document.current_index)
             .unwrap_or(0);
         let source_dir = path
             .parent()
@@ -81,8 +81,8 @@ impl DeleteRuntime<'_> {
         let linked_companions = companions_with_fallback_with_preference(
             &self.ui_state.paired_index,
             path,
-            snap.group_paired_files,
-            snap.grouping_preference,
+            snap.config.group_paired_files,
+            snap.config.grouping_preference,
         );
         DeleteTarget {
             path: path.to_path_buf(),
@@ -416,7 +416,7 @@ mod tests {
         });
         let _ = session.with_open_list(DocumentList::from_paths(files, Some(0)));
         let _ = session.dispatch(Command::SlideshowStart { interval_secs: 2 });
-        assert!(session.snapshot().slideshow.active);
+        assert!(session.snapshot().playback.slideshow.active);
         session
     }
 
@@ -433,7 +433,7 @@ mod tests {
         let host: Arc<dyn HostPlatform> = host_impl.clone();
         let translator = Translator::new("en");
 
-        assert!(session.snapshot().slideshow.active);
+        assert!(session.snapshot().playback.slideshow.active);
         assert!(media_jobs.slideshow_tick_task.is_some());
 
         let follow_up = {
@@ -457,7 +457,7 @@ mod tests {
         assert!(follow_up.post.is_none());
         assert_eq!(ui_state.active_modal, UiModalKind::DeleteConfirm);
         assert!(
-            !session.snapshot().slideshow.active,
+            !session.snapshot().playback.slideshow.active,
             "confirm dialog delete path must stop active slideshow"
         );
         assert!(
@@ -482,7 +482,7 @@ mod tests {
             let host: Arc<dyn HostPlatform> = host_impl.clone();
             let translator = Translator::new("en");
 
-            assert!(session.snapshot().slideshow.active);
+            assert!(session.snapshot().playback.slideshow.active);
             assert!(media_jobs.slideshow_tick_task.is_some());
 
             let target_path = std::path::PathBuf::from("album/a.png");
@@ -503,7 +503,7 @@ mod tests {
             assert!(follow_up.notify);
             assert_eq!(ui_state.active_modal, UiModalKind::None);
             assert!(
-                !session.snapshot().slideshow.active,
+                !session.snapshot().playback.slideshow.active,
                 "direct delete path (fail={fail_delete}) must stop active slideshow"
             );
             assert!(

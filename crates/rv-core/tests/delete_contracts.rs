@@ -71,7 +71,7 @@ fn delete_current_emits_effect_for_current_primary_in_single_and_dual_modes() {
         cover_separate: false,
     };
     session.dispatch(Command::SetReadingMode(dual));
-    let primary = session.snapshot().current_path.map(PathBuf::from);
+    let primary = session.snapshot().document.current_path.map(PathBuf::from);
     assert_eq!(primary, Some(files[0].clone()));
     assert_eq!(
         session.dispatch(Command::DeleteCurrent {
@@ -126,7 +126,7 @@ fn config_setters_persist_and_change_effective_delete_behavior() {
         session.dispatch(Command::SetDeleteMode(DeleteMode::Permanent)),
         vec![Effect::PersistConfig]
     );
-    assert_eq!(session.snapshot().delete_mode, DeleteMode::Permanent);
+    assert_eq!(session.snapshot().config.delete_mode, DeleteMode::Permanent);
     assert_eq!(
         session.dispatch(Command::DeleteCurrent {
             permanent_override: false
@@ -144,6 +144,6 @@ fn config_setters_persist_and_change_effective_delete_behavior() {
         session.dispatch(Command::SetConfirmDeleteToTrash(false)),
         vec![Effect::PersistConfig]
     );
-    assert!(!session.snapshot().confirm_delete_to_trash);
+    assert!(!session.snapshot().config.confirm_delete_to_trash);
     assert!(!session.config().confirm_delete_to_trash);
 }

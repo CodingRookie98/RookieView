@@ -13,14 +13,14 @@
 
 use std::io::Cursor;
 
-use image::ImageDecoder as _;
+use image::{ColorType, ImageDecoder as _};
 use jxl_oxide::frame::Encoding;
 use jxl_oxide::integration::JxlDecoder;
 use jxl_oxide::{AllocTracker, JxlImage};
-use rv_core::{DecodedImage, FormatKind, ImageError};
+use rv_core::{DecodedImage, FormatKind, ImageError, MAX_ICC_PROFILE_BYTES};
 
 use super::HeaderInfo;
-use super::builtin::{decode_limits_for, decode_with_decoder};
+use super::builtin::{decode_limits_for, decode_with_decoder_and_icc};
 use super::header_info_from_decoder;
 use crate::DecodeLimits;
 
@@ -38,6 +38,28 @@ const JXL_MODULAR_WORKING_BYTES_PER_PIXEL: u64 = 24;
 
 fn output_extra_bytes_per_pixel(output_bpp: u64) -> u64 {
     output_bpp.saturating_sub(4)
+}
+
+/// Read the rendered ICC from the header image under the 4 MiB cap before any copy.
+/// Embedded profiles are length-checked through `original_icc()` so an oversized
+/// profile never reaches `rendered_icc()`'s `.to_vec()` clone.
+fn bounded_rendered_icc(image: &JxlImage) -> Option<Vec<u8>> {
+    if let Some(original) = image.original_icc()
+        && original.len() > MAX_ICC_PROFILE_BYTES
+    {
+        log::warn!(
+            "JPEG XL ICC profile exceeds {MAX_ICC_PROFILE_BYTES} bytes; falling back to sRGB"
+        );
+        return None;
+    }
+    let rendered = image.rendered_icc();
+    if rendered.len() > MAX_ICC_PROFILE_BYTES {
+        log::warn!(
+            "JPEG XL rendered ICC profile exceeds {MAX_ICC_PROFILE_BYTES} bytes; falling back to sRGB"
+        );
+        return None;
+    }
+    Some(rendered)
 }
 
 pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage, ImageError> {
@@ -78,15 +100,36 @@ pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage,
     decoder
         .set_limits(decode_limits_for(limits))
         .map_err(crate::map_image_error)?;
-    let output_bpp = u64::from(decoder.color_type().bytes_per_pixel());
+    let output_color_type = decoder.color_type();
+    let output_bpp = u64::from(output_color_type.bytes_per_pixel());
+    let final_output_bpp = if matches!(
+        output_color_type,
+        ColorType::L16
+            | ColorType::La16
+            | ColorType::Rgb16
+            | ColorType::Rgba16
+            | ColorType::Rgb32F
+            | ColorType::Rgba32F
+    ) {
+        8
+    } else {
+        4
+    };
     let estimated_working = u64::from(effective_width)
         .saturating_mul(u64::from(effective_height))
         .saturating_mul(
             working_bytes_per_pixel.saturating_add(output_extra_bytes_per_pixel(output_bpp)),
         );
-    crate::check_memory_with(effective_width, effective_height, estimated_working, limits)?;
+    crate::check_memory_with_output(
+        effective_width,
+        effective_height,
+        estimated_working,
+        final_output_bpp,
+        limits,
+    )?;
 
-    decode_with_decoder(decoder, FormatKind::Jxl, limits)
+    let precomputed_icc = bounded_rendered_icc(&image);
+    decode_with_decoder_and_icc(decoder, FormatKind::Jxl, limits, precomputed_icc)
 }
 
 pub(crate) fn probe_header(bytes: &[u8]) -> HeaderInfo {

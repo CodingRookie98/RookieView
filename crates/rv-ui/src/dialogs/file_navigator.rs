@@ -1,33 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! `Enter` file navigator modal with List/Grid toggle, sorting, and windowed slicing.
+//! Pure file-navigator layout helpers and legacy bounded-window math.
+//!
+//! Rendering lives in the lazy [`FileNavigatorView`](super::file_navigator_view::FileNavigatorView)
+//! child entity, which uses `gpui::uniform_list` for both List and Grid (row-chunked) modes.
 
 use std::ops::Range;
 use std::path::Path;
 
-use fluent_bundle::FluentValue;
-use gpui::{
-    AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, SharedString, Window, div,
-    prelude::*, px, rgb,
-};
+use gpui::{AnyElement, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px, rgb};
 use rv_core::{Command, SortOrder, ViewSnapshot};
 
-use crate::i18n::Translator;
-use crate::icons::{UiIcon, icon};
-use crate::shell::ViewerShell;
-use crate::theme::ThemePalette;
-use crate::ui_actions::{FileNavViewMode, ShellUiState, UiAction};
-use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
-use crate::widgets::modal_frame;
-
-use super::file_navigator_strip::{
-    ThumbnailRenderCache, render_file_navigator_strip, strip_layout,
+use super::modal_controls::{
+    ButtonLayout, ButtonVariant, DialogActionHost, DialogActions, text_button,
 };
+use crate::dialogs::group_labels::PairedBadge;
+use crate::i18n::Translator;
+use crate::theme::ThemePalette;
+use crate::ui_actions::{ShellUiState, UiAction};
 
-/// Maximum number of file rows rendered at once in List view.
+/// Legacy bounded List window size kept for public helper compatibility.
+///
+/// The live `FileNavigatorView` no longer slices the list to this cap: it renders the full
+/// document through `gpui::uniform_list` virtualization.
 pub const FILE_NAV_WINDOW_LIST_SIZE: usize = 40;
 
-/// Maximum number of file tiles rendered at once in Grid view.
+/// Legacy bounded Grid tile window size kept for public helper compatibility.
 pub const FILE_NAV_WINDOW_GRID_SIZE: usize = 24;
+
+/// Extra file rows requested on each side of the uniform-list visible range.
+pub const FILE_NAV_VISIBLE_REQUEST_MARGIN: usize = 4;
+/// Fixed uniform row height for List mode.
+pub const FILE_NAV_LIST_ROW_HEIGHT: f32 = 28.0;
+/// Fixed uniform tile width for Grid rows.
+pub const FILE_NAV_GRID_TILE_WIDTH: f32 = 140.0;
+/// Fixed uniform tile/row height for Grid rows.
+pub const FILE_NAV_GRID_TILE_HEIGHT: f32 = 84.0;
 
 /// Logical sort columns surfaced in the file navigator header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +45,7 @@ pub enum SortColumn {
     Type,
 }
 
-/// Compute a bounded window range around `selected` so large folders render in constant time.
+/// Compute a bounded window range around `selected` so callers can slice a range in constant time.
 pub fn compute_file_nav_window(
     total_len: usize,
     selected: usize,
@@ -57,6 +64,56 @@ pub fn compute_file_nav_window(
         .min(total_len - max_visible);
     let end = (start + max_visible).min(total_len);
     start..end
+}
+
+/// Number of fixed-width tiles that fit in one Grid row for a logical viewport width.
+pub fn file_nav_grid_columns(view_w: f32) -> usize {
+    let view_w = if view_w.is_finite() {
+        view_w.max(0.0)
+    } else {
+        1200.0
+    };
+    let modal_w = (view_w - 24.0).clamp(320.0, 660.0);
+    let inner_w = (modal_w - 32.0).max(FILE_NAV_GRID_TILE_WIDTH);
+    let gap = 8.0;
+    (((inner_w + gap) / (FILE_NAV_GRID_TILE_WIDTH + gap)).floor() as usize).clamp(1, 6)
+}
+
+/// Number of chunked Grid rows for `total` files rendered at `columns` tiles per row.
+pub fn file_nav_grid_row_count(total: usize, columns: usize) -> usize {
+    if total == 0 || columns == 0 {
+        0
+    } else {
+        total.div_ceil(columns)
+    }
+}
+
+/// Convert a visible uniform-list Grid row range into the visible file-index range.
+pub fn file_nav_visible_file_range(
+    row_range: Range<usize>,
+    columns: usize,
+    total: usize,
+) -> Range<usize> {
+    if row_range.is_empty() || columns == 0 || total == 0 {
+        return 0..0;
+    }
+    let start = row_range.start.saturating_mul(columns).min(total);
+    let end = row_range.end.saturating_mul(columns).min(total);
+    if start >= end { 0..0 } else { start..end }
+}
+
+/// Expand a visible file range by `margin` rows on both sides, clamped to `total`.
+pub fn expand_visible_request_window(
+    visible: Range<usize>,
+    total: usize,
+    margin: usize,
+) -> Range<usize> {
+    if visible.is_empty() || total == 0 {
+        return 0..0;
+    }
+    let start = visible.start.min(total).saturating_sub(margin);
+    let end = visible.end.min(total).saturating_add(margin).min(total);
+    if start >= end { 0..0 } else { start..end }
 }
 
 /// Format a file path into a concise display filename for the navigator list/grid.
@@ -103,13 +160,245 @@ pub fn next_sort_order_for_column(current: SortOrder, column: SortColumn) -> Sor
     }
 }
 
-fn render_sort_button(
+/// Language-independent paired-file badge for one navigator row when grouping is enabled.
+pub(crate) fn paired_badge_for_row(
+    snap: &ViewSnapshot<'_>,
+    ui: &ShellUiState,
+    path: &Path,
+    tr: &Translator,
+) -> Option<PairedBadge> {
+    if snap.config.group_paired_files {
+        ui.paired_index
+            .badge_for_path_with_preference(path, snap.config.grouping_preference, tr)
+    } else {
+        None
+    }
+}
+
+/// Render one fixed-height List row for uniform-list virtualization.
+pub(crate) fn render_nav_list_row<C: DialogActionHost>(
+    snap: &ViewSnapshot<'_>,
+    ui: &ShellUiState,
+    idx: usize,
+    selected: usize,
+    tr: &Translator,
+    palette: &ThemePalette,
+    actions: &DialogActions<C>,
+) -> AnyElement {
+    let Some(path) = snap.document.files.get(idx) else {
+        return div()
+            .h(px(FILE_NAV_LIST_ROW_HEIGHT))
+            .w_full()
+            .into_any_element();
+    };
+    let is_selected = idx == selected;
+    let is_current = snap.document.current_index == Some(idx);
+    let bg = if is_selected {
+        rgb(palette.btn_active_bg)
+    } else if is_current {
+        rgb(palette.row_alt_bg)
+    } else {
+        rgb(palette.row_bg)
+    };
+    let text_color = if is_selected {
+        rgb(palette.btn_active_text)
+    } else {
+        rgb(palette.text_primary)
+    };
+    let badge_color = if is_selected {
+        rgb(palette.btn_active_text)
+    } else {
+        rgb(palette.accent_text)
+    };
+    let label_text: SharedString =
+        format!("{}. {}", idx + 1, format_file_nav_item_label(path)).into();
+    let row_id: SharedString = format!("rv-nav-row-{idx}").into();
+    let badge = paired_badge_for_row(snap, ui, path, tr);
+    let mut main_col = div()
+        .flex()
+        .flex_col()
+        .gap(px(1.0))
+        .flex_1()
+        .min_w_0()
+        .child(
+            div()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(label_text),
+        );
+    if let Some(badge) = badge {
+        main_col = main_col.child(
+            div()
+                .text_xs()
+                .text_color(badge_color)
+                .child(SharedString::from(badge.label)),
+        );
+        if let Some(note) = badge.sidecar_note {
+            main_col = main_col.child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(palette.text_muted))
+                    .child(SharedString::from(note)),
+            );
+        }
+    }
+    let click_actions = actions.clone();
+    let mut row = div()
+        .id(row_id)
+        .h(px(FILE_NAV_LIST_ROW_HEIGHT))
+        .w_full()
+        .px_2()
+        .rounded_sm()
+        .bg(bg)
+        .flex()
+        .flex_row()
+        .justify_between()
+        .items_center()
+        .text_xs()
+        .text_color(text_color)
+        .cursor_pointer()
+        .overflow_hidden()
+        .on_mouse_down(
+            MouseButton::Left,
+            move |event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                click_actions.dispatch(UiAction::SelectFileNavIndex(idx), window, cx);
+                if event.click_count >= 2 {
+                    click_actions.dispatch(UiAction::ConfirmFileNavJump, window, cx);
+                }
+            },
+        )
+        .child(main_col);
+    if is_current {
+        row = row.child(
+            div()
+                .text_xs()
+                .text_color(badge_color)
+                .child(tr.t("dialog-filenav-current")),
+        );
+    }
+    row.into_any_element()
+}
+
+/// Render one fixed-height Grid tile for a chunked uniform-list row.
+pub(crate) fn render_nav_grid_tile<C: DialogActionHost>(
+    snap: &ViewSnapshot<'_>,
+    ui: &ShellUiState,
+    idx: usize,
+    selected: usize,
+    tr: &Translator,
+    palette: &ThemePalette,
+    actions: &DialogActions<C>,
+) -> AnyElement {
+    let Some(path) = snap.document.files.get(idx) else {
+        return div()
+            .w(px(FILE_NAV_GRID_TILE_WIDTH))
+            .h(px(FILE_NAV_GRID_TILE_HEIGHT))
+            .flex_none()
+            .into_any_element();
+    };
+    let is_selected = idx == selected;
+    let bg = if is_selected {
+        rgb(palette.btn_active_bg)
+    } else {
+        rgb(palette.row_alt_bg)
+    };
+    let border = if is_selected {
+        rgb(palette.btn_active_border)
+    } else {
+        rgb(palette.surface_border)
+    };
+    let text_color = if is_selected {
+        rgb(palette.btn_active_text)
+    } else {
+        rgb(palette.text_primary)
+    };
+    let index_color = if is_selected {
+        rgb(palette.btn_active_text)
+    } else {
+        rgb(palette.accent_text)
+    };
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_uppercase)
+        .unwrap_or_else(|| "IMG".to_owned());
+    let index_badge: SharedString = format!("#{} · {ext}", idx + 1).into();
+    let name_label: SharedString = format_file_nav_item_label(path).into();
+    let tile_id: SharedString = format!("rv-nav-tile-{idx}").into();
+    let badge = paired_badge_for_row(snap, ui, path, tr);
+    let click_actions = actions.clone();
+    let mut tile = div()
+        .id(tile_id)
+        .w(px(FILE_NAV_GRID_TILE_WIDTH))
+        .h(px(FILE_NAV_GRID_TILE_HEIGHT))
+        .flex_none()
+        .px_2()
+        .py_2()
+        .rounded_sm()
+        .bg(bg)
+        .border_1()
+        .border_color(border)
+        .flex()
+        .flex_col()
+        .gap_1()
+        .text_xs()
+        .text_color(text_color)
+        .cursor_pointer()
+        .overflow_hidden()
+        .on_mouse_down(
+            MouseButton::Left,
+            move |event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                click_actions.dispatch(UiAction::SelectFileNavIndex(idx), window, cx);
+                if event.click_count >= 2 {
+                    click_actions.dispatch(UiAction::ConfirmFileNavJump, window, cx);
+                }
+            },
+        )
+        .child(div().text_color(index_color).child(index_badge))
+        .child(
+            div()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(name_label),
+        );
+    if let Some(badge) = badge {
+        let badge_color = if is_selected {
+            rgb(palette.btn_active_text)
+        } else {
+            rgb(palette.accent_text)
+        };
+        tile = tile.child(
+            div()
+                .text_xs()
+                .whitespace_normal()
+                .text_color(badge_color)
+                .child(SharedString::from(badge.label)),
+        );
+        if let Some(note) = badge.sidecar_note {
+            tile = tile.child(
+                div()
+                    .text_xs()
+                    .whitespace_normal()
+                    .text_color(rgb(palette.text_muted))
+                    .child(SharedString::from(note)),
+            );
+        }
+    }
+    tile.into_any_element()
+}
+
+/// Render a sort header button dispatching the next [`SortOrder`] for `column`.
+pub(crate) fn render_nav_sort_button<C: DialogActionHost>(
     id: &'static str,
     label: impl Into<SharedString>,
     column: SortColumn,
     current_sort: SortOrder,
     palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
+    actions: &DialogActions<C>,
 ) -> AnyElement {
     let active = is_sort_column_active(current_sort, column);
     let next_sort = next_sort_order_for_column(current_sort, column);
@@ -120,477 +409,49 @@ fn render_sort_button(
         ButtonLayout::Compact,
         palette,
         UiAction::Dispatch(Command::SetSortOrder(next_sort)),
-        cx,
+        actions,
     )
 }
 
-fn render_list_items(
-    snap: &ViewSnapshot<'_>,
-    ui: &ShellUiState,
-    window_range: Range<usize>,
-    selected: usize,
-    tr: &Translator,
-    palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let mut list = div().flex().flex_col().gap_1().w_full();
-    let current_badge = tr.t("dialog-filenav-current");
-    for idx in window_range {
-        let Some(path) = snap.files.get(idx) else {
-            continue;
-        };
-        let is_selected = idx == selected;
-        let is_current = snap.current_index == Some(idx);
-        let bg = if is_selected {
-            rgb(palette.btn_active_bg)
-        } else if is_current {
-            rgb(palette.row_alt_bg)
-        } else {
-            rgb(palette.row_bg)
-        };
-        let text_color = if is_selected {
-            rgb(palette.btn_active_text)
-        } else {
-            rgb(palette.text_primary)
-        };
-        let badge_color = if is_selected {
-            rgb(palette.btn_active_text)
-        } else {
-            rgb(palette.accent_text)
-        };
-        let label_text: SharedString =
-            format!("{}. {}", idx + 1, format_file_nav_item_label(path)).into();
-        let row_id: SharedString = format!("rv-nav-row-{idx}").into();
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        let badge = if snap.group_paired_files {
-            ui.paired_index
-                .badge_for_path_with_preference(path, snap.grouping_preference, tr)
-        } else {
-            None
-        };
-        let mut main_col = div()
-            .flex()
-            .flex_col()
-            .gap(px(1.0))
-            .flex_1()
-            .min_w_0()
-            .child(
-                div()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(label_text),
-            );
-        if let Some(badge) = badge {
-            let badge_color = if is_selected {
-                rgb(palette.btn_active_text)
-            } else {
-                rgb(palette.accent_text)
-            };
-            main_col = main_col.child(
-                div()
-                    .text_xs()
-                    .text_color(badge_color)
-                    .child(SharedString::from(badge.label)),
-            );
-            if let Some(note) = badge.sidecar_note {
-                main_col = main_col.child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(SharedString::from(note)),
-                );
-            }
-        }
-
-        let mut row = div()
-            .id(row_id)
-            .w_full()
-            .px_2()
-            .py_1()
-            .rounded_sm()
-            .bg(bg)
-            .flex()
-            .flex_row()
-            .justify_between()
-            .items_center()
-            .text_xs()
-            .text_color(text_color)
-            .cursor_pointer()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.handle_ui_action(UiAction::SelectFileNavIndex(idx), window, cx);
-                    if event.click_count >= 2 {
-                        this.handle_ui_action(UiAction::ConfirmFileNavJump, window, cx);
-                    }
-                }),
-            )
-            .child(main_col);
-
-        if is_current {
-            row = row.child(
-                div()
-                    .text_xs()
-                    .text_color(badge_color)
-                    .child(current_badge.clone()),
-            );
-        }
-
-        list = list.child(row);
-    }
-    list.into_any_element()
-}
-
-fn render_grid_items(
-    snap: &ViewSnapshot<'_>,
-    ui: &ShellUiState,
-    window_range: Range<usize>,
-    selected: usize,
-    tr: &Translator,
-    palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let mut grid = div().flex().flex_row().flex_wrap().gap_2().w_full();
-    for idx in window_range {
-        let Some(path) = snap.files.get(idx) else {
-            continue;
-        };
-        let is_selected = idx == selected;
-        let bg = if is_selected {
-            rgb(palette.btn_active_bg)
-        } else {
-            rgb(palette.row_alt_bg)
-        };
-        let border = if is_selected {
-            rgb(palette.btn_active_border)
-        } else {
-            rgb(palette.surface_border)
-        };
-        let text_color = if is_selected {
-            rgb(palette.btn_active_text)
-        } else {
-            rgb(palette.text_primary)
-        };
-        let index_color = if is_selected {
-            rgb(palette.btn_active_text)
-        } else {
-            rgb(palette.accent_text)
-        };
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_ascii_uppercase)
-            .unwrap_or_else(|| "IMG".to_owned());
-        let index_badge: SharedString = format!("#{} · {ext}", idx + 1).into();
-        let name_label: SharedString = format_file_nav_item_label(path).into();
-        let tile_id: SharedString = format!("rv-nav-tile-{idx}").into();
-        let badge = if snap.group_paired_files {
-            ui.paired_index
-                .badge_for_path_with_preference(path, snap.grouping_preference, tr)
-        } else {
-            None
-        };
-
-        let mut tile = div()
-            .id(tile_id)
-            .w(px(140.0))
-            .px_2()
-            .py_2()
-            .rounded_sm()
-            .bg(bg)
-            .border_1()
-            .border_color(border)
-            .flex()
-            .flex_col()
-            .gap_1()
-            .text_xs()
-            .text_color(text_color)
-            .cursor_pointer()
-            .overflow_hidden()
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.handle_ui_action(UiAction::SelectFileNavIndex(idx), window, cx);
-                    if event.click_count >= 2 {
-                        this.handle_ui_action(UiAction::ConfirmFileNavJump, window, cx);
-                    }
-                }),
-            )
-            .child(div().text_color(index_color).child(index_badge))
-            .child(name_label);
-        if let Some(badge) = badge {
-            let badge_color = if is_selected {
-                rgb(palette.btn_active_text)
-            } else {
-                rgb(palette.accent_text)
-            };
-            tile = tile.child(
-                div()
-                    .text_xs()
-                    .whitespace_normal()
-                    .text_color(badge_color)
-                    .child(SharedString::from(badge.label)),
-            );
-            if let Some(note) = badge.sidecar_note {
-                tile = tile.child(
-                    div()
-                        .text_xs()
-                        .whitespace_normal()
-                        .text_color(rgb(palette.text_muted))
-                        .child(SharedString::from(note)),
-                );
-            }
-        }
-
-        grid = grid.child(tile);
-    }
-    grid.into_any_element()
-}
-
-/// Render the `Enter` file navigator modal dialog.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "file navigator render forwards snapshot, ui state, viewport, translator, palette, thumbnail cache, window, and context"
-)]
-pub fn render_file_navigator_modal(
-    snap: &ViewSnapshot<'_>,
-    ui: &ShellUiState,
-    view_w: f32,
-    tr: &Translator,
-    palette: &ThemePalette,
-    cache: &mut ThumbnailRenderCache,
-    window: &mut Window,
-    cx: &mut Context<ViewerShell>,
-) -> AnyElement {
-    let modal_w = (view_w - 24.0).clamp(320.0, 660.0);
-    let total = snap.files.len();
-    let selected = if total == 0 {
-        0
-    } else {
-        ui.file_nav_selected.min(total - 1)
-    };
-    let max_visible = match ui.file_nav_view {
-        FileNavViewMode::List => FILE_NAV_WINDOW_LIST_SIZE,
-        FileNavViewMode::Grid => FILE_NAV_WINDOW_GRID_SIZE,
-    };
-    let window_range = compute_file_nav_window(total, selected, max_visible);
-    let layout = strip_layout(view_w);
-
-    let count_text: SharedString = if total == 0 {
-        tr.t("dialog-filenav-count-empty").into()
-    } else {
-        tr.t_args(
-            "dialog-filenav-count",
-            &[
-                ("current", FluentValue::from((selected + 1).to_string())),
-                ("total", FluentValue::from(total.to_string())),
-            ],
-        )
-        .into()
-    };
-
-    let header = div()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .justify_between()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(tr.t("dialog-filenav-title")),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(count_text),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_1()
-                .child(text_button(
-                    "rv-nav-view-list",
-                    tr.t("dialog-filenav-list"),
-                    ButtonVariant::from_active(ui.file_nav_view == FileNavViewMode::List),
-                    ButtonLayout::Compact,
-                    palette,
-                    UiAction::SetFileNavView(FileNavViewMode::List),
-                    cx,
-                ))
-                .child(text_button(
-                    "rv-nav-view-grid",
-                    tr.t("dialog-filenav-grid"),
-                    ButtonVariant::from_active(ui.file_nav_view == FileNavViewMode::Grid),
-                    ButtonLayout::Compact,
-                    palette,
-                    UiAction::SetFileNavView(FileNavViewMode::Grid),
-                    cx,
-                ))
-                .child(render_sort_button(
-                    "rv-nav-sort-name",
-                    tr.t("dialog-filenav-sort-name"),
-                    SortColumn::Name,
-                    snap.sort_order,
-                    palette,
-                    cx,
-                ))
-                .child(render_sort_button(
-                    "rv-nav-sort-date",
-                    tr.t("dialog-filenav-sort-date"),
-                    SortColumn::Date,
-                    snap.sort_order,
-                    palette,
-                    cx,
-                ))
-                .child(render_sort_button(
-                    "rv-nav-sort-size",
-                    tr.t("dialog-filenav-sort-size"),
-                    SortColumn::Size,
-                    snap.sort_order,
-                    palette,
-                    cx,
-                ))
-                .child(render_sort_button(
-                    "rv-nav-sort-type",
-                    tr.t("dialog-filenav-sort-type"),
-                    SortColumn::Type,
-                    snap.sort_order,
-                    palette,
-                    cx,
-                ))
-                .child(modal_frame::close_button(
-                    "rv-nav-close",
-                    icon(UiIcon::X, 12.0, palette.btn_text),
-                    palette,
-                    UiAction::CloseModal,
-                    cx,
-                )),
+    #[test]
+    fn grid_rows_chunk_tiles_and_cover_the_full_document() {
+        assert_eq!(file_nav_grid_row_count(0, 4), 0);
+        assert_eq!(file_nav_grid_row_count(9, 4), 3);
+        assert_eq!(file_nav_grid_row_count(5000, 4), 1250);
+        assert_eq!(file_nav_grid_row_count(5, 0), 0);
+        let cols = file_nav_grid_columns(2400.0);
+        assert_eq!(cols, 4);
+        assert!(file_nav_grid_columns(360.0) >= 2);
+        assert_eq!(file_nav_grid_columns(f32::NAN), 4);
+        let total_rows = file_nav_grid_row_count(5000, cols);
+        assert_eq!(
+            file_nav_visible_file_range(1249..1250, cols, 5000),
+            4996..5000
         );
-
-    let body = if total == 0 {
-        div()
-            .py_4()
-            .text_sm()
-            .text_color(rgb(palette.text_muted))
-            .child(tr.t("dialog-filenav-empty"))
-            .into_any_element()
-    } else {
-        match ui.file_nav_view {
-            FileNavViewMode::List => {
-                render_list_items(snap, ui, window_range.clone(), selected, tr, palette, cx)
-            }
-            FileNavViewMode::Grid => {
-                render_grid_items(snap, ui, window_range.clone(), selected, tr, palette, cx)
-            }
-        }
-    };
-
-    let selected_path_text: SharedString = snap
-        .files
-        .get(selected)
-        .map(|p| p.display().to_string())
-        .unwrap_or_default()
-        .into();
-
-    let range_note: SharedString = if total > window_range.len() {
-        tr.t_args(
-            "dialog-filenav-showing",
-            &[
-                (
-                    "start",
-                    FluentValue::from((window_range.start + 1).to_string()),
-                ),
-                ("end", FluentValue::from(window_range.end.to_string())),
-                ("total", FluentValue::from(total.to_string())),
-            ],
-        )
-        .into()
-    } else {
-        "".into()
-    };
-
-    let footer = div()
-        .flex()
-        .flex_row()
-        .justify_between()
-        .items_center()
-        .gap_2()
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(selected_path_text),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(rgb(palette.text_muted))
-                        .child(range_note),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .gap_2()
-                .child(text_button(
-                    "rv-nav-cancel",
-                    tr.t("dialog-cancel"),
-                    ButtonVariant::Default,
-                    ButtonLayout::Compact,
-                    palette,
-                    UiAction::CloseModal,
-                    cx,
-                ))
-                .child(text_button(
-                    "rv-nav-open",
-                    tr.t("dialog-open"),
-                    ButtonVariant::Active,
-                    ButtonLayout::Compact,
-                    palette,
-                    UiAction::ConfirmFileNavJump,
-                    cx,
-                )),
+        assert_eq!(
+            file_nav_visible_file_range(0..total_rows.min(1), cols, 5000),
+            0..4
         );
+        assert_eq!(file_nav_visible_file_range(10..10, cols, 5000), 0..0);
+    }
 
-    let card = modal_frame::card("rv-file-navigator-modal", modal_w, palette, cx)
-        .max_h(px(540.0))
-        .child(header)
-        .children(render_file_navigator_strip(
-            snap, ui, view_w, tr, palette, cache, window, cx,
-        ))
-        .child(
-            div()
-                .flex_1()
-                .min_h(px(layout.min_body_height_px))
-                .max_h(px(layout.max_body_height_px))
-                .overflow_hidden()
-                .flex()
-                .flex_col()
-                .child(body),
-        )
-        .child(footer);
-    modal_frame::backdrop("rv-file-nav-backdrop", palette, cx, card)
+    #[test]
+    fn visible_request_window_expands_by_margin_and_clamps() {
+        assert_eq!(expand_visible_request_window(10..14, 100, 4), 6..18);
+        assert_eq!(expand_visible_request_window(0..3, 100, 4), 0..7);
+        assert_eq!(expand_visible_request_window(96..100, 100, 4), 92..100);
+        assert_eq!(expand_visible_request_window(0..0, 100, 4), 0..0);
+        assert_eq!(expand_visible_request_window(20..30, 0, 4), 0..0);
+    }
+
+    #[test]
+    fn legacy_window_helper_still_bounds_strip_windows() {
+        assert_eq!(compute_file_nav_window(0, 0, 40), 0..0);
+        assert_eq!(compute_file_nav_window(12, 5, 40), 0..12);
+        assert_eq!(compute_file_nav_window(500, 250, 8), 246..254);
+    }
 }

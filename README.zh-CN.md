@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.2.3-blue" alt="Version v0.2.3" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.3.0-blue" alt="Version v0.3.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** 旨在提供一个启动快、渲染锐利、键盘优先、零遥测的开源本地看图器，长期功能基线对标 **BandiView v8.06 Professional**（`Build 35311`，详见 [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)）。
 
 - **作者**：`CodingRookie98` · **官方仓库**：[https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **项目阶段**：`v0.2.3`（Windows x64 功能版本；遵循 SemVer `0.x.0` 持续演进，成熟后发布 `1.0.0`）
+- **项目阶段**：`v0.3.0`（Windows x64 功能版本；遵循 SemVer `0.x.0` 持续演进，成熟后发布 `1.0.0`）
 
 ---
 
@@ -57,28 +57,35 @@
 
 | 平台 | 状态 | 说明 |
 | :--- | :---: | :--- |
-| **Windows 10 / 11 (`x86_64`)** | **主力支持** | 默认 Per-User 安装版、绿色便携版、CLI 伴随程序、19 种内置格式 + 19 种相机 RAW 格式（`rv-codec-host` + `LibRaw 0.22.3`）与 Shell 关联均已实测通过 |
-| **Linux (`x86_64`)** | **暂缓 / 实验性** | `v0.2.0` **暂不提供官方 Linux 支持**；编译、测试、`cargo-deny`、fuzz 冒烟与 XDG 安装脚本（K1/K2）已通过 WSL2 验证，但 **GUI 视觉与交互验收（K3）已暂缓豁免**（跟踪项：`BL-024`） |
+| **Windows 10 / 11 (`x86_64`)** | **主力支持** | 默认 Per-User 安装版、绿色便携版、CLI 伴随程序、19 种内置格式 + 19 种相机 RAW 格式（`rv-codec-host` + `LibRaw 0.22.3`）、Shell 关联及 `v0.3.0` 线性 RGBA16F 色彩/HDR 管线与 Image/Zoom 面板均已在 Windows x64 验证 |
+| **Linux (`x86_64`)** | **暂缓 / 实验性** | **暂不提供官方 Linux 桌面支持**（跟踪项：`BL-024`），仓库保留 XDG 开发者脚本。核心/图像/渲染 crate 保持跨平台（非 Windows 平台的显示器 ICC 安全回退 sRGB），`v0.3.0` 的界面视觉验收范围以 Windows x64 为准 |
 | **macOS** | **暂未支持** | 暂无实测设备，仅保持核心模块（`rv-core` / `rv-image`）纯 Rust 零平台污染 |
 
 ---
 
-## 已实现功能（`v0.2.3`）
+## 已实现功能（`v0.3.0`）
 
 ### 图像解码与浏览
 - **19 种内置图像格式 + 19 种相机 RAW 格式**：原有 10 种格式 —— PNG、JPEG（`.jpg` / `.jpeg`）、BMP、WebP、GIF、TIFF、ICO、TGA、QOI、PNM（基于 `image 0.25.10`）—— 加上 `v0.2.0` 新增的 9 个纯 Rust 解码器（**Radiance HDR**、**OpenEXR**、**DDS**、**JPEG XL**、**PSD**、**SVG**、**JPEG 2000**、**PCX**、**AVIF**），以及 `v0.2.3` 主包随附可替换 `LibRaw 0.22.3`（`LGPL-2.1-only`）与独立隔离沙箱 `rv-codec-host` 支持的 **19 种主流相机 RAW 格式**（`.dng`、`.cr2`、`.cr3`、`.nef`、`.nrw`、`.arw`、`.srf`、`.sr2`、`.orf`、`.rw2`、`.raf`、`.pef`、`.srw`、`.3fr`、`.erf`、`.kdc`、`.dcr`、`.mrw`、`.x3f`；按需懒启动、128 MiB 单文件上限、优先内嵌缩略图快速路径）。每条解码路径均做魔数校验、解码前尺寸/像素/内存限额与崩溃/panic 隔离；全格式具备自动 **EXIF 方向**修正以及全量结构化双语（`en` / `zh-CN`）错误本地化提示。
-- **格式边界（如实披露）**：AVIF 仅接受严格 size-delimited OBU framing 的单序列头 reduced 静帧；JPEG XL 对所有编码（含 Modular/lossless）统一适用保守工作集上限（VarDCT 32 B/px、Modular 24 B/px，回退 32 B/px）及解码输出缓冲余量。**HEIC/HEIF** 暂不在进程内解码像素，也不内置 HEVC 软解 —— Windows 上通过 WIC 运行时探测检测系统是否安装 Microsoft HEIF 解码扩展，并返回清晰可读的提示。`v0.2.3` 不解码 `.psb` 与 `.clip`。
+- **格式边界（如实披露）**：AVIF 仅接受严格 size-delimited OBU framing 的单序列头 reduced 静帧；JPEG XL 对所有编码（含 Modular/lossless）统一适用保守工作集上限（VarDCT 32 B/px、Modular 24 B/px，回退 32 B/px）及解码输出缓冲余量。**HEIC/HEIF** 暂不在进程内解码像素，也不内置 HEVC 软解 —— Windows 上通过 WIC 运行时探测检测系统是否安装 Microsoft HEIF 解码扩展，并返回清晰可读的提示。`v0.3.0` 不解码 `.psb` 与 `.clip`。
 - **高速同目录浏览**：单层目录扫描与自然文件名排序，支持 `Left`/`Right`、`Home`/`End`、`PageUp`/`PageDown`、`Ctrl+O` 原生文件对话框与拖拽打开。
-- **即时文件导航器（`Enter`）与顶部缩略图胶片条**：支持列表/网格双视图切换，按名称/日期/大小/类型排序与快速跳转；新增由独立 64 MiB `ThumbnailPool` 驱动的有界顶部胶片条（160×120 等比缩略图、点击同步选中、文件热替换后按文件戳自动失效缓存）。
-- **元数据信息弹窗**：只读分类模态框，可从 EXIF 浮层第 3 个文档按钮或右键菜单打开；按文件、图像、拍摄/EXIF、版权与备注列出字段（位深、像素格式、色彩空间、方向、镜头、曝光程序、测光、闪光灯、白平衡、作者、版权、GPS 等），支持一键**复制全部**。
+- **即时文件导航器（`Enter`）与顶部缩略图胶片条**：支持列表/网格双视图切换，按名称/日期/大小/类型排序与快速跳转；由独立 64 MiB `ThumbnailPool` 驱动的有界顶部胶片条（160×120 等比缩略图、点击同步选中、文件热替换后按文件戳自动失效缓存）。`v0.3.0` 起列表与网格均采用 `gpui::uniform_list` 虚拟滚动，仅渲染可视行及其缓冲窗口，渲染闭包仅持有弱引用子实体。
+- **元数据信息弹窗**：只读分类模态框，可从 EXIF 浮层第 3 个文档按钮或右键菜单打开；按文件、图像、拍摄/EXIF、版权与备注列出字段（位深、像素格式、色彩空间、方向、镜头、曝光程序、测光、闪光灯、白平衡、作者、版权、GPS 等），支持一键**复制全部**。`v0.3.0` 在「图像」分组新增实际解码像素格式（`RGBA8` / `RGBA16F Linear`）、色彩空间/ICC 摘要（如 `Display P3 (ICC)`、`Rec.2020 PQ (cICP)`、`Linear Rec.709 (HDR)` 或 `sRGB`）、当前 ICC 模式，以及存在时的 `MaxCLL` / `MaxFALL` HDR 亮度信息。
 - **可选同名文件分组（`JPEG 优先` / `RAW 优先`）**：默认关闭（`group_paired_files`）；开启后按目录与同名主干配对 `RAW+JPG` 与 `PSD+CLIP`，可在**设置 → 查看与交互**切换 `JPEG 优先` 或 `RAW 优先`，在导航器与 EXIF 浮层显示轻量组标签，明确标注 `.clip` 伴生文件暂不支持预览，并在删除确认框中列出全部同组受影响文件 —— 实际仅删除主显示图片，伴生文件安全保留。
 - **书签与照片文件夹**：`Ctrl+B` 本地书签面板，以及 `1..=20` 可配置槽位的「复制到照片文件夹（Copy to Photo Folder）」，每个槽位新增 **Move（移动）** 与 **Open（打开目标文件夹）**。
 - **导航细节补齐**：顶栏 `GPS` 按钮用当前图 EXIF 坐标打开 OpenStreetMap；底部可拖拽 **Scrubber** 进度条便于大目录快速跳转；排序面板新增 `Date taken`（拍摄日期）/ `Date created`（创建日期）升降序（无日期项排在最后）。
 
 - **安全删除当前图片（`Delete` / `Shift+Delete`）**：`Delete` 默认将当前主图移至系统回收站，并弹出确认框（可勾选「以后移至回收站时不再提示」）；`Shift+Delete` 临时触发一次性永久删除，始终强制确认。默认删除方式与确认策略可在**设置 → 查看与交互**中修改。双页模式仅删除当前主图并按当前排序补位邻图；目标位置不支持回收站时弹窗提供「取消 / 改为永久删除」，绝不静默降级。`Backspace` 刻意不绑定删除。
 
+### 色彩管理、HDR 管线与图像效果（`v0.3.0`）
+
+- **线性 RGBA16F GPU 管线**：HDR（Radiance HDR、OpenEXR）、10 位 HDR AVIF、高位深/浮点 JPEG XL 与 cICP HDR PNG 解码为线性 `Rgba16F` 像素（`PixelBuffer::{Rgba8, Rgba16F}` + `ColorInfo`）。WGSL 管线在线性光空间完成精确 sRGB EOTF/OETF、不裁切高光的 Bicubic/Lanczos3 重采样、柔化/柔化并锐化滤镜、反相、原色/灰度/棕褐、线性亮度/对比度/饱和度/伽马、曝光 EV，以及 BT.2408/Reinhard/裁切 HDR→SDR 色调映射，并为恒等 SDR 渲染保留快速路径。可从 PNG、JPEG、WebP、TIFF、GIF、JPEG XL、AVIF 提取嵌入式 ICC 与 cICP/cLLI/mDCV 元数据。
+- **ICC 色彩管理 `关闭` / `sRGB` / `显示器`**：基于 moxcms 0.8.2 的色彩转换，嵌入与显示器配置设 4 MiB 上限、解析 panic 隔离，配置缺失、超大或损坏时安全回退 sRGB。Windows 通过 `GetICMProfileW` 查询当前活动显示器 ICC 配置并在诊断信息中报告可用性，路径严格脱敏；非 Windows 平台安全回退 sRGB。缩略图与预取保留 `Rgba16F`，GPU 表面零 8 位降采样直接上传，显示器模式对缩略图应用当前屏幕配置。
+- **图像/缩放面板、快捷键与会话作用域**：**Image** 面板保留适应/阅读/重采样/变换/主题分区，并新增持久化滤镜（无/柔化/柔化并锐化）、会话级色彩效果与调整（反相、原色/灰度/棕褐、亮度/对比度/饱和度/伽马步进控制与可点击进度条、一键重置、图像按钮非默认指示点）、持久化 ICC 模式、HDR→SDR 色调映射与曝光 EV；**Zoom** 面板新增 -1%/+1% 精细步进、25/50/100/150/200/400% 预设、适应窗口/宽度/高度、固定缩放级别（`Ctrl+K`）与固定滚动位置。`Ctrl+Shift+I` 循环 ICC 模式并显示本地化 OSD，`Ctrl+K` 切换固定缩放级别并显示本地化 OSD。`AppConfig` 持久化 `image_filter`、`color_management_mode` 与 `tone_map_operator`；视觉色彩调整及缩放/滚动锁定仅驻留会话，绝不写入 `config.json`。`v0.3.0` 的线性管线输出至 SDR 表面；原生 HDR10 显示与 HDR Settings 面板延后至 `v0.3.1`。
+- **截断 JPEG 防护（BL-065）**：JPEG 解码按完整 iMCU 行校验；至少保留一整行完整数据的部分截断帧会解码并记录警告，完整但缺少 EOI 的帧可接受，而零完整行或畸形截断流返回结构化解码错误，避免误渲染损坏图像。
+
 ### 阅读模式、交互与渲染
-- **GPU 加速视口（`wgpu`）**：Lanczos3 / Bicubic 高质量重采样、后台预解码预取池（Prefetch Pool）。
+- **GPU 加速视口（`wgpu`）**：线性 Rgba16Float / Rgba8 离屏管线、Lanczos3 / Bicubic 高质量重采样与后台预解码预取池（Prefetch Pool）。
 - **视口操作与变换**：适应窗口（`0`）、`1:1` 原始大小（`1`）、光标锚定滚轮缩放、拖拽平移、90°/180° 旋转、水平/垂直翻转、全屏（`F11` / 双击，`Esc` 退出）。
 - **双页阅读模式**：支持 `L→R` / `R→L` 双页并排、封面单独显示（`cover_separate`）与左右互换（`7`）。
 - **动图与幻灯片**：GIF / 动画格式播放控制栏（播放/暂停、调速、分段进度条）与幻灯片模式（含进度徽章）。
@@ -89,7 +96,8 @@
 - **无边框自适应外壳**：32px 标题栏 + 34px 响应式菜单栏，支持隐藏外框（`Space`）、迷你标题栏（`Alt+Enter`）、全屏边缘自动显隐底部悬浮栏（带锁定与退出宽限）。
 - **明暗主题**：`System`（跟随系统外观实时切换，默认）、`Dark`（`#202020`）、`Light`（`#f3f4f6`）。
 - **信息浮层与提示**：左上角可切换 EXIF / 文件元数据面板（`Tab`），顶部三枚圆钮（关闭、复制元数据、打开元数据信息弹窗），右上角缩放百分比与目录边界跳转提示（`↑`/`↓`），右键上下文菜单。
-- **双语国际化（Fluent）**：内置 **English** 与 **简体中文**（`Auto` 自动检测系统语言，运行时无缝切换）。
+- **双语国际化（Fluent）**：内置 **English** 与 **简体中文**（`Auto` 自动检测系统语言，运行时无缝切换）；`v0.3.0` 为全部新增 Image/Zoom 控件、OSD、MetaInfo 色彩字段与显示器回退提示补齐双语条目。
+- **弹窗懒加载与外壳模块化（`v0.3.0`）**：FileNavigator、Settings、MetaInfo、Update 弹窗改为按需创建的懒加载子 Entity，关闭即释放缓存并局部重绘（如更新下载进度）；`ViewSnapshot` 收敛为紧凑分组投影，`shell.rs` / `shell_actions.rs` / `shell_effects.rs` / `chrome/menubar.rs` 均守住 700 行上限。
 - **应用图标与品牌资产**：全尺寸圆角透明图标，已嵌入 Windows EXE、任务栏、标题栏与安装向导。
 - **单色 SVG 图标体系**：窗口外框与弹窗符号统一为内嵌 Lucide（ISC）线性 SVG 图标，随 Dark/Light 主题调色板着色，并精修菜单顶部快捷栏、行高与悬停态。
 
@@ -107,11 +115,11 @@
 
 ## 规划中功能（Roadmap）
 
-`v0.2.3` 在 `v0.2.2` 之上交付主包随附可替换 `LibRaw 0.22.3` 进程外 RAW 解码、`RawFirst` 分组、按日 + 5 MiB × 14 日志轮转、一键脱敏诊断包与结构化双语错误本地化；以下能力**尚未实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
+`v0.3.0` 已交付线性 RGBA16F 色彩/HDR 管线（moxcms 0.8.2 ICC/cICP、SDR 色调映射）、Image/Zoom 面板与快捷键、MetaInfo 色彩字段、BL-065 截断 JPEG 防护，以及架构与界面生命周期收敛（虚拟滚动导航器、懒加载弹窗子实体、外壳模块化）；以下能力**尚未实现**（详见 [docs/project/roadmap.md](docs/project/roadmap.md)）：
 
 | 计划版本 | 阶段主题 | 规划范围 |
 | :--- | :--- | :--- |
-| **`v0.3.0`** | 图像效果、色彩与 HDR | `Image` 控制面板（插值切换/柔化锐化/反相/伽马/亮度/灰度/棕褐/拉伸小图/适应宽高）、`Zoom` 面板（固定缩放 `Ctrl+K`/固定滚动）、`lcms2` ICC 与 `HDR Settings` 面板 |
+| **`v0.3.1`** | 原生 HDR10 与 HDR 设置 | 方案 A 延后项：原生 HDR10（PQ）显示输出、按显示器 HDR 能力探测与 `HDR Settings` 面板及相关控制 |
 | **`v0.4.0`** | 压缩包与 Webtoon 漫画 | ZIP/CBZ/7Z/RAR 等压缩包直看（含嵌套/密码）、Webtoon 纵向阅读 + 右下角 Minimap 小地图、压缩包/文件夹间切换排序、可选压缩包格式关联 |
 | **`v0.5.0`** | 文件操作与幻灯片增强 | 应用内右键 7 图标快捷栏、剪贴板复制/粘贴、重命名、在资源管理器中显示、外部编辑器 `Ctrl+E`、幻灯片 `Ctrl+1~9`/重复/随机/翻页特效 |
 | **`v0.6.0`** | 批量转换器与完整 CLI | 独立 `Image Conversion` 窗口（队列、缩放/旋转、棋盘格实时预览与体积预估）+ 命令行批量管线及右键转换入口 |
@@ -124,8 +132,8 @@
 
 - **运行环境**：Windows 10 / Windows 11（64 位 `x86_64`），需要 **Microsoft Visual C++ 2015–2022 Redistributable (x64)**（`VCRUNTIME140.dll`）；未安装时，安装向导会主动检测并引导下载。
   - *为何暂不静态链接 CRT（`/MT`）*：绝大多数 Windows PC 已预装该运行库；保持 `/MD` 避免与 MSVC 运行库工具链及未来进程外原生插件伴随程序产生跨 DLL 堆冲突。
-- **安装向导**（`RookieView-v0.2.3-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据，并可原地升级旧版且保留配置。**Shell 集成** 任务（默认启用）会添加经典 `RookieView >` 级联右键菜单，并把 RookieView 注册为 20 类格式（47 个扩展名别名，含 19 种相机 RAW）的 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
-- **绿色便携版**（`RookieView-v0.2.3-win-x64.zip`）：解压即用，内置 `portable.flag`、`rookieview-updater.exe`、`rv-codec-host.exe` 与 `raw_r.dll`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。（注：`v0.2.2` 便携版升级至 `v0.2.3` 需从 Releases 页手动覆盖一次；`v0.2.3+` 起支持应用内无缝更新。）
+- **安装向导**（`RookieView-v0.3.0-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据，并可原地升级旧版且保留配置。**Shell 集成** 任务（默认启用）会添加经典 `RookieView >` 级联右键菜单，并把 RookieView 注册为 20 类格式（47 个扩展名别名，含 19 种相机 RAW）的 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
+- **绿色便携版**（`RookieView-v0.3.0-win-x64.zip`）：解压即用，内置 `portable.flag`、`rookieview-updater.exe`、`rv-codec-host.exe` 与 `raw_r.dll`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。（注：`v0.2.2` 便携版需从 Releases 页手动覆盖升级至 `v0.2.3` 或更高版本；`v0.2.3+`（含 `v0.3.0`）因未新增可执行文件，支持应用内无缝更新。）
 - **脚本查询版本**：请调用控制台伴随程序 `rookieview-cli.exe --version`。
 
 完整目录布局、日志脱敏规则与卸载说明见：[安装、目录布局与卸载指南](docs/guides/installation-and-data.md)。

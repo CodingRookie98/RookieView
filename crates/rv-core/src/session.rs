@@ -10,13 +10,15 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::command::{Command, Effect};
+use crate::effects::ImageAdjustments;
 use crate::metadata::ImageMetadata;
 use crate::navigation::NavOutcome;
 use crate::ports::DateTakenProvider;
 use crate::reading::{BookmarkEntry, OsdHint, ReadingMode, SortOrder};
 use crate::settings::{AppConfig, NavBoundaryPolicy, normalize_photo_folders};
 pub use crate::snapshot::{
-    AnimationState, LoadState, OverlayState, PageSlot, SlideshowState, ViewSnapshot,
+    AnimationState, ChromeSnapshot, DocumentSnapshot, EffectsSnapshot, LoadState, OverlayState,
+    PageSlot, PlaybackSnapshot, SlideshowState, UpdateSnapshot, ViewSnapshot,
 };
 use crate::update::UpdateState;
 use crate::{DecodedImage, DocumentList, ImageError, ImageTransform, LoadId, ViewportState};
@@ -69,6 +71,7 @@ pub struct ViewerSession {
     startup_error: Option<String>,
     transform: ImageTransform,
     viewport: ViewportState,
+    image_adjustments: ImageAdjustments,
     next_load_id: LoadId,
     config: AppConfig,
     emit_metadata_on_load: bool,
@@ -96,6 +99,7 @@ impl ViewerSession {
             startup_error: None,
             transform: ImageTransform::default(),
             viewport: ViewportState::default(),
+            image_adjustments: ImageAdjustments::default(),
             next_load_id: LoadId::new(1),
             config: AppConfig {
                 nav_boundary: NavBoundaryPolicy::Wrap,
@@ -164,6 +168,11 @@ impl ViewerSession {
     /// Borrow the active [`AppConfig`].
     pub fn config(&self) -> &AppConfig {
         &self.config
+    }
+
+    /// Return the session-only image adjustments (never persisted to [`AppConfig`]).
+    pub fn image_adjustments(&self) -> ImageAdjustments {
+        self.image_adjustments
     }
 
     /// Replace the in-memory bookmark list (for example after loading from disk).
@@ -265,6 +274,42 @@ impl ViewerSession {
             }
             Command::SetResampleFilter(filter) => {
                 self.config.resample_filter = filter;
+                Vec::new()
+            }
+            Command::SetImageFilter(filter) => {
+                self.config.image_filter = filter;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetColorManagementMode(mode) => {
+                self.config.color_management_mode = mode;
+                vec![Effect::PersistConfig]
+            }
+            Command::CycleColorManagementMode => {
+                let mode = self.config.color_management_mode.next();
+                self.config.color_management_mode = mode;
+                let mut effects = self.emit_osd(OsdHint::ColorManagementModeChanged(mode));
+                effects.push(Effect::PersistConfig);
+                effects
+            }
+            Command::SetToneMapOperator(operator) => {
+                self.config.tone_map_operator = operator;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetImageAdjustments(adjustments) => {
+                self.image_adjustments = adjustments.clamped();
+                Vec::new()
+            }
+            Command::ResetImageAdjustments => {
+                self.image_adjustments = ImageAdjustments::default();
+                Vec::new()
+            }
+            Command::ToggleFixZoomLevel => {
+                self.viewport.toggle_fix_zoom_level();
+                let enabled = self.viewport.zoom_lock().fix_zoom_level;
+                self.emit_osd(OsdHint::FixZoomLevelChanged(enabled))
+            }
+            Command::ToggleFixScrollPosition => {
+                self.viewport.toggle_fix_scroll_position();
                 Vec::new()
             }
             Command::RotateCw
@@ -564,62 +609,56 @@ impl ViewerSession {
     pub fn snapshot(&self) -> ViewSnapshot<'_> {
         let list = self.list.as_ref();
         ViewSnapshot {
+            config: &self.config,
             state: &self.state,
             secondary_state: &self.secondary_state,
             startup_error: self.startup_error.as_deref(),
-            file_name: list.and_then(|l| l.primary_file_name(self.reading_mode)),
-            folder_name: list.and_then(DocumentList::folder_name),
-            current_path: list.and_then(|l| l.primary_path(self.reading_mode)),
-            files: list.map_or(&[], DocumentList::files),
-            current_index: list.and_then(|l| l.primary_index(self.reading_mode)),
-            position: list.and_then(DocumentList::position),
             display_dimensions: self.combined_display_dimensions(),
             transform: self.transform,
             viewport: self.viewport,
-            has_list: list.is_some(),
-            reading_mode: self.reading_mode,
-            spread_indices: list.and_then(|l| l.spread_indices(self.reading_mode)),
-            spread_group_index: list.and_then(|l| l.spread_group_index(self.reading_mode)),
-            spread_group_count: list.map_or(0, |l| l.spread_group_count(self.reading_mode)),
-            spread_position: list.and_then(|l| l.spread_position(self.reading_mode)),
-            secondary_file_name: list.and_then(|l| l.secondary_file_name(self.reading_mode)),
             fit_policy: self.viewport.fit_policy(),
             stretch_small: self.viewport.stretch_small(),
-            resample_filter: self.config.resample_filter,
-            sort_order: self.sort_order,
-            nav_boundary: self.config.nav_boundary,
-            input_profile: self.config.input_profile,
-            esc_action: self.config.esc_action,
-            gpu_tile_budget_mib: self.config.gpu_tile_budget_mib,
-            prefetch_budget_mib: self.config.prefetch_budget_mib,
-            always_on_top: self.chrome.always_on_top,
-            mini_title: self.chrome.mini_title,
-            hide_chrome: self.chrome.hide_chrome,
-            lock_hover_bar: self.chrome.lock_hover_bar,
-            exif_visible: self.chrome.exif_visible,
-            overlay: self.aux.overlay,
-            metadata: self.aux.metadata.as_ref(),
-            secondary_metadata: self.aux.secondary_metadata.as_ref(),
+            position: list.and_then(DocumentList::position),
+            document: DocumentSnapshot {
+                file_name: list.and_then(|l| l.primary_file_name(self.reading_mode)),
+                folder_name: list.and_then(DocumentList::folder_name),
+                current_path: list.and_then(|l| l.primary_path(self.reading_mode)),
+                files: list.map_or(&[], DocumentList::files),
+                current_index: list.and_then(|l| l.primary_index(self.reading_mode)),
+                has_list: list.is_some(),
+                reading_mode: self.reading_mode,
+                spread_indices: list.and_then(|l| l.spread_indices(self.reading_mode)),
+                spread_group_index: list.and_then(|l| l.spread_group_index(self.reading_mode)),
+                spread_group_count: list.map_or(0, |l| l.spread_group_count(self.reading_mode)),
+                spread_position: list.and_then(|l| l.spread_position(self.reading_mode)),
+                secondary_file_name: list.and_then(|l| l.secondary_file_name(self.reading_mode)),
+                sort_order: self.sort_order,
+                metadata: self.aux.metadata.as_ref(),
+                secondary_metadata: self.aux.secondary_metadata.as_ref(),
+            },
+            chrome: ChromeSnapshot {
+                always_on_top: self.chrome.always_on_top,
+                mini_title: self.chrome.mini_title,
+                hide_chrome: self.chrome.hide_chrome,
+                lock_hover_bar: self.chrome.lock_hover_bar,
+                exif_visible: self.chrome.exif_visible,
+                overlay: self.aux.overlay,
+            },
+            update: UpdateSnapshot {
+                state: &self.aux.update_state,
+                notice_dismissed: self.aux.update_notice_dismissed,
+                whats_new_dismissed: self.aux.whats_new_dismissed,
+            },
+            playback: PlaybackSnapshot {
+                animation: &self.aux.animation,
+                slideshow: &self.aux.slideshow,
+            },
+            effects: EffectsSnapshot {
+                adjustments: self.image_adjustments,
+                zoom_lock: self.viewport.zoom_lock(),
+            },
             osd_hint: self.aux.osd_hint.as_ref(),
-            animation: &self.aux.animation,
-            slideshow: &self.aux.slideshow,
             bookmarks: &self.aux.bookmarks,
-            photo_folders: &self.config.photo_folders,
-            update_state: &self.aux.update_state,
-            update_notice_dismissed: self.aux.update_notice_dismissed,
-            whats_new_dismissed: self.aux.whats_new_dismissed,
-            language: &self.config.language,
-            theme: self.config.theme,
-            update_channel: self.config.update_channel,
-            update_mode: self.config.update_mode,
-            update_manifest_url: &self.config.update_manifest_url,
-            last_seen_version: self.config.last_seen_version.as_deref(),
-            skipped_version: self.config.skipped_version.as_deref(),
-            debug_log: self.config.debug_log,
-            delete_mode: self.config.delete_mode,
-            confirm_delete_to_trash: self.config.confirm_delete_to_trash,
-            group_paired_files: self.config.group_paired_files,
-            grouping_preference: self.config.grouping_preference,
         }
     }
 }

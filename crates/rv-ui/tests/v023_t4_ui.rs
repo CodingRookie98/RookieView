@@ -321,10 +321,10 @@ fn bl047_settings_ui_and_wiring_sources_are_connected() {
     assert!(shell_src.contains("file_nav_selected"));
 
     let file_nav_src = include_str!("../src/dialogs/file_navigator.rs");
-    assert!(file_nav_src.contains("snap.grouping_preference"));
+    assert!(file_nav_src.contains("snap.config.grouping_preference"));
 
     let shell_delete_src = include_str!("../src/shell_delete.rs");
-    assert!(shell_delete_src.contains("snap.grouping_preference"));
+    assert!(shell_delete_src.contains("snap.config.grouping_preference"));
 }
 
 #[test]
@@ -392,15 +392,18 @@ fn bl064_collapsed_raw_first_snapshot_retains_badge_and_linked_delete_companions
         cfg,
     );
     let snap = session.snapshot();
-    assert_eq!(snap.files, std::slice::from_ref(&pair_cr2));
+    assert_eq!(snap.document.files, std::slice::from_ref(&pair_cr2));
 
     let dirs = BTreeSet::from([dir.path().to_path_buf()]);
     let candidates = scan_paired_dirs(&dirs);
-    let index = PairedIndex::build_with_preference(&candidates, dirs, snap.grouping_preference);
+    let index =
+        PairedIndex::build_with_preference(&candidates, dirs, snap.config.grouping_preference);
 
-    let Some(badge) =
-        index.badge_for_path_with_preference(&snap.files[0], snap.grouping_preference, &en)
-    else {
+    let Some(badge) = index.badge_for_path_with_preference(
+        &snap.document.files[0],
+        snap.config.grouping_preference,
+        &en,
+    ) else {
         panic!("expected CR2 + JPG badge on collapsed primary");
     };
     assert_eq!(badge.label, "CR2 + JPG");
@@ -408,17 +411,17 @@ fn bl064_collapsed_raw_first_snapshot_retains_badge_and_linked_delete_companions
     assert_eq!(
         companions_with_fallback_with_preference(
             &index,
-            &snap.files[0],
-            snap.group_paired_files,
-            snap.grouping_preference,
+            &snap.document.files[0],
+            snap.config.group_paired_files,
+            snap.config.grouping_preference,
         ),
         vec![pair_jpg]
     );
     assert_eq!(
         linked_operation_file_names_with_preference(
             &candidates,
-            &snap.files[0],
-            snap.grouping_preference,
+            &snap.document.files[0],
+            snap.config.grouping_preference,
         ),
         vec!["pair.cr2".to_owned(), "pair.jpg".to_owned()]
     );

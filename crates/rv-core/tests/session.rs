@@ -11,12 +11,12 @@ use rv_core::{
 
 fn make_image(width: u32, height: u32) -> Arc<DecodedImage> {
     let pixel_count = (width as usize) * (height as usize) * 4;
-    Arc::new(DecodedImage {
+    Arc::new(DecodedImage::from_rgba8(
         width,
         height,
-        rgba8: vec![0; pixel_count],
-        format: FormatKind::Png,
-    })
+        vec![0; pixel_count],
+        FormatKind::Png,
+    ))
 }
 
 fn make_list(names: &[&str], current: Option<usize>) -> DocumentList {
@@ -38,12 +38,12 @@ fn from_document_list_emits_initial_decode_effect_and_enters_loading() {
     let snap: ViewSnapshot<'_> = session.snapshot();
     assert!(matches!(snap.state, LoadState::Loading(load_id) if *load_id == *id));
     assert_eq!(snap.startup_error, None);
-    assert_eq!(snap.file_name.as_deref(), Some("b.png"));
+    assert_eq!(snap.document.file_name.as_deref(), Some("b.png"));
     assert_eq!(snap.position, Some((2, 3)));
     assert_eq!(snap.display_dimensions, None);
     assert_eq!(snap.transform, ImageTransform::new());
     assert_eq!(snap.viewport.mode(), ViewMode::Fit);
-    assert!(snap.has_list);
+    assert!(snap.document.has_list);
 }
 
 #[test]
@@ -299,16 +299,16 @@ fn empty_session_navigation_is_noop() {
     let snap: ViewSnapshot<'_> = session.snapshot();
     assert!(matches!(snap.state, LoadState::Empty));
     assert_eq!(snap.startup_error, None);
-    assert_eq!(snap.file_name, None);
+    assert_eq!(snap.document.file_name, None);
     assert_eq!(snap.position, None);
     assert_eq!(snap.display_dimensions, None);
-    assert!(!snap.has_list);
+    assert!(!snap.document.has_list);
 
     // Empty DocumentList also stays Empty and ignores navigation.
     let (mut empty_dir_session, effects) =
         ViewerSession::from_document_list(DocumentList::from_paths(vec![], None));
     assert!(effects.is_empty());
-    assert!(empty_dir_session.snapshot().has_list);
+    assert!(empty_dir_session.snapshot().document.has_list);
     assert!(matches!(
         empty_dir_session.snapshot().state,
         LoadState::Empty
@@ -337,7 +337,7 @@ fn startup_error_is_reported_in_snapshot_and_cleared_by_open_list_or_path() {
     let snap: ViewSnapshot<'_> = session.snapshot();
     assert!(matches!(snap.state, LoadState::Empty));
     assert!(snap.startup_error.is_some());
-    assert!(!snap.has_list);
+    assert!(!snap.document.has_list);
 
     let effects = session.dispatch(Command::OpenPath(PathBuf::from("single.png")));
     assert_eq!(effects.len(), 1);
@@ -348,9 +348,12 @@ fn startup_error_is_reported_in_snapshot_and_cleared_by_open_list_or_path() {
 
     let snap_after_open = session.snapshot();
     assert_eq!(snap_after_open.startup_error, None);
-    assert!(snap_after_open.has_list);
+    assert!(snap_after_open.document.has_list);
     assert_eq!(snap_after_open.position, Some((1, 1)));
-    assert_eq!(snap_after_open.file_name.as_deref(), Some("single.png"));
+    assert_eq!(
+        snap_after_open.document.file_name.as_deref(),
+        Some("single.png")
+    );
     assert!(matches!(snap_after_open.state, LoadState::Loading(id) if *id == *id1));
 
     // Replacing list via with_open_list keeps LoadId monotonic so id1 becomes stale.

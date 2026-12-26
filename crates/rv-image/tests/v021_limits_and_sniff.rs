@@ -45,7 +45,8 @@ fn alpha_avif_fixture_decodes_transparent_pixels() {
     let image = decode_bytes(&bytes, Some(FormatKind::Avif)).expect("decode alpha avif fixture");
     assert_eq!((image.width, image.height), (16, 16));
     let alphas: Vec<u8> = image
-        .rgba8
+        .as_rgba8()
+        .expect("alpha AVIF decodes as RGBA8")
         .as_chunks::<4>()
         .0
         .iter()

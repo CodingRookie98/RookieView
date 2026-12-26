@@ -106,12 +106,12 @@ pub(crate) fn decode(bytes: &[u8], limits: DecodeLimits) -> Result<DecodedImage,
             rgba8.len()
         )));
     }
-    Ok(DecodedImage {
+    Ok(DecodedImage::from_rgba8(
         width,
         height,
         rgba8,
-        format: FormatKind::Svg,
-    })
+        FormatKind::Svg,
+    ))
 }
 
 const SVG_PROBE_PREFIX_BYTES: usize = 65_536;

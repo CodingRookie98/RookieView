@@ -7,12 +7,14 @@ use rv_core::{
     Command, LocalizedReleaseNotes, UpdateAsset, UpdateInfo, UpdateNotes, UpdateState, ViewSnapshot,
 };
 
+use super::modal_controls::{
+    ButtonLayout, ButtonVariant, DialogActionHost, DialogActions, backdrop, card, close_button,
+    text_button,
+};
 use crate::i18n::Translator;
 use crate::icons::{UiIcon, icon};
-use crate::shell::ViewerShell;
 use crate::theme::{APP_REPO_URL, ThemePalette};
 use crate::ui_actions::{ShellUiState, UiAction};
-use crate::widgets::button::{ButtonLayout, ButtonVariant, text_button};
 use crate::widgets::modal_frame;
 use crate::widgets::section::action_row;
 
@@ -116,16 +118,29 @@ fn progress_bar(downloaded: u64, total: u64, palette: &ThemePalette) -> AnyEleme
 }
 
 /// Render the unified Update dialog (bilingual notes, size, progress, cancel, apply, fallbacks).
-pub fn render_update_dialog(
+pub fn render_update_dialog<C: DialogActionHost>(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
     view_w: f32,
     tr: &Translator,
     palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
+    cx: &mut Context<C>,
+) -> AnyElement {
+    let actions = DialogActions::from_context(cx);
+    render_update_view(snap, ui, view_w, tr, palette, &actions)
+}
+
+/// Render the unified Update dialog from a child view with explicit action routing.
+pub(crate) fn render_update_view<C: DialogActionHost>(
+    snap: &ViewSnapshot<'_>,
+    ui: &ShellUiState,
+    view_w: f32,
+    tr: &Translator,
+    palette: &ThemePalette,
+    actions: &DialogActions<C>,
 ) -> AnyElement {
     let modal_w = (view_w - 32.0).clamp(380.0, 540.0);
-    let info = match snap.update_state {
+    let info = match snap.update.state {
         UpdateState::Available(info) | UpdateState::ReadyToInstall(info) => Some(info.clone()),
         UpdateState::Downloading(_) | UpdateState::Failed(_) | UpdateState::Unavailable(_) => {
             ui.update_info.clone()
@@ -133,7 +148,7 @@ pub fn render_update_dialog(
         _ => ui.update_info.clone(),
     };
     let mut content = div().flex().flex_col().gap_2();
-    match snap.update_state {
+    match snap.update.state {
         UpdateState::Available(info) => {
             content = content
                 .child(dialog_heading(info, tr, palette))
@@ -147,7 +162,7 @@ pub fn render_update_dialog(
                         ButtonLayout::Roomy,
                         palette,
                         UiAction::Dispatch(Command::StartUpdateDownload),
-                        cx,
+                        actions,
                     ),
                     text_button(
                         "rv-update-release-notes",
@@ -156,7 +171,7 @@ pub fn render_update_dialog(
                         ButtonLayout::Roomy,
                         palette,
                         UiAction::OpenReleaseUrl(info.release_notes_url.clone()),
-                        cx,
+                        actions,
                     ),
                     text_button(
                         "rv-update-skip",
@@ -165,7 +180,7 @@ pub fn render_update_dialog(
                         ButtonLayout::Roomy,
                         palette,
                         UiAction::Dispatch(Command::SkipUpdateVersion(info.version.clone())),
-                        cx,
+                        actions,
                     ),
                 ]));
         }
@@ -213,7 +228,7 @@ pub fn render_update_dialog(
                     ButtonLayout::Roomy,
                     palette,
                     UiAction::Dispatch(Command::CancelUpdateDownload),
-                    cx,
+                    actions,
                 )]));
         }
         UpdateState::ReadyToInstall(info) => {
@@ -237,7 +252,7 @@ pub fn render_update_dialog(
                         ButtonLayout::Roomy,
                         palette,
                         UiAction::Dispatch(Command::ApplyUpdateAndRestart),
-                        cx,
+                        actions,
                     ),
                     text_button(
                         "rv-update-later",
@@ -246,7 +261,7 @@ pub fn render_update_dialog(
                         ButtonLayout::Roomy,
                         palette,
                         UiAction::CloseModal,
-                        cx,
+                        actions,
                     ),
                 ]));
         }
@@ -271,7 +286,7 @@ pub fn render_update_dialog(
                     ButtonLayout::Roomy,
                     palette,
                     UiAction::Dispatch(Command::StartUpdateDownload),
-                    cx,
+                    actions,
                 ));
             }
             if let Some(info) = info.as_ref() {
@@ -282,7 +297,7 @@ pub fn render_update_dialog(
                     ButtonLayout::Roomy,
                     palette,
                     UiAction::OpenReleaseUrl(info.release_notes_url.clone()),
-                    cx,
+                    actions,
                 ));
             }
             content = content.child(action_row(buttons));
@@ -317,7 +332,7 @@ pub fn render_update_dialog(
                 ButtonLayout::Roomy,
                 palette,
                 UiAction::Dispatch(Command::CheckForUpdates { manual: true }),
-                cx,
+                actions,
             )]));
         }
         UpdateState::Idle => {
@@ -328,24 +343,24 @@ pub fn render_update_dialog(
                 ButtonLayout::Roomy,
                 palette,
                 UiAction::Dispatch(Command::CheckForUpdates { manual: true }),
-                cx,
+                actions,
             )]));
         }
     }
 
-    let card = modal_frame::card("rv-update-modal", modal_w, palette, cx)
+    let card = card("rv-update-modal", modal_w, palette)
         .child(modal_frame::title_bar(
             tr.t("dialog-update-title"),
-            Some(modal_frame::close_button(
+            Some(close_button(
                 "rv-update-close-x",
                 icon(UiIcon::X, 12.0, palette.btn_text),
                 palette,
                 UiAction::CloseModal,
-                cx,
+                actions,
             )),
         ))
         .child(content);
-    modal_frame::backdrop("rv-update-backdrop", palette, cx, card)
+    backdrop("rv-update-backdrop", palette, actions, card)
 }
 
 fn dialog_heading(info: &UpdateInfo, tr: &Translator, palette: &ThemePalette) -> AnyElement {
@@ -394,12 +409,23 @@ fn dialog_notes_or_fallback(
 }
 
 /// Render the post-upgrade What's New modal using release notes injected by `rv-app`.
-pub fn render_whats_new_modal(
+pub fn render_whats_new_modal<C: DialogActionHost>(
     ui: &ShellUiState,
     view_w: f32,
     tr: &Translator,
     palette: &ThemePalette,
-    cx: &mut Context<ViewerShell>,
+    cx: &mut Context<C>,
+) -> AnyElement {
+    let actions = DialogActions::from_context(cx);
+    render_whats_new_view(ui, view_w, tr, palette, &actions)
+}
+
+fn render_whats_new_view<C: DialogActionHost>(
+    ui: &ShellUiState,
+    view_w: f32,
+    tr: &Translator,
+    palette: &ThemePalette,
+    actions: &DialogActions<C>,
 ) -> AnyElement {
     let modal_w = (view_w - 32.0).clamp(360.0, 520.0);
     let notes = ui.whats_new_notes.clone();
@@ -433,7 +459,7 @@ pub fn render_whats_new_modal(
             ButtonLayout::Roomy,
             palette,
             UiAction::DismissWhatsNew,
-            cx,
+            actions,
         ),
         text_button(
             "rv-whats-new-changelog",
@@ -442,7 +468,7 @@ pub fn render_whats_new_modal(
             ButtonLayout::Roomy,
             palette,
             UiAction::OpenReleaseUrl(changelog_url),
-            cx,
+            actions,
         ),
     ]));
     let title = notes
@@ -454,17 +480,17 @@ pub fn render_whats_new_modal(
             )
         })
         .unwrap_or_else(|| tr.t("whats-new-title-generic"));
-    let card = modal_frame::card("rv-whats-new-modal", modal_w, palette, cx)
+    let card = card("rv-whats-new-modal", modal_w, palette)
         .child(modal_frame::title_bar(
             title,
-            Some(modal_frame::close_button(
+            Some(close_button(
                 "rv-whats-new-close-x",
                 icon(UiIcon::X, 12.0, palette.btn_text),
                 palette,
                 UiAction::DismissWhatsNew,
-                cx,
+                actions,
             )),
         ))
         .child(content);
-    modal_frame::backdrop("rv-whats-new-backdrop", palette, cx, card)
+    backdrop("rv-whats-new-backdrop", palette, actions, card)
 }

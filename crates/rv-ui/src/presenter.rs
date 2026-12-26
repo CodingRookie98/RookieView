@@ -5,7 +5,10 @@ use std::sync::Arc;
 
 use gpui::{RenderImage, Window};
 use image::{Frame, RgbaImage};
-use rv_core::{DecodedImage, ImageError, ImageTransform, LoadId, ReadingMode, ResampleFilterKind};
+use rv_core::{
+    ColorInfo, ColorManagementMode, DecodedImage, ImageAdjustments, ImageError, ImageFilterKind,
+    ImageTransform, LoadId, ReadingMode, ResampleFilterKind, ToneMapOperator,
+};
 
 use crate::viewport_lite::RenderImageCache;
 
@@ -36,6 +39,35 @@ pub struct SurfaceRenderRequest<'a> {
     pub canvas_bg: u32,
 }
 
+/// Color/filter/tone-map parameters forwarded from the shell snapshot to the surface provider.
+/// Kept separate from [`SurfaceRenderRequest`] so existing request literals stay source-compatible.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SurfaceRenderEffects {
+    /// Persisted spatial pre-filter (`None`/`Soften`/`SoftenAndSharpen`).
+    pub image_filter: ImageFilterKind,
+    /// Session-only linear-light color adjustments (never persisted).
+    pub adjustments: ImageAdjustments,
+    /// Persisted HDR-to-SDR tone-map operator.
+    pub tone_map_operator: ToneMapOperator,
+    /// Persisted ICC color-management mode for the main presentation path and CPU fallback.
+    pub color_management_mode: ColorManagementMode,
+    /// Active monitor ICC profile bytes (only loaded for Monitor mode; identity participates
+    /// in surface cache invalidation and is validated again by the color engine).
+    pub monitor_icc: Option<Arc<[u8]>>,
+}
+
+impl Default for SurfaceRenderEffects {
+    fn default() -> Self {
+        Self {
+            image_filter: ImageFilterKind::None,
+            adjustments: ImageAdjustments::default(),
+            tone_map_operator: ToneMapOperator::Bt2408,
+            color_management_mode: ColorManagementMode::Srgb,
+            monitor_icc: None,
+        }
+    }
+}
+
 /// Port implemented by `rv-render` (via `rv-app`) to render viewports without leaking `wgpu` into
 /// `rv-ui`.
 pub trait ViewportSurfaceProvider: Send {
@@ -44,6 +76,17 @@ pub trait ViewportSurfaceProvider: Send {
         &mut self,
         req: &SurfaceRenderRequest<'_>,
     ) -> Result<SurfaceFrame, ImageError>;
+
+    /// Render with explicit linear-light filter/color/tone-map effects.
+    /// Providers that do not implement effects fall back to [`Self::render_surface`].
+    fn render_surface_with_effects(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: SurfaceRenderEffects,
+    ) -> Result<SurfaceFrame, ImageError> {
+        let _ = effects;
+        self.render_surface(req)
+    }
 
     /// Evict cached GPU resources associated with `id`.
     fn evict_image(&mut self, id: LoadId);
@@ -212,10 +255,23 @@ impl GpuiFramePresenter {
     where
         F: FnMut(Arc<RenderImage>),
     {
+        self.present_surface_with_effects(req, SurfaceRenderEffects::default(), drop_fn)
+    }
+
+    /// Render with explicit filter/color/tone-map effects and recycle any old image via `drop_fn`.
+    pub fn present_surface_with_effects<F>(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: SurfaceRenderEffects,
+        drop_fn: F,
+    ) -> Result<Arc<RenderImage>, ImageError>
+    where
+        F: FnMut(Arc<RenderImage>),
+    {
         let provider = self.provider.as_mut().ok_or_else(|| {
             ImageError::Unsupported("no viewport surface provider attached".into())
         })?;
-        let frame = provider.render_surface(req)?;
+        let frame = provider.render_surface_with_effects(req, effects)?;
         let render_image = bgra8_to_render_image(frame.width, frame.height, frame.bgra8)?;
         self.fallback_cache.clear();
         Ok(self.replace_active_with(render_image, drop_fn))
@@ -232,7 +288,17 @@ impl GpuiFramePresenter {
         req: &SurfaceRenderRequest<'_>,
         window: &mut Window,
     ) -> Result<Arc<RenderImage>, ImageError> {
-        self.present_surface_with(req, |old| {
+        self.present_surface_effects(req, SurfaceRenderEffects::default(), window)
+    }
+
+    /// Render with explicit effects and recycle the replaced [`RenderImage`] on `window`.
+    pub fn present_surface_effects(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: SurfaceRenderEffects,
+        window: &mut Window,
+    ) -> Result<Arc<RenderImage>, ImageError> {
+        self.present_surface_with_effects(req, effects, |old| {
             let _ = window.drop_image(old);
         })
     }
@@ -255,9 +321,47 @@ impl GpuiFramePresenter {
         T: FnOnce(ImageTransform, u32, u32, &[u8]) -> Result<(u32, u32, Vec<u8>), ImageError>,
         F: FnMut(Arc<RenderImage>),
     {
-        let render_image = self
-            .fallback_cache
-            .get_or_build(id, image, transform, transformer)?;
+        self.present_fallback_with_effects(
+            id,
+            image,
+            transform,
+            &SurfaceRenderEffects::default(),
+            |_, _, _, _| {},
+            transformer,
+            drop_fn,
+        )
+    }
+
+    /// Present the CPU fallback with the same color-management mode, monitor ICC identity and
+    /// color-manager callback as the GPU path (cache invalidates when mode/monitor change).
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "CPU fallback forwards image, transform, color effects, color manager, transformer and recycle callback"
+    )]
+    pub fn present_fallback_with_effects<T, C, F>(
+        &mut self,
+        id: LoadId,
+        image: &DecodedImage,
+        transform: ImageTransform,
+        effects: &SurfaceRenderEffects,
+        color_manager: C,
+        transformer: T,
+        drop_fn: F,
+    ) -> Result<Arc<RenderImage>, ImageError>
+    where
+        T: FnOnce(ImageTransform, u32, u32, &[u8]) -> Result<(u32, u32, Vec<u8>), ImageError>,
+        C: Fn(&mut [u8], &ColorInfo, ColorManagementMode, Option<&[u8]>),
+        F: FnMut(Arc<RenderImage>),
+    {
+        let render_image = self.fallback_cache.get_or_build_with_color(
+            id,
+            image,
+            transform,
+            effects.color_management_mode,
+            effects.monitor_icc.clone(),
+            color_manager,
+            transformer,
+        )?;
         Ok(self.replace_active_with(render_image, drop_fn))
     }
 
@@ -281,6 +385,42 @@ impl GpuiFramePresenter {
         self.present_fallback_with(id, image, transform, transformer, |old| {
             let _ = window.drop_image(old);
         })
+    }
+
+    /// CPU fallback that recycles the replaced image on `window` with explicit color effects.
+    ///
+    /// # Errors
+    ///
+    /// Propagates errors from [`Self::present_fallback_with_effects`].
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "CPU fallback convenience method forwards image, transform, color effects, color manager, transformer and window"
+    )]
+    pub fn present_fallback_effects<T, C>(
+        &mut self,
+        id: LoadId,
+        image: &DecodedImage,
+        transform: ImageTransform,
+        effects: &SurfaceRenderEffects,
+        color_manager: C,
+        transformer: T,
+        window: &mut Window,
+    ) -> Result<Arc<RenderImage>, ImageError>
+    where
+        T: FnOnce(ImageTransform, u32, u32, &[u8]) -> Result<(u32, u32, Vec<u8>), ImageError>,
+        C: Fn(&mut [u8], &ColorInfo, ColorManagementMode, Option<&[u8]>),
+    {
+        self.present_fallback_with_effects(
+            id,
+            image,
+            transform,
+            effects,
+            color_manager,
+            transformer,
+            |old| {
+                let _ = window.drop_image(old);
+            },
+        )
     }
 }
 
@@ -342,12 +482,7 @@ mod tests {
     }
 
     fn sample_decoded() -> DecodedImage {
-        DecodedImage {
-            width: 2,
-            height: 2,
-            rgba8: vec![255; 16],
-            format: FormatKind::Png,
-        }
+        DecodedImage::from_rgba8(2, 2, vec![255; 16], FormatKind::Png)
     }
 
     #[test]

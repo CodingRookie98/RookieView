@@ -6,9 +6,9 @@ use std::fmt;
 use std::path::PathBuf;
 
 use rv_core::{
-    AppConfig, BookmarkEntry, DeleteMode, EscAction, GroupingPreference, InputProfile,
-    LanguagePreference, NavBoundaryPolicy, ResampleFilterKind, ThemePreference, UpdateChannel,
-    UpdateMode,
+    AppConfig, BookmarkEntry, ColorManagementMode, DeleteMode, EscAction, GroupingPreference,
+    ImageFilterKind, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
+    ThemePreference, ToneMapOperator, UpdateChannel, UpdateMode,
 };
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -117,6 +117,93 @@ impl From<ResampleFilterKindDto> for ResampleFilterKind {
             ResampleFilterKindDto::Bilinear => Self::Bilinear,
             ResampleFilterKindDto::Bicubic => Self::Bicubic,
             ResampleFilterKindDto::Lanczos3 => Self::Lanczos3,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ImageFilterKindDto {
+    #[default]
+    None,
+    Soften,
+    SoftenAndSharpen,
+}
+
+impl From<ImageFilterKind> for ImageFilterKindDto {
+    fn from(value: ImageFilterKind) -> Self {
+        match value {
+            ImageFilterKind::None => Self::None,
+            ImageFilterKind::Soften => Self::Soften,
+            ImageFilterKind::SoftenAndSharpen => Self::SoftenAndSharpen,
+        }
+    }
+}
+
+impl From<ImageFilterKindDto> for ImageFilterKind {
+    fn from(value: ImageFilterKindDto) -> Self {
+        match value {
+            ImageFilterKindDto::None => Self::None,
+            ImageFilterKindDto::Soften => Self::Soften,
+            ImageFilterKindDto::SoftenAndSharpen => Self::SoftenAndSharpen,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ColorManagementModeDto {
+    Off,
+    #[default]
+    Srgb,
+    Monitor,
+}
+
+impl From<ColorManagementMode> for ColorManagementModeDto {
+    fn from(value: ColorManagementMode) -> Self {
+        match value {
+            ColorManagementMode::Off => Self::Off,
+            ColorManagementMode::Srgb => Self::Srgb,
+            ColorManagementMode::Monitor => Self::Monitor,
+        }
+    }
+}
+
+impl From<ColorManagementModeDto> for ColorManagementMode {
+    fn from(value: ColorManagementModeDto) -> Self {
+        match value {
+            ColorManagementModeDto::Off => Self::Off,
+            ColorManagementModeDto::Srgb => Self::Srgb,
+            ColorManagementModeDto::Monitor => Self::Monitor,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ToneMapOperatorDto {
+    #[default]
+    Bt2408,
+    Reinhard,
+    Clip,
+}
+
+impl From<ToneMapOperator> for ToneMapOperatorDto {
+    fn from(value: ToneMapOperator) -> Self {
+        match value {
+            ToneMapOperator::Bt2408 => Self::Bt2408,
+            ToneMapOperator::Reinhard => Self::Reinhard,
+            ToneMapOperator::Clip => Self::Clip,
+        }
+    }
+}
+
+impl From<ToneMapOperatorDto> for ToneMapOperator {
+    fn from(value: ToneMapOperatorDto) -> Self {
+        match value {
+            ToneMapOperatorDto::Bt2408 => Self::Bt2408,
+            ToneMapOperatorDto::Reinhard => Self::Reinhard,
+            ToneMapOperatorDto::Clip => Self::Clip,
         }
     }
 }
@@ -353,6 +440,15 @@ pub(super) struct AppConfigDto {
     esc_action: EscActionDto,
     nav_boundary: NavBoundaryPolicyDto,
     resample_filter: ResampleFilterKindDto,
+    // v0.3.0 color pipeline preferences. Missing keys in legacy v0.2.3 config files fall
+    // back to None/Srgb/Bt2408 above. Session-only ImageAdjustments are intentionally never
+    // represented in this DTO and therefore can never be written to config.json.
+    #[serde(default)]
+    image_filter: ImageFilterKindDto,
+    #[serde(default)]
+    color_management_mode: ColorManagementModeDto,
+    #[serde(default)]
+    tone_map_operator: ToneMapOperatorDto,
     gpu_tile_budget_mib: u32,
     prefetch_budget_mib: u32,
     /// Legacy v0.1.1 boolean, still written (derived from `update_mode`) for older readers.
@@ -401,6 +497,9 @@ impl Default for AppConfigDto {
             esc_action: EscAction::ExitApp.into(),
             nav_boundary: NavBoundaryPolicy::StopWithHint.into(),
             resample_filter: ResampleFilterKind::Lanczos3.into(),
+            image_filter: ImageFilterKindDto::None,
+            color_management_mode: ColorManagementModeDto::Srgb,
+            tone_map_operator: ToneMapOperatorDto::Bt2408,
             gpu_tile_budget_mib: 256,
             prefetch_budget_mib: 192,
             update_auto_check: None,
@@ -432,6 +531,9 @@ impl AppConfigDto {
             esc_action: cfg.esc_action.into(),
             nav_boundary: cfg.nav_boundary.into(),
             resample_filter: cfg.resample_filter.into(),
+            image_filter: cfg.image_filter.into(),
+            color_management_mode: cfg.color_management_mode.into(),
+            tone_map_operator: cfg.tone_map_operator.into(),
             gpu_tile_budget_mib: cfg.gpu_tile_budget_mib,
             prefetch_budget_mib: cfg.prefetch_budget_mib,
             update_auto_check: Some(cfg.update_mode.compatible_auto_check()),
@@ -465,6 +567,9 @@ impl AppConfigDto {
             esc_action: self.esc_action.into(),
             nav_boundary: self.nav_boundary.into(),
             resample_filter: self.resample_filter.into(),
+            image_filter: self.image_filter.into(),
+            color_management_mode: self.color_management_mode.into(),
+            tone_map_operator: self.tone_map_operator.into(),
             gpu_tile_budget_mib: self.gpu_tile_budget_mib,
             prefetch_budget_mib: self.prefetch_budget_mib,
             update_mode,

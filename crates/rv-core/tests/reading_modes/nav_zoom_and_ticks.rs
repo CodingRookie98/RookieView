@@ -124,11 +124,11 @@ fn slideshow_and_animation_ticks_stop_cleanly_on_navigation() {
             delay_ms: 16
         }]
     );
-    assert!(session.snapshot().animation.playing);
-    assert_eq!(session.snapshot().animation.current_frame, 0);
+    assert!(session.snapshot().playback.animation.playing);
+    assert_eq!(session.snapshot().playback.animation.current_frame, 0);
 
     let step_effects = session.dispatch(Command::AnimNextFrame);
-    assert_eq!(session.snapshot().animation.current_frame, 1);
+    assert_eq!(session.snapshot().playback.animation.current_frame, 1);
     assert_eq!(
         step_effects,
         vec![Effect::ScheduleAnimTick {
@@ -143,8 +143,8 @@ fn slideshow_and_animation_ticks_stop_cleanly_on_navigation() {
         ss_effects,
         vec![Effect::ScheduleSlideshowTick { interval_ms: 9000 }]
     );
-    assert!(session.snapshot().slideshow.active);
-    assert_eq!(session.snapshot().slideshow.interval_secs, 9);
+    assert!(session.snapshot().playback.slideshow.active);
+    assert_eq!(session.snapshot().playback.slideshow.interval_secs, 9);
 
     // SlideshowTick advances while staying active.
     let tick_effects = session.dispatch(Command::SlideshowTick);
@@ -154,7 +154,7 @@ fn slideshow_and_animation_ticks_stop_cleanly_on_navigation() {
         )
     );
     assert!(tick_effects.contains(&Effect::ScheduleSlideshowTick { interval_ms: 9000 }));
-    assert!(session.snapshot().slideshow.active);
+    assert!(session.snapshot().playback.slideshow.active);
 
     // Manual navigation stops both slideshow and animation ticks cleanly.
     let nav_effects = session.dispatch(Command::NavNext);
@@ -163,9 +163,9 @@ fn slideshow_and_animation_ticks_stop_cleanly_on_navigation() {
             |e| matches!(e, Effect::Decode { path, .. } if path == &PathBuf::from("third.png"))
         )
     );
-    assert!(!session.snapshot().slideshow.active);
-    assert!(!session.snapshot().animation.playing);
-    assert!(!session.snapshot().animation.is_animated);
+    assert!(!session.snapshot().playback.slideshow.active);
+    assert!(!session.snapshot().playback.animation.playing);
+    assert!(!session.snapshot().playback.animation.is_animated);
 
     // Any stale tick arriving after navigation is a clean no-op.
     assert!(session.dispatch(Command::SlideshowTick).is_empty());
@@ -219,13 +219,13 @@ fn animation_frame_stepping_slideshow_boundary_and_chrome_toggles_work() {
     // Animation frame stepping & pause/resume.
     assert!(!session.set_animation_info(id0, 5, 50).is_empty());
     assert!(session.dispatch(Command::AnimTogglePlay).is_empty());
-    assert!(!session.snapshot().animation.playing);
+    assert!(!session.snapshot().playback.animation.playing);
     session.dispatch(Command::AnimLastFrame);
-    assert_eq!(session.snapshot().animation.current_frame, 4);
+    assert_eq!(session.snapshot().playback.animation.current_frame, 4);
     session.dispatch(Command::AnimPrevFrame);
-    assert_eq!(session.snapshot().animation.current_frame, 3);
+    assert_eq!(session.snapshot().playback.animation.current_frame, 3);
     session.dispatch(Command::AnimFirstFrame);
-    assert_eq!(session.snapshot().animation.current_frame, 0);
+    assert_eq!(session.snapshot().playback.animation.current_frame, 0);
     let resume = session.dispatch(Command::AnimTogglePlay);
     assert_eq!(
         resume,
@@ -239,9 +239,9 @@ fn animation_frame_stepping_slideshow_boundary_and_chrome_toggles_work() {
     session.dispatch(Command::ToggleMiniTitle);
     session.dispatch(Command::ToggleHideChrome);
     session.dispatch(Command::ToggleLockHoverBar);
-    assert!(session.snapshot().mini_title);
-    assert!(session.snapshot().hide_chrome);
-    assert!(session.snapshot().lock_hover_bar);
+    assert!(session.snapshot().chrome.mini_title);
+    assert!(session.snapshot().chrome.hide_chrome);
+    assert!(session.snapshot().chrome.lock_hover_bar);
 
     // Bookmark jump inside existing list and DualRtl cover toggle.
     session.dispatch(Command::AddBookmark);
@@ -261,7 +261,7 @@ fn animation_frame_stepping_slideshow_boundary_and_chrome_toggles_work() {
         start,
         vec![Effect::ScheduleSlideshowTick { interval_ms: 1000 }]
     );
-    assert_eq!(session.snapshot().slideshow.interval_secs, 1);
+    assert_eq!(session.snapshot().playback.slideshow.interval_secs, 1);
 
     let tick1 = session.dispatch(Command::SlideshowTick);
     assert!(tick1.contains(&Effect::ScheduleSlideshowTick { interval_ms: 1000 }));
@@ -269,7 +269,7 @@ fn animation_frame_stepping_slideshow_boundary_and_chrome_toggles_work() {
     assert!(tick2.contains(&Effect::ScheduleSlideshowTick { interval_ms: 1000 }));
     let tick3 = session.dispatch(Command::SlideshowTick);
     assert_eq!(tick3, vec![Effect::ShowOsd(OsdHint::BoundaryLast)]);
-    assert!(!session.snapshot().slideshow.active);
+    assert!(!session.snapshot().playback.slideshow.active);
 
     // SlideshowStop when active emits SlideshowStopped hint.
     session.dispatch(Command::SlideshowStart { interval_secs: 3 });
@@ -298,7 +298,7 @@ fn animation_frame_stepping_slideshow_boundary_and_chrome_toggles_work() {
         cover_separate: false,
     };
     let toggled_effects = session.dispatch(Command::ToggleCoverSeparate);
-    assert_eq!(session.snapshot().reading_mode, toggled_mode);
+    assert_eq!(session.snapshot().document.reading_mode, toggled_mode);
     assert_eq!(
         session.snapshot().osd_hint,
         Some(&OsdHint::ReadingModeChanged(toggled_mode))
@@ -335,24 +335,24 @@ fn boundary_hit_or_noop_jump_preserves_ticks_and_slot_decode_queues_prefetch() {
             .dispatch(Command::SlideshowStart { interval_secs: 2 })
             .is_empty()
     );
-    assert!(session.snapshot().animation.playing);
-    assert!(session.snapshot().slideshow.active);
+    assert!(session.snapshot().playback.animation.playing);
+    assert!(session.snapshot().playback.slideshow.active);
 
     // Hitting HitFirst or out-of-range NavJump does not move pages, so active ticks stay running.
     let boundary = session.dispatch(Command::NavPrev);
     assert_eq!(boundary, vec![Effect::ShowOsd(OsdHint::BoundaryFirst)]);
-    assert!(session.snapshot().animation.playing);
-    assert!(session.snapshot().slideshow.active);
+    assert!(session.snapshot().playback.animation.playing);
+    assert!(session.snapshot().playback.slideshow.active);
 
     assert!(session.dispatch(Command::NavJump(999)).is_empty());
-    assert!(session.snapshot().animation.playing);
-    assert!(session.snapshot().slideshow.active);
+    assert!(session.snapshot().playback.animation.playing);
+    assert!(session.snapshot().playback.slideshow.active);
 
     // Actual navigation (Moved) stops active ticks cleanly.
     let moved = session.dispatch(Command::NavNext);
     assert!(moved.iter().any(|e| matches!(e, Effect::Decode { .. })));
-    assert!(!session.snapshot().animation.playing);
-    assert!(!session.snapshot().slideshow.active);
+    assert!(!session.snapshot().playback.animation.playing);
+    assert!(!session.snapshot().playback.slideshow.active);
 }
 
 #[test]

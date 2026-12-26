@@ -1,5 +1,5 @@
 # Third-Party Notices
-This document lists the third-party Rust crates, bundled assets, and bundled native dynamic libraries used by **RookieView (`v0.2.3`)**, verified directly from `Cargo.lock` via `cargo metadata --locked` and `cargo tree --locked` on **2026-12-25** and [`native/THIRD_PARTY_NATIVE.json`](./native/THIRD_PARTY_NATIVE.json). Full verbatim copyright, `NOTICE`, and license texts are collected in [`THIRD_PARTY_LICENSES.txt`](./THIRD_PARTY_LICENSES.txt) (regenerated via `python3 scripts/release/generate-third-party-licenses.py`).
+This document lists the third-party Rust crates, bundled assets, and bundled native dynamic libraries used by **RookieView (`v0.3.0`)**, verified directly from `Cargo.lock` via `cargo metadata --locked` and `cargo tree --locked` on **2026-12-26** and [`native/THIRD_PARTY_NATIVE.json`](./native/THIRD_PARTY_NATIVE.json). Full verbatim copyright, `NOTICE`, and license texts are collected in [`THIRD_PARTY_LICENSES.txt`](./THIRD_PARTY_LICENSES.txt) (regenerated via `python3 scripts/release/generate-third-party-licenses.py`).
 ## Verification & Reproducibility
 You can reproduce and audit the exact dual-platform dependency and license inventory from the repository root using:
 ```powershell
@@ -13,8 +13,8 @@ cargo tree --locked --target x86_64-unknown-linux-gnu -e normal,build --prefix n
 cargo metadata --format-version 1 --locked
 ```
 ### Summary & Dual-Platform License Compliance Audit
-- **Workspace crates**: `6` (`rv-app`, `rv-codec-host`, `rv-core`, `rv-image`, `rv-render`, `rv-ui`, all `0.2.3`, `GPL-3.0-only`).
-- **Direct third-party crates**: `32` across `rv-app`, `rv-codec-host`, `rv-image`, `rv-render`, and `rv-ui` (including `rv-app` build-dependency `embed-resource`, Windows-only `windows-sys`, and Unix-only `libc`; `rv-core` remains pure `std` with **0** third-party crates).
+- **Workspace crates**: `6` (`rv-app`, `rv-codec-host`, `rv-core`, `rv-image`, `rv-render`, `rv-ui`, all `0.3.0`, `GPL-3.0-only`).
+- **Direct third-party crates**: `35` across `rv-app`, `rv-codec-host`, `rv-image`, `rv-render`, and `rv-ui` (including `rv-app` build-dependency `embed-resource`, Windows-only `windows-sys`, and Unix-only `libc`; `rv-core` remains pure `std` with **0** third-party crates).
 - **Bundled native dynamic libraries**: `1` (`LibRaw 0.22.3` under elected `LGPL-2.1-only`, runtime-loaded via `dlopen` / `LoadLibraryExW` inside the isolated `rv-codec-host` process, user-replaceable `raw_r.dll` / `libraw_r.so`, zero compile-time static linking; corresponding source archive `LibRaw-0.22.3.tar.gz` is distributed alongside GitHub Releases).
 - **Windows x64 (`x86_64-pc-windows-msvc`) built third-party crates**: **407** (`0` unspecified licenses, `0` copyleft-only GPL/LGPL/AGPL, `0` active `tokio`).
 - **Linux x64 (`x86_64-unknown-linux-gnu`) built third-party crates**: **447** (`0` unspecified licenses, `0` copyleft-only GPL/LGPL/AGPL, `0` active `tokio`).
@@ -54,14 +54,16 @@ cargo metadata --format-version 1 --locked
 | `jxl-oxide` | `0.12.6` | `MIT OR Apache-2.0` | `rv-image` | [https://github.com/tirr-c/jxl-oxide.git](https://github.com/tirr-c/jxl-oxide.git) |
 | `kamadak-exif` | `0.6.2` | `BSD-2-Clause` | `rv-image` | [https://github.com/kamadak/exif-rs](https://github.com/kamadak/exif-rs) |
 | `libc` | `0.2.191` | `MIT OR Apache-2.0` | `rv-codec-host` (Unix) | [https://github.com/rust-lang/libc](https://github.com/rust-lang/libc) |
-| `log` | `0.4.35` | `MIT OR Apache-2.0` | `rv-app`, `rv-ui` | [https://github.com/rust-lang/log](https://github.com/rust-lang/log) |
+| `log` | `0.4.35` | `MIT OR Apache-2.0` | `rv-app`, `rv-image`, `rv-ui` | [https://github.com/rust-lang/log](https://github.com/rust-lang/log) |
+| `miniz_oxide` | `0.9.1` | `MIT OR Zlib OR Apache-2.0` | `rv-image` | [https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide](https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide) |
+| `moxcms` | `0.8.2` | `BSD-3-Clause OR Apache-2.0` | `rv-image` | [https://github.com/awxkee/moxcms.git](https://github.com/awxkee/moxcms.git) |
 | `pcx` | `0.2.5` | `MIT OR Apache-2.0 OR WTFPL` | `rv-image` | [https://github.com/kryptan/pcx](https://github.com/kryptan/pcx) |
 | `psd` | `0.3.5` | `MIT/Apache-2.0` | `rv-image` | [https://github.com/chinedufn/psd](https://github.com/chinedufn/psd) |
 | `resvg` | `0.51.0` | `Apache-2.0 OR MIT` | `rv-image` | [https://github.com/linebender/resvg](https://github.com/linebender/resvg) |
 | `ring` | `0.17.14` | `Apache-2.0 AND ISC` | `rv-app` | [https://github.com/briansmith/ring](https://github.com/briansmith/ring) |
 | `semver` | `1.0.28` | `MIT OR Apache-2.0` | `rv-app` | [https://github.com/dtolnay/semver](https://github.com/dtolnay/semver) |
-| `serde` | `1.0.230` | `MIT OR Apache-2.0` | `rv-app`, `rv-ui` | [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde) |
-| `serde_json` | `1.0.157` | `MIT OR Apache-2.0` | `rv-app`, `rv-ui` | [https://github.com/serde-rs/json](https://github.com/serde-rs/json) |
+| `serde` | `1.0.230` | `MIT OR Apache-2.0` | `rv-app` | [https://github.com/serde-rs/serde](https://github.com/serde-rs/serde) |
+| `serde_json` | `1.0.157` | `MIT OR Apache-2.0` | `rv-app` | [https://github.com/serde-rs/json](https://github.com/serde-rs/json) |
 | `sha2` | `0.11.3` | `MIT OR Apache-2.0` | `rv-app` | [https://github.com/RustCrypto/hashes](https://github.com/RustCrypto/hashes) |
 | `sys-locale` | `0.3.2` | `MIT OR Apache-2.0` | `rv-ui` | [https://github.com/1Password/sys-locale](https://github.com/1Password/sys-locale) |
 | `trash` | `5.4.2` | `MIT` | `rv-app` | [https://github.com/Byron/trash-rs](https://github.com/Byron/trash-rs) |
@@ -71,6 +73,7 @@ cargo metadata --format-version 1 --locked
 | `wgpu` | `31.0.1` | `MIT OR Apache-2.0` | `rv-render` | [https://github.com/gfx-rs/wgpu](https://github.com/gfx-rs/wgpu) |
 | `windows-sys` | `0.61.2` | `MIT OR Apache-2.0` | `rv-app`, `rv-codec-host` (Windows) | [https://github.com/microsoft/windows-rs](https://github.com/microsoft/windows-rs) |
 | `zip` | `9.10.0` | `MIT` | `rv-app` | [https://github.com/zip-rs/zip2](https://github.com/zip-rs/zip2) |
+| `zune-jpeg` | `0.5.17` | `MIT OR Apache-2.0 OR Zlib` | `rv-image` | [https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg](https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg) |
 
 ## License Distribution
 

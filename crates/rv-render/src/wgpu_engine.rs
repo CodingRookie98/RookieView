@@ -7,10 +7,12 @@ use std::sync::Arc;
 use rv_core::{ImageError, ImageTransform, ResampleFilterKind};
 
 use crate::d4::block_on;
+use crate::effects::RenderEffects;
 use crate::tile_cache::{
     DEFAULT_TILE_BUDGET_BYTES, LruTileCache, TILE_SIZE, TileCacheStats, TileRect, ViewportRect,
     effective_filter, max_mip_level, select_mip_level, visible_tiles,
 };
+use crate::tile_source::TilePixelFormat;
 use crate::wgpu_pass::{
     GpuTile, OffscreenTarget, TileDrawCall, build_tile_draw_call, compute_page_visibility,
     readback_staging_buffer, record_render_pass, record_target_copy, validate_page_layer,
@@ -47,7 +49,9 @@ pub struct RenderedFrame {
     pub mip_level: u32,
 }
 
-pub use crate::tile_source::{FlatRgbaTileSource, ProceduralTileSource, TilePixelSource};
+pub use crate::tile_source::{
+    FlatRgba16FTileSource, FlatRgbaTileSource, ProceduralTileSource, TilePixelSource,
+};
 
 /// Description of one image layer/page to draw into a target viewport rectangle.
 pub struct PageLayer<'a> {
@@ -160,10 +164,17 @@ impl WgpuGpuContext {
             max_texture_dimension_2d: device.limits().max_texture_dimension_2d,
         };
 
+        let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("rv-tile-shader"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
+        if let Some(error) = block_on(error_scope.pop()) {
+            let info = block_on(shader.get_compilation_info());
+            return Err(ImageError::Decode(format!(
+                "rv shader validation failed: {error}; info: {info:?}"
+            )));
+        }
 
         let bind_group_layout = Self::create_bind_group_layout(&device);
         let pipeline = Self::create_pipeline(&device, &shader, &bind_group_layout);
@@ -287,6 +298,7 @@ pub struct ViewportRenderSession {
     tile_cache: LruTileCache<GpuTile>,
     target: Option<OffscreenTarget>,
     scratch_tile_rgba: Vec<u8>,
+    scratch_tile_rgba16f: Vec<u16>,
 }
 
 impl ViewportRenderSession {
@@ -311,6 +323,7 @@ impl ViewportRenderSession {
             tile_cache: LruTileCache::new(cache_bytes),
             target: None,
             scratch_tile_rgba: Vec::new(),
+            scratch_tile_rgba16f: Vec::new(),
         }
     }
 
@@ -350,6 +363,17 @@ impl ViewportRenderSession {
 
     /// Render one or more pages into a viewport-sized `Bgra8Unorm` frame buffer.
     pub fn render_frame(&mut self, scene: &RenderScene<'_>) -> Result<RenderedFrame, ImageError> {
+        self.render_frame_with_effects(scene, &RenderEffects::default())
+    }
+
+    /// Render one or more pages with explicit linear-light filters, adjustments, tone mapping
+    /// and output color-space seam. [`Self::render_frame`] is equivalent to passing
+    /// `RenderEffects::default()` (identity SDR fast path).
+    pub fn render_frame_with_effects(
+        &mut self,
+        scene: &RenderScene<'_>,
+        effects: &RenderEffects,
+    ) -> Result<RenderedFrame, ImageError> {
         validate_target_dimensions(scene.viewport_width, scene.viewport_height)?;
         self.ensure_target(scene.viewport_width, scene.viewport_height)?;
 
@@ -363,7 +387,8 @@ impl ViewportRenderSession {
         let mut draw_calls = Vec::new();
         let mut primary_mip_level = 0;
         for (idx, page) in scene.pages.iter().enumerate() {
-            let page_mip = self.prepare_page_draws(scene, page, filter_used, &mut draw_calls)?;
+            let page_mip =
+                self.prepare_page_draws(scene, effects, page, filter_used, &mut draw_calls)?;
             if idx == 0 {
                 primary_mip_level = page_mip;
             }
@@ -390,6 +415,7 @@ impl ViewportRenderSession {
     fn prepare_page_draws(
         &mut self,
         scene: &RenderScene<'_>,
+        effects: &RenderEffects,
         page: &PageLayer<'_>,
         filter_used: ResampleFilterKind,
         draw_calls: &mut Vec<TileDrawCall>,
@@ -421,13 +447,18 @@ impl ViewportRenderSession {
         for rect in &tiles {
             if let Some(gpu_tile) = self.tile_cache.get(rect.key) {
                 draw_calls.push(build_tile_draw_call(
-                    &self.gpu, scene, page, &vis, *rect, gpu_tile,
+                    &self.gpu, scene, effects, page, &vis, *rect, gpu_tile,
                 ));
             } else if let Some(gpu_tile) = self.create_gpu_tile(*rect, page.source)? {
+                let tile_format = gpu_tile.format;
                 draw_calls.push(build_tile_draw_call(
-                    &self.gpu, scene, page, &vis, *rect, &gpu_tile,
+                    &self.gpu, scene, effects, page, &vis, *rect, &gpu_tile,
                 ));
-                let _evicted = self.tile_cache.insert(rect.key, gpu_tile, rect.byte_len());
+                let _evicted = self.tile_cache.insert(
+                    rect.key,
+                    gpu_tile,
+                    rect.byte_len_for_format(tile_format),
+                );
             }
         }
 
@@ -541,13 +572,14 @@ impl ViewportRenderSession {
             )));
         }
 
-        self.scratch_tile_rgba.clear();
-        source.read_tile_rgba8(rect, &mut self.scratch_tile_rgba);
-        let expected = rect.byte_len();
-        if self.scratch_tile_rgba.len() != expected {
-            self.scratch_tile_rgba.resize(expected, 0);
-        }
-
+        let format = source.pixel_format();
+        let texture_format = match format {
+            TilePixelFormat::Rgba8Unorm => wgpu::TextureFormat::Rgba8Unorm,
+            TilePixelFormat::Rgba16Float => wgpu::TextureFormat::Rgba16Float,
+        };
+        let bytes_per_row = rect
+            .width
+            .saturating_mul(u32::try_from(format.bytes_per_pixel()).unwrap_or(8));
         let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("rv-tile-tex"),
             size: wgpu::Extent3d {
@@ -558,36 +590,77 @@ impl ViewportRenderSession {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: texture_format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        self.gpu.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &self.scratch_tile_rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(rect.width * 4),
-                rows_per_image: Some(rect.height),
-            },
-            wgpu::Extent3d {
-                width: rect.width,
-                height: rect.height,
-                depth_or_array_layers: 1,
-            },
-        );
+        match format {
+            TilePixelFormat::Rgba8Unorm => {
+                self.scratch_tile_rgba.clear();
+                source.read_tile_rgba8(rect, &mut self.scratch_tile_rgba);
+                let expected = rect.byte_len();
+                if self.scratch_tile_rgba.len() != expected {
+                    self.scratch_tile_rgba.resize(expected, 0);
+                }
+                self.gpu.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    &self.scratch_tile_rgba,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(bytes_per_row),
+                        rows_per_image: Some(rect.height),
+                    },
+                    wgpu::Extent3d {
+                        width: rect.width,
+                        height: rect.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+            TilePixelFormat::Rgba16Float => {
+                self.scratch_tile_rgba16f.clear();
+                source.read_tile_rgba16f(rect, &mut self.scratch_tile_rgba16f);
+                let expected_words = (rect.width as usize)
+                    .saturating_mul(rect.height as usize)
+                    .saturating_mul(4);
+                if self.scratch_tile_rgba16f.len() != expected_words {
+                    self.scratch_tile_rgba16f.resize(expected_words, 0);
+                }
+                let bytes: &[u8] = bytemuck::cast_slice(&self.scratch_tile_rgba16f);
+                self.gpu.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &texture,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    bytes,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(bytes_per_row),
+                        rows_per_image: Some(rect.height),
+                    },
+                    wgpu::Extent3d {
+                        width: rect.width,
+                        height: rect.height,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(Some(GpuTile {
             _texture: texture,
             view,
             width: rect.width,
             height: rect.height,
+            format,
         }))
     }
 }

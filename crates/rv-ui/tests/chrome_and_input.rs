@@ -28,12 +28,12 @@ fn format_window_title_matches_v0_1_0_spec_without_dimensions_or_zoom() {
     let Effect::Decode { id, .. } = effects[0] else {
         panic!("expected decode effect");
     };
-    let image = Arc::new(DecodedImage {
-        width: 1600,
-        height: 1200,
-        rgba8: vec![0; 1600 * 1200 * 4],
-        format: FormatKind::Png,
-    });
+    let image = Arc::new(DecodedImage::from_rgba8(
+        1600,
+        1200,
+        vec![0; 1600 * 1200 * 4],
+        FormatKind::Png,
+    ));
     assert!(session.on_decoded(id, Ok(image)));
     session.dispatch(Command::ViewZoomTo(2.5));
 
