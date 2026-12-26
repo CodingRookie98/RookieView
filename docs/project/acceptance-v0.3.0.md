@@ -1,7 +1,7 @@
 # v0.3.0 验收记录（方案 A：Wave 0 收敛 + 线性 Rgba16F 色彩管线/ICC 与 SDR 色调映射 + BL-028 ①② + BL-065 截断 JPEG 守卫）
 
 > **验收日期**：2026-12-26 · **分支 / 最终代码提交**：`feat/v0.3.0 @ 93faa9fdb33f3310dc0c2a62e009dc2a415dd32e`（生产代码与 `faf985d`/`ad47c5e` 相同；`faf985d..93faa9f` 仅改测试文件 `crates/rv-render/tests/v030_perf_gate.rs`）
-> **发布标签 / 状态**：**READY FOR RELEASE — HOLD**。全部自动化门禁、WSL2 跨平台验证、独立审查与本地归档已完成；**未执行 `git push`、未创建 `v0.3.0` 标签、未创建 GitHub Release**，停在发布硬停边界等待用户明确放行。
+> **发布标签 / 状态**：**已正式发布（Released）** — merge `a354477a42a7aad78f42c84da0d083405d57e903`（`main`，合并 `feat/v0.3.0 @ 07e3bd5`）已推送 annotated tag `v0.3.0`（tag 对象 `aad82d492d1ba552d3868be63fdae43e90d78eaf`）；GitHub Actions CI run [`51930737384`](https://github.com/CodingRookie98/RookieView/actions/runs/51930737384) 与 Release run [`51930778862`](https://github.com/CodingRookie98/RookieView/actions/runs/51930778862) 全绿；[`v0.3.0`](https://github.com/CodingRookie98/RookieView/releases/tag/v0.3.0)（`2026-12-26T10:11:06Z`，latest）与滚动签名更新清单已上线并核验，详见 §9。
 > **结论摘要**：Windows 最终 `local-check` 72 套 **618 passed / 0 failed / 3 ignored**（2 个既有 local-GPU + 1 个显式 quiet-GPU strict 性能门禁）；WSL2 `ubuntu_dev` 原生 ext4 `K1` 全绿（**72 套 615 passed / 0 failed / 2 ignored**）+ release 构建 + `cargo deny` 四项 ok + `fuzz_icc_cicp` 30s **245,457 runs / 0 crash / 0 leak**；最终打包 SHA-256 与加固扫描通过；独立红队终审 **Zero Blockers**（`t17` @ `ad47c5e`，性能门禁复审 `t21` PASS @ `93faa9f`）。先前解锁桌面冒烟的 `T-05`（405.00 MiB ≤ 512）、`T-06`（`p95GpuSteady` 7.482 ms ≤ 16.7 ms）、`decode_ms`（106–113 ms）、Input/Esc/Cleanup 全部 PASS；`T-03` 在宿主高负载下超限，如实归因既有 `BL-058`/`BL-005` 并未宣称 PASS；新增发现 `BL-066`（临时 `--profile` 覆盖经自动更新检查落盘泄漏）已登记 Open。
 
 ---
@@ -136,14 +136,31 @@
 
 - **Open / 遗留**：`BL-058`/`BL-005`（T-03 启动抖动，本次高负载下更明显，未宣称 PASS）；`BL-066`（临时 CLI profile 覆盖落盘泄漏，历史潜伏缺陷，已登记 Open）；`BL-067`/`BL-068`/`BL-069`（审查非阻断性能/内存/门禁观察）；`BL-009`（持续/CI 化 fuzz 仍 Open；本次 `fuzz_icc_cicp` 30s 冒烟 PASS）；`BL-028` 仅余 ③ `HDR Settings` 与原生 HDR10/PQ 交换链上屏归 `v0.3.1`（按 `ADR-0012` 明确非目标）。
 - **已由本次闭环登记**：`BL-061`（Wave C 全部 `R4`/`U3`/`U4`）、`BL-062`（`shell*.rs`/`menubar.rs` ≤700）、`BL-065`（截断 JPEG 位流守卫）均移入 `backlog.md` §3 已闭合表。
-- **未验证项**：`v0.3.0` 人工 CUA GUI 视觉/交互点检；WSL2 `K2`/`K3`；GitHub Actions `ci.yml`/`release.yml` 在 `v0.3.0` 提交上的远端执行；`v0.3.0` tag / GitHub Release / 滚动更新清单签名与上传（均需用户放行后才会发生）。
+- **未验证项（发布后仍保留的覆盖边界）**：`v0.3.0` 人工 CUA GUI 视觉/交互点检；WSL2 `K2`/`K3`。GitHub Actions `ci.yml`/`release.yml` 在 `v0.3.0` 提交上的远端执行、`v0.3.0` tag / GitHub Release / 滚动更新清单签名与上传已在用户放行后完成并核验，见 §9。
 - **风险结论**：自动化门禁、跨平台 K1/deny/fuzz、最终打包与加固、独立红队均 Zero Blockers；无阻断发布的新缺陷。残留风险为既有 T-03 启动抖动（BL-058）、strict quiet-GPU 门禁负载敏感性（BL-069）、未执行的 CUA/WSLg 视觉检查，以及 BL-066 临时覆盖落盘（不影响默认无 CLI profile 的普通使用，但维护补丁应修复）。
 
 ---
 
-## 8. 发布硬停与待用户放行事项
+## 8. 用户放行与发布执行
 
-- 当前分支 `feat/v0.3.0`；最终代码提交 `93faa9fdb33f3310dc0c2a62e009dc2a415dd32e`；本归档 docs 提交为其后一笔本地提交。`git status` 除 AgentTeams 运行时 `.agent-teams/`（未跟踪、不入仓）外干净；`dist/`、`scripts/qa/out/`、`qa-cua/runs/`、`fuzz/target/` 等均被忽略。
-- **未执行且必须等待用户明确批准的发布动作**：`git push`（`feat/v0.3.0` 或合并 `main`）、`git tag -a v0.3.0`、GitHub Release 创建/资产上传、滚动更新清单 `update-manifest/channels.json` 与 `channels.json.sig` 发布、以及任何远端 CI/release workflow 触发。
-- 本地最终产物位置：`dist/RookieView-v0.3.0-win-x64.zip`（17,135,248 B / `f727364c…1833`）、`dist/RookieView-v0.3.0-win-x64-setup.exe`（13,130,034 B / `861c6fa0…9ed47`）、`dist/SHA256SUMS.txt`（`6223d89f…a5bd`）；上述哈希与 §2.1 对应，未上传远端。
-- **放行后建议顺序**：用户确认 → 合并/推送 `feat/v0.3.0` 到 `main`（或按既定流程）→ 打 annotated tag `v0.3.0` → 触发并核验 GitHub Actions CI/Release → 核验 Release 资产与签名更新清单哈希并归档远端结果。
+- **授权**：2026-12-26 用户就“确认发布”回复“进行发布流程”，授权按既定顺序执行 `main` 合并、推送、annotated tag `v0.3.0` 与 GitHub Actions Release。
+- **执行顺序与结果**：
+  1. 切回 `main`（`5174949`）并 `git merge --no-ff feat/v0.3.0` → merge `a354477a42a7aad78f42c84da0d083405d57e903`（父 `5174949` + `07e3bd5`），合并树与 `feat/v0.3.0` 完全一致；
+  2. `git push origin main` → `origin/main = a354477`，触发 CI run [`51930737384`](https://github.com/CodingRookie98/RookieView/actions/runs/51930737384)，全部作业 success；
+  3. 在 `a354477` 上创建 annotated tag `v0.3.0`（tag 对象 `aad82d492d1ba552d3868be63fdae43e90d78eaf`，解引用 → `a354477`）并 `git push origin v0.3.0`，触发 Release run [`51930778862`](https://github.com/CodingRookie98/RookieView/actions/runs/51930778862)，全部作业 success，发布 GitHub Release 与签名更新清单。
+- **发布前本地验收产物（仅作本地验证记录）**：`dist/RookieView-v0.3.0-win-x64.zip`（17,135,248 B / `f727364c…1833`）、`dist/RookieView-v0.3.0-win-x64-setup.exe`（13,130,034 B / `861c6fa0…9ed47`）、`dist/SHA256SUMS.txt`（`6223d89f…a5bd`）。Release workflow 在干净 runner 上重新构建，官方资产哈希以 §9 为准。
+
+---
+
+## 9. GitHub Actions CI / Release 与正式发布核验
+
+- **CI 流水线（`main @ a354477`，run [`51930737384`](https://github.com/CodingRookie98/RookieView/actions/runs/51930737384)）**：**全绿 success**（创建 `2026-12-26T09:51:37Z`，结束 `10:09:21Z`）：`Windows x64`（`09:51:40Z`–`10:09:21Z`）、`Linux x64`（`09:58:46Z` 成功）、`License & Advisory Gate`（21s）全部 success。
+- **Release 流水线（tag `v0.3.0 @ a354477`，run [`51930778862`](https://github.com/CodingRookie98/RookieView/actions/runs/51930778862)）**：**全绿 success**（`09:52:01Z`–`10:11:12Z`）：`Windows x64 release artifacts`（`10:10:32Z` 成功）、`Linux x64 release tarball`（`10:02:14Z` 成功）、`Publish GitHub release and rolling update manifest`（`10:11:11Z` 成功）全部 success。
+- **GitHub Release**：[`v0.3.0`](https://github.com/CodingRookie98/RookieView/releases/tag/v0.3.0)，`published_at = 2026-12-26T10:11:06Z`，`draft=false`、`prerelease=false`，经 GitHub `releases/latest` 确认 `v0.3.0` 为当前 latest。官方 5 项资产全部下载到本地：逐项复算 SHA-256 且与 GitHub API `digest`、`size` 及 `SHA256SUMS.txt` 4 条记录一致：
+  - `RookieView-v0.3.0-win-x64.zip`（17,121,250 B）：`4b9d91d2609d590b40f138688794a925b3ca28ababa96f742b5e215b85f73c47`
+  - `RookieView-v0.3.0-win-x64-setup.exe`（13,105,654 B）：`77e87a40ce8625767756ed9b30ced1bba1cf7dfc30d6ad144eaf179f801bdebd`
+  - `RookieView-v0.3.0-linux-x64.tar.gz`（17,576,224 B）：`acc1f605dcc137048975e49eb3858cec1baafbfbecd70959e63064ba42bafa4f`
+  - `LibRaw-0.22.3.tar.gz`（612,705 B）：`7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c`（与 `native/THIRD_PARTY_NATIVE.json` 的 `source_sha256` 一致）
+  - `SHA256SUMS.txt`（386 B）：`5174fc537bbe7d80e155e2e7e5a2eacf240b7732e16e896dc730dd6980fc17ea`（4 条校验记录）
+- **滚动更新清单（`update-manifest`）**：`channels.json`（13,404 B，SHA-256 `c79b217e5ce70208f9bfd226eb15d2aa35cccb17518bedee824f74e650daab04`，`generated_at=2026-12-26T10:11:07Z`）`schema_version: 2`、仅 `stable` 通道、`stable.version = 0.3.0`；三个平台条目 `windows-x64-installer` / `windows-x64-portable` / `linux-x64-tarball` 的 URL / 大小 / SHA-256 与 Release 资产一致，`en` 与 `zh-CN` 更新说明存在。`channels.json.sig`（89 B 文件，base64 解码为 64 B Ed25519 签名）使用仓库内置生产公钥 `fWo0IMuKQCYcGpcfGgIRSOiCPOqe9Xbmhsk2/zUV0SM=`（`crates/rv-core/src/update.rs`）经 Node.js 26 `node:crypto` Ed25519 验证 → **通过**；两条清单资产大小/摘要也与 GitHub API 一致。
+- **验证环境与边界**：核验使用从 GitHub 下载的官方资产（不是本地 `dist/` 旧产物）；以上为发布产物完整性与流水线结果核验，不替代 §6 的人工 CUA GUI 点检或 WSL2 `K2`/`K3`。

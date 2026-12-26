@@ -2,11 +2,11 @@
 
 ## 当前与排队计划
 
-- [2026-12-25 RookieView v0.3.0（方案 A）实施计划（ACTIVE：Wave 0 架构收敛 + 线性浮点渲染/ICC 色彩管理 + Image/Zoom 面板 + 截断 JPEG 治理）](./2026-12-25-v0.3.0-plan.md)
 - （方案 A 第二阶段 `v0.3.1` 原生 HDR10/PQ 交换链与 `HDR Settings` 及后续排期见 [roadmap.md](../roadmap.md)）
 
 ## 已发布 / 历史归档（只读）
 
+- [2026-12-25 RookieView v0.3.0（方案 A）实施计划（RELEASED，tag `v0.3.0` @ `a354477`：Wave 0 架构收敛 + 线性浮点渲染/ICC 色彩管理 + Image/Zoom 面板 + 截断 JPEG 治理）](./2026-12-25-v0.3.0-plan.md)
 - [2026-12-25 RookieView v0.2.3 实施计划（RELEASED，tag `v0.2.3` @ `e7e9d98`：主包分发 LibRaw 进程隔离 + 日志日轮转/诊断包 + 结构化错误本地化）](./2026-12-25-v0.2.3-plan.md)
 
 - [2026-12-23 RookieView v0.2.2 实施计划（RELEASED，tag `v0.2.2`：UI 资源生命周期修复与深模块架构重构）](./2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md)

@@ -16,7 +16,7 @@
 
 | When your task involves… | Read this document first |
 | :--- | :--- |
-| Current active tasks, Wave DAG, write whitelists & dispatch templates | [docs/project/plans/2026-12-25-v0.3.0-plan.md](docs/project/plans/2026-12-25-v0.3.0-plan.md)（`v0.3.0` ACTIVE；`v0.2.3` released @ `e7e9d98`） |
+| Current active tasks, Wave DAG, write whitelists & dispatch templates | [docs/project/plans/2026-12-25-v0.3.0-plan.md](docs/project/plans/2026-12-25-v0.3.0-plan.md)（`v0.3.0` released @ `a354477`；验收与发布归档已闭环） |
 | Build commands, WSL2 (`ubuntu_dev`) guardrails, GPUI 0.3.0 APIs, 3-Tries breaker | [docs/project/engineering-playbook.md](docs/project/engineering-playbook.md) |
 | Deciding Partial vs Full acceptance (`Tier 0–3`) or Linux trigger timing | [docs/project/verification-policy.md](docs/project/verification-policy.md) |
 | Parallel multi-agent execution & Git worktree isolation | [docs/project/agent-team-playbook.md](docs/project/agent-team-playbook.md) |
