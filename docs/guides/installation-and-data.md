@@ -79,21 +79,23 @@ Linux 版本通过仓库内置的用户级安装脚本 [`installer/linux/install
 - **AppStream 元数据**：`${XDG_DATA_HOME:-~/.local/share}/metainfo/io.rookieview.RookieView.metainfo.xml`
 - **许可证与本指南**：`${XDG_DATA_HOME:-~/.local/share}/licenses/rookieview/`
 
+> **缓存说明（`v0.3.1`，BL-072）**：当前版本的解码、缩略图与 GPU tile 缓存均为**进程内存缓存**，不会在磁盘创建应用缓存；`$XDG_CACHE_HOME/rookieview`（`AppPaths.cache_dir`）仅作为预留的未来磁盘缓存路径，详见 §3。
+
 ---
 
 ## 3. 跨平台数据、配置、缓存与日志目录总表
 
-| 平台与形态 | 程序位置 | 配置文件 (`config_dir`) | 用户数据/书签 (`data_dir`) | 缓存 (`cache_dir`) | 日志与崩溃报告 (`logs_dir`) |
+| 平台与形态 | 程序位置 | 配置文件 (`config_dir`) | 用户数据/书签 (`data_dir`) | 缓存路径 (`cache_dir`，预留，当前不创建) | 日志与崩溃报告 (`logs_dir`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Windows 安装版（Per-User 默认）** | `%LOCALAPPDATA%\Programs\RookieView\` | `%APPDATA%\RookieView\` | `%APPDATA%\RookieView\` | `%LOCALAPPDATA%\RookieView\cache\` | `%LOCALAPPDATA%\RookieView\logs\` |
-| **Windows 安装版（Per-Machine 可选）** | `C:\Program Files\RookieView\` | `%APPDATA%\RookieView\` | `%APPDATA%\RookieView\` | `%LOCALAPPDATA%\RookieView\cache\` | `%LOCALAPPDATA%\RookieView\logs\` |
-| **Windows 绿色便携版（`portable.flag`）** | `<exe_dir>\` | `<exe_dir>\data\` | `<exe_dir>\data\` | `<exe_dir>\data\cache\` *(兼容既有 `<exe_dir>\data\`)* | `<exe_dir>\data\logs\` |
-| **Linux 用户安装版（XDG）** | `~/.local/bin/rookieview` | `$XDG_CONFIG_HOME/rookieview`<br/>*(默认 `~/.config/rookieview`)* | `$XDG_DATA_HOME/rookieview`<br/>*(默认 `~/.local/share/rookieview`)* | `$XDG_CACHE_HOME/rookieview`<br/>*(默认 `~/.cache/rookieview`)* | `$XDG_STATE_HOME/rookieview/logs`<br/>*(默认 `~/.local/state/rookieview/logs`)* |
+| **Windows 安装版（Per-User 默认）** | `%LOCALAPPDATA%\Programs\RookieView\` | `%APPDATA%\RookieView\` | `%APPDATA%\RookieView\` | `%LOCALAPPDATA%\RookieView\cache\`<br/>*(预留，当前不创建)* | `%LOCALAPPDATA%\RookieView\logs\` |
+| **Windows 安装版（Per-Machine 可选）** | `C:\Program Files\RookieView\` | `%APPDATA%\RookieView\` | `%APPDATA%\RookieView\` | `%LOCALAPPDATA%\RookieView\cache\`<br/>*(预留，当前不创建)* | `%LOCALAPPDATA%\RookieView\logs\` |
+| **Windows 绿色便携版（`portable.flag`）** | `<exe_dir>\` | `<exe_dir>\data\` | `<exe_dir>\data\` | `<exe_dir>\data\`<br/>*(当前解析值；预留，当前不创建)* | `<exe_dir>\data\logs\` |
+| **Linux 用户安装版（XDG）** | `~/.local/bin/rookieview` | `$XDG_CONFIG_HOME/rookieview`<br/>*(默认 `~/.config/rookieview`)* | `$XDG_DATA_HOME/rookieview`<br/>*(默认 `~/.local/share/rookieview`)* | `$XDG_CACHE_HOME/rookieview`<br/>*(默认 `~/.cache/rookieview`；预留，当前不创建)* | `$XDG_STATE_HOME/rookieview/logs`<br/>*(默认 `~/.local/state/rookieview/logs`)* |
 
 ### 各目录存放内容说明
 - **`config_dir`**：主配置文件 `config.json`（界面语言、更新频道偏好、视图设置等）。若配置文件意外损坏，启动时会自动备份为 `.bak` 并回退至安全默认值。
 - **`data_dir`**：本地书签、收藏及持久化应用状态数据。
-- **`cache_dir`**：缩略图与解码缓存（可安全随时清理，不影响设置与书签）。
+- **`cache_dir`**：**预留的未来磁盘缓存路径**（可安全随时清理，不影响设置与书签）。截至 `v0.3.1`，解码、缩略图与 GPU tile 缓存全部是**进程内存缓存**，随进程退出自动释放；运行期**不会创建 `cache_dir` 目录**，也不会在磁盘上生成任何应用缓存文件（GPU 驱动如 Mesa 自行维护的着色器缓存不属于 RookieView 应用缓存）。`AppPaths.cache_dir` 仅用于路径解析契约与未来磁盘缓存接入（便携模式当前解析为 `<exe_dir>\data\`，安装态解析为各平台表中路径）；未来启用真实磁盘缓存时会在发布说明与 ADR 修订中声明。
 - **`logs_dir`**：
   - 常规运行日志 `rookieview.log`（`v0.2.3` 起升级为**按日 + `5 MiB` 双维度自动轮转**，最多保留 **`14` 份**历史分片，总占用上限约 `70 MiB`）；
   - 崩溃诊断文件 `crash-YYYYMMDD-HHMMSS.log`（遇到未捕获异常时同步落盘，自动保留最近 `10` 份）；
@@ -128,9 +130,10 @@ RookieView 坚持**纯本地运行、零自动上传、零云端遥测**：
 ### 5.3 Linux 用户安装版卸载
 执行 `./installer/linux/install-user.sh --uninstall` 时：
 - 仅移除 `~/.local/bin/rookieview`、`.desktop` 桌面条目、`.metainfo.xml` 元数据以及 `${XDG_DATA_HOME:-~/.local/share}/licenses/rookieview`；
+- 桌面数据库清理（`v0.3.1`，BL-074）：若 `${XDG_DATA_HOME:-~/.local/share}/applications` 中不再残留其他应用的 `*.desktop` 条目，卸载脚本不再调用会产生空 `[MIME Cache]` 存根的 `update-desktop-database`，而是移除 `mimeinfo.cache`（如存在）并尝试删除已空的 `applications` 目录；若仍有其他应用的 `.desktop` 条目，则保留共享目录并照常刷新桌面数据库。`--dry-run` 会预览同样的计划动作而不修改任何文件；
 - **默认保留**以下四个 XDG 用户数据目录，以免误删个人设置与书签：
   - `~/.config/rookieview`（或 `$XDG_CONFIG_HOME/rookieview`）
   - `~/.local/share/rookieview`（或 `$XDG_DATA_HOME/rookieview`）
-  - `~/.cache/rookieview`（或 `$XDG_CACHE_HOME/rookieview`）
+  - `~/.cache/rookieview`（或 `$XDG_CACHE_HOME/rookieview`；预留路径，当前版本运行期不会创建）
   - `~/.local/state/rookieview`（或 `$XDG_STATE_HOME/rookieview`）
 - 如确认不再需要，可按需手动删除上述目录。

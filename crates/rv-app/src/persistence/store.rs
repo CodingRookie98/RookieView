@@ -91,7 +91,16 @@ impl ConfigStore {
         write_atomic_json(&path, &dto)
     }
 
-    /// Persists `cfg` and mirrors it into `live_config` under the config I/O lock.
+    /// Persists `cfg` and mirrors the persisted snapshot into `live_config` under the config
+    /// I/O lock.
+    ///
+    /// `cfg` is the disk projection of the session configuration. Callers persisting a
+    /// [`rv_core::ViewerSession`] while temporary CLI `--profile` overrides are active must
+    /// pass [`rv_core::ViewerSession::config_for_persistence`], so unedited profile fields
+    /// keep their on-disk baseline values. `live_config` is the app-wide snapshot consumed
+    /// by background services (thumbnail color source, auto-apply-on-exit), so it follows
+    /// the persisted snapshot; the session's live effective values (including CLI overrides)
+    /// remain owned by [`rv_core::ViewerSession::config`].
     ///
     /// The lock order is always `io_lock` → `live_config`; the live config mutex is only
     /// held for the short in-memory assignment so disk I/O never blocks UI readers.
@@ -468,5 +477,60 @@ mod tests {
             store_lines < 600,
             "store.rs should stay slim after DTO split, got {store_lines}"
         );
+    }
+
+    #[test]
+    fn save_config_and_sync_live_mirrors_persisted_snapshot_and_keeps_unknown_fields() {
+        let dir = TempDir::new("save-sync-live");
+        let paths = dir.app_paths();
+        fs::create_dir_all(&paths.config_dir).expect("create config dir");
+        let config_path = paths.config_dir.join(CONFIG_FILE_NAME);
+        fs::write(
+            &config_path,
+            r##"{
+                "input_profile": "bandi_view_default",
+                "theme": "system",
+                "future_flag": {"enabled": true}
+            }"##,
+        )
+        .expect("write initial config");
+        let store = ConfigStore::new(paths);
+
+        // The persisted snapshot keeps the disk baseline for unedited CLI profile fields
+        // while recording unrelated update-check metadata and theme changes.
+        let persisted = AppConfig {
+            input_profile: InputProfile::BandiViewDefault,
+            theme: ThemePreference::Dark,
+            last_update_check_unix_secs: 1_800_000_000,
+            update_fail_count: 1,
+            update_backoff_until_unix_secs: 1_800_003_600,
+            ..AppConfig::default()
+        };
+        // The app-wide live slot previously held the session-effective config (which carried
+        // the temporary classic CLI profile).
+        let live_config = Mutex::new(AppConfig {
+            input_profile: InputProfile::ClassicZoom,
+            ..persisted.clone()
+        });
+        store
+            .save_config_and_sync_live(&persisted, &live_config)
+            .expect("save persisted config");
+
+        let disk = store.load_config();
+        assert_eq!(disk, persisted);
+        assert_eq!(disk.input_profile, InputProfile::BandiViewDefault);
+        assert_eq!(disk.theme, ThemePreference::Dark);
+        assert_eq!(disk.last_update_check_unix_secs, 1_800_000_000);
+        assert_eq!(disk.update_fail_count, 1);
+        assert_eq!(disk.update_backoff_until_unix_secs, 1_800_003_600);
+        let raw: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&config_path).expect("read saved config"))
+                .expect("parse saved config");
+        assert_eq!(raw["future_flag"]["enabled"], serde_json::json!(true));
+        assert_eq!(
+            raw["last_update_check_unix_secs"],
+            serde_json::json!(1_800_000_000)
+        );
+        assert_eq!(*live_config.lock().expect("live config lock"), persisted);
     }
 }

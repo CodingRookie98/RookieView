@@ -545,3 +545,57 @@ impl ViewerSession {
         }
     }
 }
+
+impl ViewerSession {
+    /// Attach the pre-CLI-override disk baseline used to keep temporary `--profile` overrides
+    /// out of persisted configuration.
+    ///
+    /// Pass the [`AppConfig`] loaded from disk before `--profile=classic|default` changed
+    /// `input_profile`, `esc_action`, and `nav_boundary`. All three fields start masked:
+    /// [`Self::config`] keeps the effective override values, while
+    /// [`Self::config_for_persistence`] restores the on-disk baseline until the user
+    /// explicitly chooses a value with `Command::SetInputProfile`, `Command::SetEscAction`,
+    /// or `Command::SetNavBoundary`.
+    #[must_use]
+    pub fn with_cli_profile_overrides(mut self, baseline: &AppConfig) -> Self {
+        self.set_cli_profile_overrides(baseline);
+        self
+    }
+
+    /// Record (or replace) the pre-override CLI profile baseline in place.
+    ///
+    /// Calling this again masks all three profile fields anew and forgets earlier explicit
+    /// choices for persistence purposes.
+    pub fn set_cli_profile_overrides(&mut self, baseline: &AppConfig) {
+        self.cli_overrides = Some(CliConfigOverrides::from_baseline(baseline));
+    }
+
+    /// Stop shielding any field from persistence and forget the CLI profile baseline.
+    pub fn clear_cli_profile_overrides(&mut self) {
+        self.cli_overrides = None;
+    }
+
+    /// Returns `true` while any temporary CLI `--profile` field is still shielded from
+    /// persistence.
+    pub fn has_cli_profile_overrides(&self) -> bool {
+        self.cli_overrides
+            .as_ref()
+            .is_some_and(CliConfigOverrides::has_active_overrides)
+    }
+
+    /// Return the configuration that may be persisted to `config.json`.
+    ///
+    /// Every non-profile field matches [`Self::config`] (update-check timestamps, failure
+    /// backoff, `last_seen_version`, theme, other explicit Settings choices, ...).
+    /// Profile-controlled fields still owned by an unedited CLI `--profile` override are
+    /// restored to their pre-override on-disk baseline values; fields the user explicitly
+    /// changed persist their new values. [`Self::config`] keeps returning the live effective
+    /// configuration, including temporary CLI overrides.
+    pub fn config_for_persistence(&self) -> AppConfig {
+        let mut persisted = self.config.clone();
+        if let Some(overrides) = &self.cli_overrides {
+            overrides.restore_masked_baseline(&mut persisted);
+        }
+        persisted
+    }
+}

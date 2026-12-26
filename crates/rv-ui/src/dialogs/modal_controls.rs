@@ -40,6 +40,24 @@ impl DialogActionHost for ViewerShell {
     }
 }
 
+/// Forward a child-modal action to the parent shell after the child entity update lease
+/// is released. Dispatching synchronously from `DialogActionHost::handle_dialog_action`
+/// would let parent modal teardown re-enter the still-leased child in `EntityMap`.
+pub(crate) fn forward_action_to_parent(
+    parent: WeakEntity<ViewerShell>,
+    action: UiAction,
+    window: &Window,
+    cx: &mut App,
+) {
+    window.defer(cx, move |window, cx| {
+        if let Some(parent) = parent.upgrade() {
+            parent.update(cx, |shell, parent_cx| {
+                shell.handle_ui_action(action, window, parent_cx);
+            });
+        }
+    });
+}
+
 /// Cheap cloneable action router captured by dialog control click handlers.
 pub(crate) struct DialogActions<C: DialogActionHost> {
     target: WeakEntity<C>,

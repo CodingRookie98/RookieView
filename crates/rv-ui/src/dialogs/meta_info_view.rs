@@ -4,7 +4,9 @@
 use gpui::{Context, IntoElement, Render, WeakEntity, Window, div};
 
 use super::meta_info::{MetaSection, render_meta_info_sections};
-use super::modal_controls::{DialogActionHost, DialogActions, viewport_dims};
+use super::modal_controls::{
+    DialogActionHost, DialogActions, forward_action_to_parent, viewport_dims,
+};
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::UiAction;
@@ -44,11 +46,7 @@ impl DialogActionHost for MetaInfoModalView {
         cx: &mut Context<Self>,
     ) {
         let local_copy = matches!(action, UiAction::CopyMetaInfoToClipboard);
-        if let Some(parent) = self.parent.upgrade() {
-            parent.update(cx, |shell, parent_cx| {
-                shell.handle_ui_action(action, window, parent_cx);
-            });
-        }
+        forward_action_to_parent(self.parent.clone(), action, window, cx);
         if local_copy {
             // Repaint this child locally for copy feedback; the parent toast remains host-owned.
             cx.notify();

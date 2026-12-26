@@ -86,6 +86,7 @@ fn build_session_for_path(
     target_path: Option<&Path>,
     cfg: &AppConfig,
     debug_log: bool,
+    cli_profile_baseline: Option<&AppConfig>,
 ) -> (ViewerSession, Vec<Effect>) {
     let (mut session, effects) = match target_path {
         None => (ViewerSession::with_config(cfg.clone()), Vec::new()),
@@ -109,8 +110,19 @@ fn build_session_for_path(
             }
         },
     };
+    if let Some(baseline) = cli_profile_baseline {
+        session = session.with_cli_profile_overrides(baseline);
+    }
     session.set_date_taken_provider(Arc::new(ExifDateTakenProvider));
     (session, effects)
+}
+
+/// Pre-override on-disk config captured only when a CLI `--profile` override is active.
+fn cli_profile_baseline_for(
+    override_kind: Option<cli::ProfileOverride>,
+    loaded_config: &AppConfig,
+) -> Option<AppConfig> {
+    override_kind.is_some().then(|| loaded_config.clone())
 }
 
 fn spawn_initial_prefetch(
@@ -209,6 +221,7 @@ fn build_thumbnail_color_source(
 
 struct AppRuntime {
     config: AppConfig,
+    cli_profile_baseline: Option<AppConfig>,
     store: Arc<ConfigStore>,
     decoder: Arc<dyn ImageDecoder>,
     prefetch_pool: Arc<dyn NeighborPrefetcher>,
@@ -242,8 +255,12 @@ fn open_viewer_window(
     let (mut session, effects, prefetched) = match initial_state {
         Some(triple) => triple,
         None => {
-            let (sess, eff) =
-                build_session_for_path(target_path.as_deref(), &runtime.config, runtime.debug_log);
+            let (sess, eff) = build_session_for_path(
+                target_path.as_deref(),
+                &runtime.config,
+                runtime.debug_log,
+                runtime.cli_profile_baseline.as_ref(),
+            );
             (sess, eff, None)
         }
     };
@@ -323,6 +340,7 @@ fn open_viewer_window(
         on_first_frame: Some(on_first_frame),
     };
 
+    let fallback_baseline = runtime.cli_profile_baseline.clone();
     let mut config_slot = Some((shell_config, session, effects));
     cx.open_window(
         WindowOptions {
@@ -339,6 +357,9 @@ fn open_viewer_window(
         move |window, cx| {
             let (cfg, sess, eff) = config_slot.take().unwrap_or_else(|| {
                 let mut fallback = ViewerSession::empty();
+                if let Some(baseline) = fallback_baseline.as_ref() {
+                    fallback = fallback.with_cli_profile_overrides(baseline);
+                }
                 fallback.set_date_taken_provider(Arc::new(ExifDateTakenProvider));
                 (
                     ShellConfig::minimal(
@@ -409,6 +430,9 @@ fn main() {
     let config_existed = load_info.config_existed;
     let loaded_config = load_info.config;
     let prior_last_seen = loaded_config.last_seen_version.clone();
+    // `--profile=classic|default` is a process-local override; keep the pre-override disk
+    // values so unedited profile fields never leak into persisted `config.json`.
+    let cli_profile_baseline = cli_profile_baseline_for(cli.profile_override, &loaded_config);
     let mut cfg = apply_profile_override(loaded_config, cli.profile_override);
     timing.mark("after_config_load");
     let current_version = env!("CARGO_PKG_VERSION");
@@ -473,8 +497,12 @@ fn main() {
     );
     let decoder: Arc<dyn ImageDecoder> =
         Arc::new(rv_app::platform::raw_host::RawHostDecoder::new(wic_decoder));
-    let (session, initial_effects) =
-        build_session_for_path(cli.target_path.as_deref(), &cfg, effective_debug);
+    let (session, initial_effects) = build_session_for_path(
+        cli.target_path.as_deref(),
+        &cfg,
+        effective_debug,
+        cli_profile_baseline.as_ref(),
+    );
     timing.mark("after_session_build");
     let prefetched = spawn_initial_prefetch(&initial_effects, &decoder);
 
@@ -618,6 +646,7 @@ fn main() {
 
     let runtime = Arc::new(AppRuntime {
         config: cfg,
+        cli_profile_baseline,
         store,
         decoder,
         prefetch_pool,
@@ -712,5 +741,90 @@ mod lazy_prefetch_tests {
         assert_eq!(pool.cached_bytes(), 0);
         assert_eq!(pool.cached_count(), 0);
         assert!(lazy.take_if_ready(&fixture).is_none());
+    }
+}
+
+#[cfg(test)]
+mod cli_profile_persistence_tests {
+    use super::*;
+    use crate::cli::ProfileOverride;
+    use rv_core::{Command, EscAction, InputProfile, NavBoundaryPolicy, ThemePreference};
+
+    fn disk_baseline() -> AppConfig {
+        AppConfig {
+            input_profile: InputProfile::BandiViewDefault,
+            esc_action: EscAction::ExitFullscreenThenApp,
+            nav_boundary: NavBoundaryPolicy::StopWithHint,
+            theme: ThemePreference::Light,
+            ..AppConfig::default()
+        }
+    }
+
+    #[test]
+    fn cli_profile_baseline_is_captured_only_when_a_profile_override_is_active() {
+        let baseline = disk_baseline();
+        assert_eq!(cli_profile_baseline_for(None, &baseline), None);
+        assert_eq!(
+            cli_profile_baseline_for(Some(ProfileOverride::Classic), &baseline),
+            Some(baseline.clone())
+        );
+        assert_eq!(
+            cli_profile_baseline_for(Some(ProfileOverride::Default), &baseline),
+            Some(baseline)
+        );
+    }
+
+    #[test]
+    fn cli_profile_override_attaches_pre_override_baseline_to_startup_sessions() {
+        let baseline = disk_baseline();
+        let effective = apply_profile_override(baseline.clone(), Some(ProfileOverride::Classic));
+        let (session, _effects) = build_session_for_path(None, &effective, false, Some(&baseline));
+        assert!(session.has_cli_profile_overrides());
+        assert_eq!(session.config(), &effective);
+        assert_eq!(session.config_for_persistence(), baseline);
+    }
+
+    #[test]
+    fn cli_profile_override_attaches_baseline_on_startup_error_path() {
+        let baseline = disk_baseline();
+        let effective = apply_profile_override(baseline.clone(), Some(ProfileOverride::Default));
+        let missing = std::env::temp_dir()
+            .join(format!("rv-bl066-missing-startup-{}", std::process::id()))
+            .join("image.png");
+        let (session, _effects) =
+            build_session_for_path(Some(&missing), &effective, false, Some(&baseline));
+        assert_eq!(session.config(), &effective);
+        assert_eq!(session.config_for_persistence(), baseline);
+        assert_eq!(session.config().esc_action, EscAction::ExitApp);
+    }
+
+    #[test]
+    fn sessions_without_cli_profile_override_are_not_masked() {
+        let baseline = disk_baseline();
+        let (mut session, _effects) = build_session_for_path(None, &baseline, false, None);
+        assert!(!session.has_cli_profile_overrides());
+        assert_eq!(session.config_for_persistence(), baseline);
+        session.dispatch(Command::SetInputProfile(InputProfile::ClassicZoom));
+        assert_eq!(
+            session.config_for_persistence().input_profile,
+            InputProfile::ClassicZoom
+        );
+    }
+
+    #[test]
+    fn explicit_settings_and_theme_saves_survive_the_attached_baseline() {
+        let baseline = disk_baseline();
+        let effective = apply_profile_override(baseline.clone(), Some(ProfileOverride::Classic));
+        let (mut session, _effects) =
+            build_session_for_path(None, &effective, false, Some(&baseline));
+        session.dispatch(Command::SetTheme(ThemePreference::Dark));
+        // Choosing the value that equals the CLI override still counts as an explicit choice.
+        session.dispatch(Command::SetInputProfile(InputProfile::ClassicZoom));
+        let persisted = session.config_for_persistence();
+        assert_eq!(persisted.theme, ThemePreference::Dark);
+        assert_eq!(persisted.input_profile, InputProfile::ClassicZoom);
+        assert_eq!(persisted.esc_action, baseline.esc_action);
+        assert_eq!(persisted.nav_boundary, baseline.nav_boundary);
+        assert!(session.has_cli_profile_overrides());
     }
 }

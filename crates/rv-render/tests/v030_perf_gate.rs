@@ -182,7 +182,7 @@ fn sample_frame(source: &dyn TilePixelSource, width: u32, height: u32, gate: Tim
         }
     }
     let rounds_attempted = round_medians_ms.len();
-    // Default 1080p gate uses the best of up to five 20-sample rounds: transient OS/DWM
+    // Default 1080p gate uses the best of up to four 20-sample rounds: transient OS/DWM
     // preemption can slow a whole round, but a real regression slows every round. Stop as
     // soon as a round passes; otherwise report the best-median round (which still fails).
     // Default 4K runs one round for correctness/logging; its timing gate is the ignored

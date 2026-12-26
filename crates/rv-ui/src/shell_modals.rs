@@ -20,6 +20,7 @@ impl ViewerShell {
             view.update(cx, |view, child_cx| {
                 view.clear_thumbnail_state(window, child_cx);
             });
+            self.clear_host_thumbnail_state();
         }
         if active != UiModalKind::Settings {
             self.settings_modal = None;

@@ -29,7 +29,9 @@ use super::file_navigator_strip::{
     ThumbnailRenderCache, compute_strip_window, render_file_navigator_strip,
     should_continue_thumbnail_poll, strip_layout, strip_request_paths,
 };
-use super::modal_controls::{DialogActionHost, DialogActions, backdrop, card, viewport_dims};
+use super::modal_controls::{
+    DialogActionHost, DialogActions, backdrop, card, forward_action_to_parent, viewport_dims,
+};
 use crate::i18n::Translator;
 use crate::shell::{ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider, ViewerShell};
 use crate::theme::ThemePalette;
@@ -503,13 +505,7 @@ impl DialogActionHost for FileNavigatorView {
         match action {
             UiAction::SetFileNavView(mode) => self.apply_view_mode(mode, true, cx),
             UiAction::SelectFileNavIndex(index) => self.select_local(index, window, cx),
-            other => {
-                if let Some(parent) = self.parent.upgrade() {
-                    parent.update(cx, |shell, parent_cx| {
-                        shell.handle_ui_action(other, window, parent_cx);
-                    });
-                }
-            }
+            other => forward_action_to_parent(self.parent.clone(), other, window, cx),
         }
     }
 }

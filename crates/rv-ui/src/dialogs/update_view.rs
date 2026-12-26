@@ -3,7 +3,9 @@
 
 use gpui::{Context, IntoElement, Render, WeakEntity, Window, div};
 
-use super::modal_controls::{DialogActionHost, DialogActions, viewport_dims};
+use super::modal_controls::{
+    DialogActionHost, DialogActions, forward_action_to_parent, viewport_dims,
+};
 use super::update::render_update_view;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
@@ -53,11 +55,7 @@ impl DialogActionHost for UpdateModalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(parent) = self.parent.upgrade() {
-            parent.update(cx, |shell, parent_cx| {
-                shell.handle_ui_action(action, window, parent_cx);
-            });
-        }
+        forward_action_to_parent(self.parent.clone(), action, window, cx);
     }
 }
 

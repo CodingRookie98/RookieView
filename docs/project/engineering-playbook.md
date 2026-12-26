@@ -38,10 +38,11 @@
    ```bash
    sudo apt-get update && sudo apt-get install -y --no-install-recommends \
      build-essential pkg-config \
-     libxkbcommon-dev libwayland-dev libxcb1-dev libfontconfig1-dev libvulkan-dev \
-     xdg-utils fonts-noto-cjk
+     libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libxcb-xkb-dev \
+     libfontconfig1-dev libvulkan-dev xdg-utils fonts-noto-cjk
    ```
    （`xdg-utils` 用于验证 `xdg-open`；`fonts-noto-cjk` 用于验证 Fluent 简体中文渲染无缺字/豆腐块。）
+   > **`v0.3.1`（BL-071）Wayland + X11 系统依赖说明**：Linux 构建显式启用 `gpui_platform` 的 `wayland` + `x11` 特性后，会编译 `xkbcommon 0.8` 的 x11 绑定（`#[link(name = "xkbcommon-x11")]`）与 `x11rb` 的 XCB FFI（`#[link(name = "xcb")]`），因此 apt 列表必须包含 `libxkbcommon-x11-dev`（同时拉取 `libxcb-xkb-dev`）并保留 `libxkbcommon-dev`、`libxcb1-dev`；`.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 的 Linux apt 列表与本节保持同步。
 3. **WSLg 图形验收边界**：
    - WSL2 + WSLg 支持直接弹出 GPUI 窗口（Wayland/X11 + Vulkan/Mesa），用于实测窗口启动、看图/翻页、中文显示、XDG 目录（`~/.config`/`~/.local/share`/`~/.cache`/`~/.local/state/rookieview/logs`）与 `installer/linux/install-user.sh`。
    - **性能口径**：WSLg 经由虚拟 GPU/Mesa 桥接，帧率不代表物理机 Linux GPU；**不以 WSLg 帧率作为 T-06 60fps 否决门禁**，Linux 侧验收聚焦编译零警告、L0–L2 全绿与 WSLg 功能可用性。

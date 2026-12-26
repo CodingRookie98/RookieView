@@ -7,11 +7,14 @@ use std::time::Duration;
 
 use fluent_bundle::FluentValue;
 use gpui::{AsyncApp, ClipboardItem, Context, PathPromptOptions, WeakEntity, Window};
-use rv_core::{Command, ImageMetadata, ViewSnapshot};
+use rv_core::{Command, ImageMetadata, ViewSnapshot, ViewerSession};
 
-use super::ViewerShell;
+use super::{HostPlatform, ViewerShell, persist_config_for_session};
 use crate::i18n::Translator;
-use crate::ui_actions::{UiAction, UiModalKind};
+use crate::ui_actions::{
+    OSD_AUTO_DISMISS_DELAY, OsdDismissTransition, UiAction, UiModalKind, arm_osd_dismiss,
+    observe_osd_hint, take_osd_dismiss_deadline,
+};
 
 impl ViewerShell {
     pub(super) fn execute_ui_action(
@@ -39,11 +42,6 @@ impl ViewerShell {
             UiAction::OpenModal(modal) => {
                 if modal == UiModalKind::DeleteConfirm {
                     return;
-                }
-                if self.ui_state.active_modal == UiModalKind::FileNavigator
-                    && modal != UiModalKind::FileNavigator
-                {
-                    self.clear_thumbnail_strip(window, cx);
                 }
                 if self.ui_state.active_modal == UiModalKind::DeleteConfirm {
                     let _ = crate::delete_flow::cancel_delete_dialog(&mut self.ui_state);
@@ -73,10 +71,8 @@ impl ViewerShell {
                 } else if self.ui_state.active_modal == UiModalKind::WhatsNew {
                     self.dismiss_whats_new(cx);
                 } else if self.ui_state.active_modal != UiModalKind::None {
-                    if self.ui_state.active_modal == UiModalKind::FileNavigator {
-                        self.clear_thumbnail_strip(window, cx);
-                    }
                     self.ui_state.active_modal = UiModalKind::None;
+                    self.sync_modal_views(window, cx);
                     cx.notify();
                 }
             }
@@ -130,7 +126,7 @@ impl ViewerShell {
             UiAction::ConfirmFileNavJump => {
                 let idx = self.ui_state.file_nav_selected;
                 self.ui_state.active_modal = UiModalKind::None;
-                self.clear_thumbnail_strip(window, cx);
+                self.sync_modal_views(window, cx);
                 self.dispatch_command(Command::NavJump(idx), window, cx);
             }
             UiAction::CopyExifToClipboard => {
@@ -244,13 +240,7 @@ impl ViewerShell {
             self.ui_state.active_modal = UiModalKind::None;
         }
         let _ = self.session.dispatch(Command::DismissWhatsNew);
-        let version = self.version;
-        let mut next_cfg = self.session.config().clone();
-        if next_cfg.last_seen_version.as_deref() != Some(version) {
-            next_cfg.last_seen_version = Some(version.to_owned());
-            self.session.apply_config(next_cfg);
-            self.host.persist_config(self.session.config());
-        }
+        let _ = persist_last_seen_version(&mut self.session, self.version, self.host.as_ref());
         cx.notify();
     }
 
@@ -272,6 +262,71 @@ impl ViewerShell {
         })
         .detach();
     }
+
+    /// Arm or refresh the transient OSD auto-dismiss deadline after an explicit OSD trigger.
+    pub(super) fn refresh_osd_dismiss(&mut self, cx: &mut Context<Self>) {
+        let generation = arm_osd_dismiss(&mut self.osd_generation, &mut self.osd_dismiss_armed);
+        self.spawn_osd_dismiss_task(generation, cx);
+    }
+
+    /// Reconcile the OSD timer with the live hint: cancel stale clears and arm untracked hints.
+    pub(super) fn sync_osd_dismiss(&mut self, cx: &mut Context<Self>) {
+        let hint_present = self.session.snapshot().osd_hint.is_some();
+        match observe_osd_hint(
+            &mut self.osd_generation,
+            &mut self.osd_dismiss_armed,
+            hint_present,
+        ) {
+            OsdDismissTransition::Idle => {}
+            OsdDismissTransition::Arm(generation) => {
+                self.spawn_osd_dismiss_task(generation, cx);
+            }
+            OsdDismissTransition::Cancel => {
+                self.osd_dismiss_task = None;
+            }
+        }
+    }
+
+    fn spawn_osd_dismiss_task(&mut self, generation: u64, cx: &mut Context<Self>) {
+        let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(OSD_AUTO_DISMISS_DELAY).await;
+            let _ = this.update(cx, |view, cx| {
+                view.handle_osd_dismiss_deadline(generation, cx);
+            });
+        });
+        self.osd_dismiss_task = Some(task);
+    }
+
+    fn handle_osd_dismiss_deadline(&mut self, generation: u64, cx: &mut Context<Self>) {
+        let is_current = take_osd_dismiss_deadline(
+            &mut self.osd_generation,
+            &mut self.osd_dismiss_armed,
+            generation,
+        );
+        if !is_current {
+            return;
+        }
+        self.session.clear_osd_hint();
+        self.osd_dismiss_task = None;
+        cx.notify();
+    }
+}
+
+/// Record `last_seen_version` on the session and persist the disk-safe config when it changes.
+/// Returns `true` when the version changed and a persist was issued.
+pub fn persist_last_seen_version(
+    session: &mut ViewerSession,
+    version: &str,
+    host: &dyn HostPlatform,
+) -> bool {
+    let mut next_cfg = session.config().clone();
+    if next_cfg.last_seen_version.as_deref() == Some(version) {
+        return false;
+    }
+    next_cfg.last_seen_version = Some(version.to_owned());
+    session.apply_config(next_cfg);
+    persist_config_for_session(session, host);
+    true
 }
 
 #[allow(dead_code)]

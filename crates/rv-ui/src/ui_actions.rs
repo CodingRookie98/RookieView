@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::time::Duration;
 
 use rv_core::{Command, LoadState, UpdateInfo, UpdateNotes, ViewSnapshot};
 
@@ -183,4 +184,207 @@ pub enum UiAction {
     ConfirmDelete,
     /// Toggle the "Don't ask again" checkbox in the Recycle Bin confirmation dialog.
     ToggleDeleteDontAskAgain,
+}
+
+/// How long a transient OSD hint stays visible before auto-dismiss (matches UI toasts).
+pub(crate) const OSD_AUTO_DISMISS_DELAY: Duration = Duration::from_millis(2200);
+
+/// Pure transition outcome for the generation-guarded OSD auto-dismiss timer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OsdDismissTransition {
+    /// Timer state already matches the hint state.
+    Idle,
+    /// Arm or refresh the dismiss timer for this wrapped generation.
+    Arm(u64),
+    /// The hint is gone; drop any pending timer and invalidate older generations.
+    Cancel,
+}
+
+/// Arm or refresh the OSD auto-dismiss deadline for an explicit hint trigger.
+pub(crate) fn arm_osd_dismiss(generation: &mut u64, armed: &mut bool) -> u64 {
+    *generation = generation.wrapping_add(1);
+    *armed = true;
+    *generation
+}
+
+/// Reconcile the OSD timer with hint presence without extending an already armed deadline.
+pub(crate) fn observe_osd_hint(
+    generation: &mut u64,
+    armed: &mut bool,
+    hint_present: bool,
+) -> OsdDismissTransition {
+    match (hint_present, *armed) {
+        (true, false) => OsdDismissTransition::Arm(arm_osd_dismiss(generation, armed)),
+        (false, true) => {
+            *armed = false;
+            *generation = generation.wrapping_add(1);
+            OsdDismissTransition::Cancel
+        }
+        _ => OsdDismissTransition::Idle,
+    }
+}
+
+/// Consume a fired deadline; true only when it still matches the live armed generation.
+pub(crate) fn take_osd_dismiss_deadline(
+    generation: &mut u64,
+    armed: &mut bool,
+    deadline_generation: u64,
+) -> bool {
+    if *armed && *generation == deadline_generation {
+        *armed = false;
+        *generation = generation.wrapping_add(1);
+        true
+    } else {
+        false
+    }
+}
+
+/// Whether `cmd` writes `osd_hint` directly (without `Effect::ShowOsd`) and should refresh the timer.
+pub(crate) fn command_refreshes_osd(cmd: &Command) -> bool {
+    matches!(
+        cmd,
+        Command::SetReadingMode(_)
+            | Command::ToggleCoverSeparate
+            | Command::ViewZoomAt { .. }
+            | Command::ViewZoomFine { .. }
+            | Command::ViewZoomTo(_)
+            | Command::SlideshowStart { .. }
+            | Command::SlideshowStop
+            | Command::CopyToPhotoFolder(_)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rv_core::ReadingMode;
+
+    #[test]
+    fn osd_dismiss_timer_arms_refreshes_cancels_and_ignores_stale_generations() {
+        assert_eq!(OSD_AUTO_DISMISS_DELAY, Duration::from_millis(2200));
+        let mut generation = 0_u64;
+        let mut armed = false;
+        assert_eq!(
+            observe_osd_hint(&mut generation, &mut armed, false),
+            OsdDismissTransition::Idle
+        );
+        assert!(!armed);
+
+        let first = observe_osd_hint(&mut generation, &mut armed, true);
+        let OsdDismissTransition::Arm(first_generation) = first else {
+            panic!("visible hint must arm the timer, got {first:?}");
+        };
+        assert!(armed);
+        assert_eq!(first_generation, 1);
+
+        assert_eq!(
+            observe_osd_hint(&mut generation, &mut armed, true),
+            OsdDismissTransition::Idle,
+            "an already armed timer must not be extended by unrelated passes"
+        );
+
+        let refreshed = arm_osd_dismiss(&mut generation, &mut armed);
+        assert_eq!(refreshed, 2);
+        assert!(
+            !take_osd_dismiss_deadline(&mut generation, &mut armed, first_generation),
+            "stale generation must not clear the hint"
+        );
+        assert!(armed, "stale timer must not disarm the live deadline");
+        assert!(take_osd_dismiss_deadline(
+            &mut generation,
+            &mut armed,
+            refreshed
+        ));
+        assert!(!armed);
+        assert!(
+            !take_osd_dismiss_deadline(&mut generation, &mut armed, refreshed),
+            "a fired deadline must clear at most once"
+        );
+
+        let armed_generation = arm_osd_dismiss(&mut generation, &mut armed);
+        assert_eq!(
+            observe_osd_hint(&mut generation, &mut armed, false),
+            OsdDismissTransition::Cancel
+        );
+        assert!(!armed);
+        assert!(
+            !take_osd_dismiss_deadline(&mut generation, &mut armed, armed_generation),
+            "cancelled deadline cannot clear the hint"
+        );
+        assert_eq!(
+            observe_osd_hint(&mut generation, &mut armed, false),
+            OsdDismissTransition::Idle
+        );
+
+        let OsdDismissTransition::Arm(reconciled) =
+            observe_osd_hint(&mut generation, &mut armed, true)
+        else {
+            panic!("a hint introduced outside dispatch_command must arm the timer");
+        };
+        assert!(armed);
+        assert!(take_osd_dismiss_deadline(
+            &mut generation,
+            &mut armed,
+            reconciled
+        ));
+        assert!(generation > reconciled);
+    }
+
+    #[test]
+    fn osd_dismiss_generation_wraps_without_colliding_with_stale_timer() {
+        let mut generation = u64::MAX;
+        let mut armed = false;
+        let wrapped = arm_osd_dismiss(&mut generation, &mut armed);
+        assert_eq!(wrapped, 0);
+        assert!(!take_osd_dismiss_deadline(
+            &mut generation,
+            &mut armed,
+            u64::MAX
+        ));
+        assert!(take_osd_dismiss_deadline(&mut generation, &mut armed, 0));
+    }
+
+    #[test]
+    fn osd_refreshing_commands_cover_direct_hint_writers_only() {
+        for cmd in [
+            Command::SetReadingMode(ReadingMode::Single),
+            Command::ToggleCoverSeparate,
+            Command::ViewZoomAt {
+                notches: 1.0,
+                cursor_x: 0.0,
+                cursor_y: 0.0,
+            },
+            Command::ViewZoomFine {
+                delta_pct: 1,
+                cursor_x: 0.0,
+                cursor_y: 0.0,
+            },
+            Command::ViewZoomTo(2.0),
+            Command::SlideshowStart { interval_secs: 2 },
+            Command::SlideshowStop,
+            Command::CopyToPhotoFolder(1),
+        ] {
+            assert!(
+                command_refreshes_osd(&cmd),
+                "expected {cmd:?} to refresh the OSD timer"
+            );
+        }
+        for cmd in [
+            Command::ViewFit,
+            Command::ViewActualSize,
+            Command::NavNext,
+            Command::NavLast,
+            Command::SlideshowTick,
+            Command::ToggleFixZoomLevel,
+            Command::CycleColorManagementMode,
+            Command::MoveToPhotoFolder(1),
+            Command::RotateCw,
+            Command::CloseOverlays,
+        ] {
+            assert!(
+                !command_refreshes_osd(&cmd),
+                "expected {cmd:?} to rely on Effect::ShowOsd or leave the hint untouched"
+            );
+        }
+    }
 }

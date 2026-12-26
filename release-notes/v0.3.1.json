@@ -1,0 +1,38 @@
+{
+  "version": "0.3.1",
+  "published_at": "2026-12-26T00:00:00Z",
+  "en": {
+    "added": [
+      "Linux builds now ship with the Wayland and X11 window backends enabled (gpui_platform features wayland and x11), restoring a real desktop window instead of running headless (BL-071). Cargo.lock, CI/Release Linux apt dependencies (libxkbcommon-x11-dev, libxcb-xkb-dev) and the engineering playbook were updated accordingly."
+    ],
+    "changed": [
+      "Bumped workspace and Windows installer version from 0.3.0 to 0.3.1.",
+      "Clarified the XDG cache contract: decoding, thumbnail and GPU tile caches remain memory-only, and AppPaths.cache_dir is reserved for future disk caching and is not created at runtime. ADR-0006, the installation guide and verification-policy K2 now document the same semantics; only GPU driver caches (such as Mesa shader caches) may appear under the XDG cache directory.",
+      "Updated third-party license texts and Third-Party Notices for the Linux Wayland/X11 dependency additions (57 newly resolved crates across the lockfile, 0 removed, 0 existing crate version bumps, no new tokio).",
+      "Corrected the v030_perf_gate comment to say up to four 20-sample rounds, matching TimingGate::rounds() == 4; the strict quiet-GPU timing gate remains opt-in (#[ignore]) and tracked in the backlog."
+    ],
+    "fixed": [
+      "Fixed a modal re-entrancy crash (BL-070): closing the File Navigator, confirming a jump from it, or opening a modal while it was still updating could panic the main thread. All four lazy dialogs now defer non-local actions to the parent, and modal close/open/confirm paths perform a single synchronized teardown that releases the File Navigator entity and thumbnail caches safely.",
+      "Fixed transient on-screen hints never dismissing (BL-073): ICC mode, Fix zoom level, reading mode, slideshow and photo-folder hints now auto-dismiss after about 2.2 seconds with a generation-guarded timer. Repeated triggers refresh the timer, cleared hints cancel it, and stale deadlines cannot dismiss newer hints.",
+      "Fixed temporary --profile=classic|default overrides leaking into config.json (BL-066): update-check metadata, What's New dismissal / last_seen_version and other settings saves now write the persistence projection, which restores on-disk baseline values for unedited profile-controlled fields (input_profile, esc_action, nav_boundary) while live sessions keep CLI-effective values. Explicit changes made in Settings still persist, even when they match the CLI override value.",
+      "Fixed Linux uninstall leaving an empty mimeinfo.cache (BL-074): when no other .desktop entry remains in the applications directory, install-user.sh --uninstall now removes the stale mimeinfo.cache and removes an empty applications directory instead of regenerating an empty [MIME Cache] stub; directories shared with other applications still refresh the desktop database. --dry-run previews the same actions."
+    ]
+  },
+  "zh-CN": {
+    "added": [
+      "Linux 构建现正式启用 Wayland 与 X11 窗口后端（gpui_platform 特性 wayland 与 x11），恢复真实桌面窗口而不再无窗口运行（BL-071）；同步更新 Cargo.lock、CI/Release 的 Linux apt 依赖（libxkbcommon-x11-dev、libxcb-xkb-dev）与工程手册。"
+    ],
+    "changed": [
+      "工作区与 Windows 安装器版本由 0.3.0 升至 0.3.1。",
+      "明确 XDG 缓存契约：解码、缩略图与 GPU tile 缓存保持纯内存，AppPaths.cache_dir 仅作为预留的未来磁盘缓存路径且运行期不创建；ADR-0006、安装指南与 verification-policy K2 已统一口径（XDG 缓存目录下可能仅出现 Mesa 着色器等 GPU 驱动自维护缓存）。",
+      "更新第三方许可文本与 Third-Party Notices，纳入 Linux Wayland/X11 新增依赖（锁定清单新增 57 个 crate，移除 0 个，现有 crate 版本 0 变更，无新增 tokio）。",
+      "修正 v030_perf_gate 注释为最多四轮 20 样本，与 TimingGate::rounds() == 4 一致；严格静默 GPU 计时门禁仍保持 #[ignore] 并继续在 Backlog 追踪。"
+    ],
+    "fixed": [
+      "修复弹窗重入崩溃（BL-070）：在文件导航器仍处于更新中时关闭它、确认跳转或打开其他弹窗可能导致主线程 panic。四个懒加载弹窗现将非本地动作异步转发给父级，关闭/打开/确认路径统一执行单次同步清理，安全释放文件导航器实体与缩略图缓存。",
+      "修复短时屏幕提示（OSD）不自动消退（BL-073）：ICC 模式、固定缩放级别、阅读模式、幻灯片与照片文件夹提示现通过带代际保护的约 2.2 秒计时器自动消失；重复触发会刷新计时器，清空提示会取消计时器，过期截止时间不会误清更新的提示。",
+      "修复临时 --profile=classic|default 覆盖泄漏到 config.json（BL-066）：更新检查元数据、关闭 What's New / last_seen_version 及其他设置保存现在写入持久化投影——未编辑的 profile 字段（input_profile、esc_action、nav_boundary）恢复磁盘基线值，实时会话仍保留 CLI 生效值；在设置中显式修改仍会持久化（即使所选值与 CLI 覆盖值相同）。",
+      "修复 Linux 卸载残留空 mimeinfo.cache（BL-074）：当 applications 目录中不再存在其他 .desktop 条目时，install-user.sh --uninstall 现移除过期的 mimeinfo.cache 并删除已空的 applications 目录，不再重新生成空 [MIME Cache] 存根；仍与其他应用共享时照常刷新桌面数据库。--dry-run 预览同样动作。"
+    ]
+  }
+}

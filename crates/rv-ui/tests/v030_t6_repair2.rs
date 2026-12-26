@@ -2,13 +2,16 @@
 //! v0.3.0 round-2 repair headless contracts: Settings child action forwarding.
 
 const SETTINGS_VIEW: &str = include_str!("../src/dialogs/settings_view.rs");
+const MODAL_CONTROLS: &str = include_str!("../src/dialogs/modal_controls.rs");
 const SHELL_ACTIONS: &str = include_str!("../src/shell_actions.rs");
 
 #[test]
 fn settings_child_forwards_state_actions_to_parent_and_host_mirrors_ui_state() {
     assert!(
-        SETTINGS_VIEW.contains("shell.handle_ui_action(action, window, parent_cx)"),
-        "SettingsModalView must forward actions to the parent host"
+        SETTINGS_VIEW.contains("forward_action_to_parent(self.parent.clone(), action, window, cx)")
+            && MODAL_CONTROLS.contains("window.defer(cx, move |window, cx| {")
+            && MODAL_CONTROLS.contains("shell.handle_ui_action(action, window, parent_cx)"),
+        "SettingsModalView must forward actions to the parent host through the deferred helper"
     );
     assert!(
         SETTINGS_VIEW.contains("mirror_settings_state_to_ui_state("),

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::cli_overrides::CliConfigOverrides;
 use crate::command::{Command, Effect};
 use crate::effects::ImageAdjustments;
 use crate::metadata::ImageMetadata;
@@ -74,6 +75,7 @@ pub struct ViewerSession {
     image_adjustments: ImageAdjustments,
     next_load_id: LoadId,
     config: AppConfig,
+    cli_overrides: Option<CliConfigOverrides>,
     emit_metadata_on_load: bool,
     reading_mode: ReadingMode,
     sort_order: SortOrder,
@@ -105,6 +107,7 @@ impl ViewerSession {
                 nav_boundary: NavBoundaryPolicy::Wrap,
                 ..AppConfig::default()
             },
+            cli_overrides: None,
             emit_metadata_on_load: false,
             reading_mode: ReadingMode::default(),
             sort_order: SortOrder::default(),
@@ -149,15 +152,31 @@ impl ViewerSession {
     }
 
     /// Update the active [`NavBoundaryPolicy`].
+    ///
+    /// Equivalent to an explicit user choice: it also releases the `nav_boundary` CLI
+    /// `--profile` override mask so the value persists.
     pub fn set_nav_boundary_policy(&mut self, policy: NavBoundaryPolicy) {
         self.config.nav_boundary = policy;
+        if let Some(overrides) = &mut self.cli_overrides {
+            overrides.clear_nav_boundary();
+        }
     }
 
     /// Replace the active [`AppConfig`] and enable v0.1.0 metadata extraction on load.
+    ///
+    /// While a temporary CLI `--profile` override is active, profile fields that are still
+    /// masked keep their current effective (CLI-overridden) values. UI flows that re-apply a
+    /// copy of the live config for unrelated updates (update-check metadata,
+    /// `last_seen_version`, ...) therefore never erase the live override or release its mask;
+    /// only explicit `SetInputProfile` / `SetEscAction` / `SetNavBoundary` choices do.
     pub fn apply_config(&mut self, config: AppConfig) {
-        let grouping_changed = self.config.group_paired_files != config.group_paired_files
-            || self.config.grouping_preference != config.grouping_preference;
-        self.config = config;
+        let mut next = config;
+        if let Some(overrides) = &self.cli_overrides {
+            overrides.keep_active_live_values(&mut next, &self.config);
+        }
+        let grouping_changed = self.config.group_paired_files != next.group_paired_files
+            || self.config.grouping_preference != next.grouping_preference;
+        self.config = next;
         self.emit_metadata_on_load = true;
         if grouping_changed && self.source_files.is_some() {
             let anchor = self.current_path();
@@ -423,14 +442,23 @@ impl ViewerSession {
             }
             Command::SetInputProfile(profile) => {
                 self.config.input_profile = profile;
+                if let Some(overrides) = &mut self.cli_overrides {
+                    overrides.clear_input_profile();
+                }
                 vec![Effect::PersistConfig]
             }
             Command::SetEscAction(action) => {
                 self.config.esc_action = action;
+                if let Some(overrides) = &mut self.cli_overrides {
+                    overrides.clear_esc_action();
+                }
                 vec![Effect::PersistConfig]
             }
             Command::SetNavBoundary(policy) => {
                 self.config.nav_boundary = policy;
+                if let Some(overrides) = &mut self.cli_overrides {
+                    overrides.clear_nav_boundary();
+                }
                 vec![Effect::PersistConfig]
             }
             Command::SetDebugLog(enabled) => {

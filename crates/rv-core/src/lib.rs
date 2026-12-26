@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! rv-core — UI-independent domain models, navigation, viewport math, transform state, and ports.
 
+pub mod cli_overrides;
 pub mod color;
 pub mod command;
 pub mod delete;
@@ -19,6 +20,7 @@ pub mod transform;
 pub mod update;
 pub mod viewport;
 
+pub use cli_overrides::CliConfigOverrides;
 pub use color::{
     ColorInfo, ColorManagementMode, ColorPrimaries, HdrMetadata, MAX_ICC_PROFILE_BYTES,
     PixelBuffer, ToneMapOperator, TransferFunction, half_to_f32, rgba16f_to_rgba8_sdr,

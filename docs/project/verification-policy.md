@@ -71,7 +71,7 @@
   2. 完成后向 Windows 侧回传**「验收报告 + 修复与验收范围声明」**（含分支/SHA、改动文件、Linux 重跑结果及建议 Windows 侧复跑范围），由 Windows 侧 Lead 做 Zero-Trust 复核后合入 `main`。
 - **核对项**：
   - `K1` **Linux 工具链与全量无头门禁**：WSL2 原生 ext4 工作区跑通 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`、`cargo test --workspace`、`cargo build --release -p rv-app --locked` 全部 Exit 0。
-  - `K2` **XDG 路径与用户安装脚本**：验证 `installer/linux/install-user.sh --install` / `--uninstall`、配置/数据/缓存/日志准确落盘于 `$XDG_CONFIG_HOME` / `$XDG_DATA_HOME` / `$XDG_CACHE_HOME` / `$XDG_STATE_HOME/rookieview/logs`（便携模式落 `<exe_dir>/data/`）。
+  - `K2` **XDG 路径与用户安装脚本**：验证 `installer/linux/install-user.sh --install` / `--uninstall`（含 `--dry-run` 只读预览）、配置/数据/日志准确落盘于 `$XDG_CONFIG_HOME/rookieview` / `$XDG_DATA_HOME/rookieview` / `$XDG_STATE_HOME/rookieview/logs`（便携模式落 `<exe_dir>/data/` 与 `<exe_dir>/data/logs/`）。**缓存口径（`v0.3.1` 起，BL-072）**：`AppPaths.cache_dir` 是**预留的未来磁盘缓存路径**（安装态 `$XDG_CACHE_HOME/rookieview`，便携态 `<exe_dir>/data`），当前解码/缩略图/GPU tile 缓存均为**进程内存缓存**，运行期不得创建该目录或写入任何应用缓存文件；K2 须校验 `AppPaths.cache_dir` 路径解析结果正确（安装/便携/XDG 三态），并确认启动与基本使用后 `cache_dir` 及 XDG 配置/数据/状态目录下**零非预期写入**（预期写入仅 `config.json`、`bookmarks.json`、`logs/`；GPU 驱动如 Mesa 自行维护的着色器缓存不计入 RookieView 应用缓存）。卸载（BL-074）：若 `$XDG_DATA_HOME/applications` 中已无其他 `*.desktop` 条目，须无残留 `mimeinfo.cache`（含空 `[MIME Cache]` 存根）与空 `applications` 目录；若仍有其他应用 `.desktop`，则共享桌面数据库照常刷新。
   - `K3` **WSLg 基础 GUI 冒烟**：在 WSLg 下启动 `rookieview` 打开测试图，验证窗口正常渲染、翻页/缩放不崩溃、`English ↔ 简体中文` 无缺字豆腐块、`xdg-open` 打开日志目录可用（**不以 WSLg 虚拟 GPU 帧率作 T-06 60fps 否决门禁**）。
 
 ### L. HDR 显示与色彩专项前置确认门禁（HDR Pre-Flight Gate — 强制硬停）

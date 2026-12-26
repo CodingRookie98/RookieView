@@ -234,13 +234,8 @@ impl ViewerShell {
         }
     }
 
-    /// Drop cached filmstrip frames, the child poll task, and recycled GPU handles.
-    pub(super) fn clear_thumbnail_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(view) = self.file_navigator_modal.as_ref() {
-            view.update(cx, |view, child_cx| {
-                view.clear_thumbnail_state(window, child_cx);
-            });
-        }
+    /// Drop host-side mirrors of the filmstrip thumbnail cache.
+    pub(super) fn clear_host_thumbnail_state(&mut self) {
         self.ui_state.thumbnail_frames.clear();
         self.ui_state.thumbnail_failures.clear();
         self.ui_state.thumbnail_pool_attached = self.media.thumbnail_pool.is_some();
@@ -250,6 +245,7 @@ impl ViewerShell {
     pub(super) fn sync_resource_lifecycle(&mut self, cx: &mut Context<Self>) {
         self.sync_prefetch_cache_scope();
         self.sync_thumbnail_idle_timer(cx);
+        self.sync_osd_dismiss(cx);
     }
 
     /// Clear prefetched neighbors when the directory changes or the viewer enters Empty.

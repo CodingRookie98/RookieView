@@ -1,4 +1,4 @@
-﻿; SPDX-License-Identifier: GPL-3.0-only
+; SPDX-License-Identifier: GPL-3.0-only
 ; RookieView Windows Installer Script (Inno Setup 6)
 ; Per-User (no UAC) by default; Per-Machine optional via dialog.
 ; Intentionally DOES NOT create portable.flag so installed and portable copies coexist cleanly.
@@ -7,7 +7,7 @@
 ; (read-only queries only: Microsoft HEIF WIC CLSID probe and updater InstallLocation lookup).
 
 #ifndef AppVersion
-#define AppVersion "0.3.0"
+#define AppVersion "0.3.1"
 #endif
 
 #ifndef RepoRoot

@@ -51,9 +51,9 @@ use crate::input::InputRouter;
 use crate::presenter::{GpuiFramePresenter, SurfaceRenderRequest, physical_viewport_size};
 use crate::theme::{ThemePalette, is_dark_appearance};
 use crate::title::format_window_title_localized;
-use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
+use crate::ui_actions::{ShellUiState, UiAction, UiModalKind, command_refreshes_osd};
 
-pub use shell_actions::open_map_url;
+pub use shell_actions::{open_map_url, persist_last_seen_version};
 use shell_effects::{
     ActiveAnimation, DecodeTargetSlot, SurfaceRenderKey, decode_slot_for_id, format_has_alpha,
     format_image_error_for_log, open_path_in_session, rotate_180, rv_timing_enabled,
@@ -65,6 +65,7 @@ pub use shell_effects::{
     UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig, redact_path_for_log,
 };
 use shell_thumbnails::{PrefetchCacheScope, ThumbnailIdleTracker};
+pub use shell_update_runtime::apply_update_check_persistence;
 
 /// Failure surfaced by [`HostPlatform::move_file`] so the shell can choose the matching toast.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,6 +170,9 @@ pub struct ViewerShell {
     on_first_frame: Option<Rc<dyn Fn()>>,
     pub(crate) ui_state: ShellUiState,
     last_title: String,
+    osd_generation: u64,
+    osd_dismiss_armed: bool,
+    osd_dismiss_task: Option<Task<()>>,
     focus_handle: FocusHandle,
 }
 
@@ -266,6 +270,9 @@ impl ViewerShell {
             on_first_frame,
             ui_state,
             last_title: String::new(),
+            osd_generation: 0,
+            osd_dismiss_armed: false,
+            osd_dismiss_task: None,
             focus_handle: cx.focus_handle(),
         };
 
@@ -453,6 +460,7 @@ impl ViewerShell {
         );
         let is_input_config_change =
             matches!(cmd, Command::SetInputProfile(_) | Command::SetEscAction(_));
+        let osd_refresh_command = command_refreshes_osd(&cmd);
         let effects = self.session.dispatch(cmd);
         if is_language_change {
             self.translator = Translator::from_preference(&self.session.config().language);
@@ -508,6 +516,11 @@ impl ViewerShell {
             cx.notify();
         }
 
+        if osd_refresh_command && self.session.snapshot().osd_hint.is_some() {
+            self.refresh_osd_dismiss(cx);
+        } else {
+            self.sync_osd_dismiss(cx);
+        }
         self.sync_title_if_changed(window);
     }
 
@@ -573,7 +586,10 @@ impl ViewerShell {
                 Effect::PersistBookmarks => {
                     self.host.persist_bookmarks(self.session.bookmarks());
                 }
-                Effect::ShowOsd(_) => cx.notify(),
+                Effect::ShowOsd(_) => {
+                    self.refresh_osd_dismiss(cx);
+                    cx.notify();
+                }
                 Effect::SetAlwaysOnTop(on_top) => {
                     if let Some(win) = window.as_deref_mut() {
                         self.host.set_always_on_top(win, on_top);
@@ -590,7 +606,7 @@ impl ViewerShell {
                     self.move_file_to_dest_dir(&src, &dest_dir, window.as_deref_mut(), cx);
                 }
                 Effect::PersistConfig => {
-                    self.host.persist_config(self.session.config());
+                    persist_config_for_session(&self.session, self.host.as_ref());
                 }
                 Effect::DeleteCurrent { path, mode } => {
                     self.handle_delete_effect(path, mode, window.as_deref_mut(), cx);
@@ -653,4 +669,9 @@ impl ViewerShell {
             cx,
         )
     }
+}
+
+/// Persist only the configuration that is safe for disk (temporary CLI profile overrides excluded).
+pub fn persist_config_for_session(session: &ViewerSession, host: &dyn HostPlatform) {
+    host.persist_config(&session.config_for_persistence());
 }

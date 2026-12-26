@@ -85,6 +85,29 @@ refresh_desktop_db() {
   fi
 }
 
+cleanup_desktop_db_after_uninstall() {
+  local entry
+  for entry in "${APPS_DIR}"/*.desktop; do
+    # In --dry-run mode rookieview.desktop is still present, so exclude the entry being
+    # uninstalled when deciding whether other applications share this directory.
+    if [[ "${entry}" == "${APPS_DIR}/rookieview.desktop" ]]; then
+      continue
+    fi
+    if [[ -e "${entry}" || -L "${entry}" ]]; then
+      refresh_desktop_db
+      return
+    fi
+  done
+  # No desktop entries remain: update-desktop-database would only recreate an empty
+  # `[MIME Cache]` stub. Drop the stale shared cache and the now-unused directory instead.
+  if [[ -f "${APPS_DIR}/mimeinfo.cache" ]]; then
+    run_cmd rm -f "${APPS_DIR}/mimeinfo.cache"
+  fi
+  if [[ -d "${APPS_DIR}" ]]; then
+    run_cmd rmdir "${APPS_DIR}" 2>/dev/null || true
+  fi
+}
+
 if [[ "${ACTION}" == "uninstall" ]]; then
   run_cmd rm -f \
     "${BIN_DIR}/rookieview" \
@@ -96,7 +119,7 @@ if [[ "${ACTION}" == "uninstall" ]]; then
   if [[ -d "${LICENSES_DIR}" ]]; then
     run_cmd rm -rf "${LICENSES_DIR}"
   fi
-  refresh_desktop_db
+  cleanup_desktop_db_after_uninstall
   echo "RookieView uninstalled from ${BIN_DIR} and ${DATA_HOME}."
   echo "Only the binary, desktop entry, AppStream metainfo, hicolor icons, and installed docs/licenses were removed."
   echo "User data directories are preserved by default:"

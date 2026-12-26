@@ -8,9 +8,9 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
 use gpui::{AsyncApp, Context, WeakEntity};
-use rv_core::{UpdateCheckOutcome, UpdateDownloadProgress, UpdateInfo, UpdateState};
+use rv_core::{UpdateCheckOutcome, UpdateDownloadProgress, UpdateInfo, UpdateState, ViewerSession};
 
-use super::ViewerShell;
+use super::{HostPlatform, ViewerShell, persist_config_for_session};
 use crate::shell::{UpdateDownloadEvent, UpdateDownloadHandle};
 
 impl ViewerShell {
@@ -57,14 +57,7 @@ impl ViewerShell {
         outcome: UpdateCheckOutcome,
         cx: &mut Context<Self>,
     ) {
-        if outcome.attempted {
-            let mut next_cfg = self.session.config().clone();
-            next_cfg.last_update_check_unix_secs = outcome.checked_at_unix_secs;
-            next_cfg.update_fail_count = outcome.next_fail_count;
-            next_cfg.update_backoff_until_unix_secs = outcome.next_backoff_until_unix_secs;
-            self.session.apply_config(next_cfg);
-            self.host.persist_config(self.session.config());
-        }
+        let _ = apply_update_check_persistence(&mut self.session, &outcome, self.host.as_ref());
         let current_state = self.session.snapshot().update.state.clone();
         if matches!(
             current_state,
@@ -355,4 +348,23 @@ impl ViewerShell {
             _ => false,
         }
     }
+}
+
+/// Apply update-check bookkeeping to the session and persist the disk-safe config.
+/// Returns `true` when the outcome attempted a check and was persisted.
+pub fn apply_update_check_persistence(
+    session: &mut ViewerSession,
+    outcome: &UpdateCheckOutcome,
+    host: &dyn HostPlatform,
+) -> bool {
+    if !outcome.attempted {
+        return false;
+    }
+    let mut next_cfg = session.config().clone();
+    next_cfg.last_update_check_unix_secs = outcome.checked_at_unix_secs;
+    next_cfg.update_fail_count = outcome.next_fail_count;
+    next_cfg.update_backoff_until_unix_secs = outcome.next_backoff_until_unix_secs;
+    session.apply_config(next_cfg);
+    persist_config_for_session(session, host);
+    true
 }
