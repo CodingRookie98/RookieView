@@ -6,8 +6,13 @@
 //! Non-Windows platforms return Unsupported without linking any extra system library, so
 //! callers transparently fall back to sRGB.
 
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::path::Path;
+#[cfg(any(windows, test))]
+use std::path::PathBuf;
+use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::Mutex;
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
 use rv_core::MAX_ICC_PROFILE_BYTES;
@@ -203,6 +208,7 @@ fn validate_monitor_icc_bytes(bytes: Vec<u8>, redacted_path: Option<String>) -> 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg(any(windows, test))]
 pub(crate) enum MonitorIccPathQuery {
+    #[cfg(windows)]
     Found(PathBuf),
     Missing,
 }
@@ -308,30 +314,39 @@ pub fn probe_active_monitor_icc() -> MonitorIccProfile {
 #[cfg(any(windows, test))]
 fn probe_with(query: impl FnOnce() -> MonitorIccPathQuery) -> MonitorIccProfile {
     match query() {
+        #[cfg(windows)]
         MonitorIccPathQuery::Found(path) => load_monitor_icc_file(&path),
         MonitorIccPathQuery::Missing => MonitorIccProfile::unavailable(MonitorIccState::Missing),
     }
 }
 
+#[cfg(windows)]
 pub struct MonitorIccCache {
     inner: Mutex<MonitorIccCacheState>,
     refresh_interval: Duration,
-    #[cfg(windows)]
     query: Arc<dyn Fn() -> MonitorIccPathQuery + Send + Sync>,
 }
 
+/// Non-Windows fallback: no OS monitor ICC lookup or cache state is needed.
+#[cfg(not(windows))]
+#[derive(Default)]
+pub struct MonitorIccCache {
+    _private: (),
+}
+
+#[cfg(windows)]
 #[derive(Debug, Default)]
 struct MonitorIccCacheState {
     last_query: Option<Instant>,
     profile: Option<MonitorIccProfile>,
 }
 
+#[cfg(windows)]
 impl Default for MonitorIccCache {
     fn default() -> Self {
         Self {
             inner: Mutex::new(MonitorIccCacheState::default()),
             refresh_interval: Duration::from_secs(2),
-            #[cfg(windows)]
             query: Arc::new(query_active_monitor_icc_path),
         }
     }
@@ -400,8 +415,6 @@ impl MonitorIccCache {
 
     #[cfg(not(windows))]
     fn current_for_platform(&self) -> MonitorIccProfile {
-        // Keep the cache field constructed/used on non-Windows without OS calls.
-        let _ = &self.inner;
         MonitorIccProfile::unavailable(MonitorIccState::Unsupported)
     }
 }
