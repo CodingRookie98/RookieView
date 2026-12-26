@@ -1,7 +1,7 @@
 # v0.3.1 验收记录（缺陷修复版：BL-070 / BL-071 / BL-066 + BL-073 / BL-072 / BL-074 / BL-069 注释）
 
-> **验收日期**：2026-12-26 · **基线提交**：`91bf516`（已完成 Windows Tier 0、Windows Tier 1 实机 CUA、WSL2 `0.3.1` 复验与独立 R1 红队审查；**尚未创建 git tag、未 push、未触发 GitHub Release**）
-> **发布状态**：**待用户确认后打 tag 触发发布**（v0.3.1 版本号、双语发布说明、第三方许可文本/Notices、Backlog 与本文档已全部闭环）。
+> **验收日期**：2026-12-26 · **验收基线**：`91bf516`（已完成 Windows Tier 0、Windows Tier 1 实机 CUA、WSL2 `0.3.1` 复验与独立 R1 红队审查） · **发布提交**：`ca94ec3`（`fix(release): prepare v0.3.1 maintenance release (BL-070/071/066/073/072/074)`，`main`）
+> **发布状态**：**已正式发布（Released）** — `main @ ca94ec3` 已推送，annotated tag `v0.3.1`（tag 对象 `8edb18acb2f23c255c02a2eb788efd1604991b2e` → `ca94ec3`）已推送；GitHub Actions CI run [`51964313058`](https://github.com/CodingRookie98/RookieView/actions/runs/51964313058) 与 Release run [`51966042225`](https://github.com/CodingRookie98/RookieView/actions/runs/51966042225) 全绿；[`v0.3.1`](https://github.com/CodingRookie98/RookieView/releases/tag/v0.3.1) 与滚动签名更新清单 `update-manifest` 已上线并核验，详见 §8。
 > **结论摘要**：Windows Tier 0 最终 `local-check.ps1` **exit 0**（76 个 test-result 块 / 0 failed，release 4m33s）与 `cargo deny --locked check` 四项 ok；Windows Tier 1 实机 CUA GUI 点检 **3 PASS / 0 FAIL / 0 BLOCKED**（`CUA-VER-01`、`CUA-BL070-01`、`CUA-BL073-01`）+ 便携实机 `BL-066` 防污染验证 **PASS**；WSL2 `ubuntu_dev` `0.3.1` 最终树增量复验全绿（`wayland`+`x11` 编入、`rv-app` 161/161 PASS、release `--version` = `RookieView 0.3.1`），叠加 `K2`/`K3`（Wayland `xdg_toplevel` + X11 窗口与 Esc 退出）实测通过；独立 R1 红队复核 **PASS（0 P0/P1 阻断）**；3 项低优后续已登记 `BL-075` / `BL-076` / `BL-077`。
 
 ---
@@ -73,11 +73,11 @@
 
 ---
 
-## 5. 未执行项 / 待最终确认（不得视为已验证）
+## 5. 覆盖边界与未执行项（不得视为已验证）
 
 1. **Windows Tier 1 实机复测（已完成，见 §7）与剩余边界** — `CUA-VER-01`、`CUA-BL070-01`（6 项素材 × / Cancel / Open 跳转）、`CUA-BL073-01`（`Ctrl+Shift+I` & `Ctrl+K` 3.5s 后消退）与便携实机 `BL-066` 均已 PASS；3000 项超大目录场景本轮未另行重跑（虚拟滚动逻辑未改动，且 `BL-070` 根因为弹窗转发重入，与目录条目数无关）。
 2. **WSL2 `0.3.1` 最终树复验（已完成，见 §7）** — 最终 `0.3.1` 树在 WSL2 原生 ext4 复跑 `cargo tree`（`wayland`+`x11`）、`cargo check --workspace --all-targets --locked`、`cargo test -p rv-app --locked`（161/161 PASS）、`cargo build --release -p rv-app --locked` 与 `./target/release/rookieview --version`（`RookieView 0.3.1`）全部 Exit 0；`K2`/`K3` 实机交互由 T5 同代码树覆盖，未在版本升至 0.3.1 后重复运行。
-3. **发布产物打包与发版动作：待用户放行** — 尚未执行 `git push`、`git tag v0.3.1`、本地 `package-win.ps1` / Inno 打包或 GitHub Release 发布流水线。
+3. **发布产物打包与发版动作：已执行并核验** — 已执行 `git push origin main`（`ca94ec3`）、`git tag -a v0.3.1 ca94ec3` 并推送 tag、GitHub Actions Release 流水线（run `51966042225`）；官方资产由 Release workflow 在干净 runner 上构建并发布，哈希与验收记录见 §8。未在本地另行执行 `package-win.ps1` / Inno 打包（以 CI Release 产物为准）。
 4. **许可文件缓存缺口** — 生成器报告 24 个 crate 在本地 registry 缓存中无许可文件（旧版 17 个 → 新版 24 个，+7，其中含新解析的 Linux crate），按既有行为在 `THIRD_PARTY_LICENSES.txt` 标记 `NO-LOCAL-FILE-FOUND` 并保留 SPDX 索引，未阻断生成（沿用既往处理口径）。
 
 ---
@@ -106,3 +106,19 @@
 - Windows 11 宿主：rustc/cargo 1.100.1，cargo-deny 0.22.3，NASM 2.16.03，与既有 `local-check.ps1` 工具链一致；T5/T7 的临时批处理与日志仅位于 gitignored `target/`。
 - WSL2 `ubuntu_dev`：原生 ext4 工作区，系统库 `xkbcommon`/`xkbcommon-x11`/`wayland-client`/`fontconfig`/`xcb`/`xkb`/`vulkan` 的 pkg-config 版本均已核验；未在 `/mnt/d` 共享 `target/` 构建。
 - 进程与临时目录：WSL 临时脚本/证据根目录与 `/tmp/t5-*` 已清理；`pgrep -a rookieview` 为空；Windows 无残留 `rookieview`/`cargo` 进程。`git diff --check` 对源码/文档/清单无空白问题；重新生成的 `THIRD_PARTY_LICENSES.txt` 中原样保留的上游许可文本自带行尾空白（如 Apache-2.0 / MPL-2.0 原文），生成器按原文输出，未做手工裁剪。
+
+---
+
+## 8. GitHub Actions CI / Release 与正式发布核验（2026-12-26）
+
+- **授权与推送**：2026-12-26 用户明确放行发布流程。`git push origin main` 将 `91bf516..ca94ec3` 推至 `origin/main`（HEAD `ca94ec3ed901426f983322396cbb4a76a7308e6c`，`fix(release): prepare v0.3.1 maintenance release (BL-070/071/066/073/072/074)`；发布前 `git status -s` 仅未跟踪 `.agent-teams/`，零脏跟踪文件）。
+- **CI 流水线（`main @ ca94ec3`，run [`51964313058`](https://github.com/CodingRookie98/RookieView/actions/runs/51964313058)）**：**全绿 success**（创建 `2026-12-26T14:55:19Z`，结束 `15:09:30Z`）：`License & Advisory Gate`（`14:55:41Z` 成功，15s）、`Windows x64`（`15:09:30Z` 成功）、`Linux x64`（`15:05:55Z` 成功，覆盖 `wayland` + `x11` 后端与新 apt 依赖 `libxkbcommon-x11-dev` / `libxcb-xkb-dev`）全部 success。
+- **Release 流水线（tag `v0.3.1 @ ca94ec3`，run [`51966042225`](https://github.com/CodingRookie98/RookieView/actions/runs/51966042225)）**：**全绿 success**（创建 `2026-12-26T15:10:01Z`，结束 `15:31:48Z`）：`Windows x64 release artifacts`（`15:31:21Z` 成功）、`Linux x64 release tarball`（`15:25:04Z` 成功）、`Publish GitHub release and rolling update manifest`（`15:31:48Z` 成功）全部 success。
+- **GitHub Release**：[`v0.3.1`](https://github.com/CodingRookie98/RookieView/releases/tag/v0.3.1)，`publishedAt = 2026-12-26T15:31:42Z`，`isDraft=false`、`isPrerelease=false`，经 GitHub `releases/latest` 确认 `v0.3.1` 为当前 latest。官方 5 项资产与 `SHA256SUMS.txt` 一致，且与 GitHub API `digest` / `size` 逐项一致：
+  - `RookieView-v0.3.1-win-x64.zip`（17,139,348 B）：`20a1ee4de4060b825df68b9786aa5db942a3ff8a8ce3a3842a9a37fb11187e70`
+  - `RookieView-v0.3.1-win-x64-setup.exe`（13,112,897 B）：`fa7f5cc3d1dad339594cd38d24867ab07a27f4d375ed1a9772ab55314f4a7cd1`
+  - `RookieView-v0.3.1-linux-x64.tar.gz`（21,544,423 B）：`7b68f6ef18c619db29d5707e12220e177c050c9eb2cec7c0abed85458303ee91`
+  - `LibRaw-0.22.3.tar.gz`（612,705 B）：`7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c`（与 `native/THIRD_PARTY_NATIVE.json` 的 `source_sha256` 一致）
+  - `SHA256SUMS.txt`（386 B）：`31775f6cdc20476f9854342d959a85a415e8b6526873ae2eb71b0013d7f235e1`（4 条校验记录，与上述 4 项产物一致）
+- **滚动更新清单（`update-manifest`）**：`channels.json`（8,839 B，SHA-256 `c218f81db6e540abc44aa3634d677c61796ed0364ccce701ab6a6ebd8542f5bd`，`generated_at=2026-12-26T15:31:43Z`）`schema_version: 2`、仅 `stable` 通道、`stable.version = 0.3.1`、`stable.published_at = 2026-12-26T15:31:43Z`、`notes.version = 0.3.1`（`en` / `zh-CN` 双语更新说明存在，`notes.published_at = 2026-12-26T00:00:00Z`）；三个平台条目 `windows-x64-installer` / `windows-x64-portable` / `linux-x64-tarball` 的 URL / 大小 / SHA-256 与 Release 资产及 `SHA256SUMS.txt` 完全一致。`channels.json.sig`（89 B 文件，SHA-256 `67a5ac50dbfac40484636fd3607ee94def9873711047c11063565d8341a2bed8`，base64 解码为 64 B Ed25519 签名）使用仓库内置生产公钥 `fWo0IMuKQCYcGpcfGgIRSOiCPOqe9Xbmhsk2/zUV0SM=`（`crates/rv-core/src/update.rs`）经 Node.js 26 `node:crypto` Ed25519 验证 → **verified=true**；两条清单资产大小/摘要也与 GitHub API 一致。临时下载与验签脚本已清理。
+- **验证环境与边界**：核验使用从 GitHub 下载的官方 `SHA256SUMS.txt` / `channels.json` / `channels.json.sig` 与 Release API 元数据（不是本地 `dist/` 产物）；以上为发布产物完整性与流水线结果核验，不替代 §7 的 Windows CUA / WSL2 实机证据或后续人工复测。

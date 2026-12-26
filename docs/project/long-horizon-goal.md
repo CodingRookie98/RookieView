@@ -1,7 +1,7 @@
 # RookieView 长线目标书（Long-horizon Goal）
 
 > 文档编号: GOAL-ROOKIEVIEW-2026-12-16 · 状态: **ACTIVE（长线）** · 设定: 2026-12-16 · 负责人: 用户
-> 唯一执行状态源：对应阶段计划的 `Active Checkpoint`（最近阶段 [2026-12-25 v0.3.0 实施计划](./plans/2026-12-25-v0.3.0-plan.md) 已 `RELEASED` 闭环；下一阶段排期见 [roadmap](./roadmap.md)）
+> 唯一执行状态源：对应阶段计划的 `Active Checkpoint`（最近功能阶段 [2026-12-25 v0.3.0 实施计划](./plans/2026-12-25-v0.3.0-plan.md) 已 `RELEASED` 闭环；维护修复版 `v0.3.1` 已发布 @ `ca94ec3`（[验收](./acceptance-v0.3.1.md)）；下一阶段排期见 [roadmap](./roadmap.md)）
 > 功能基线版本锁：[ADR-0007](./decisions/0007-parity-baseline-bandiview-v8.06.md) — **严格锁定为 BandiView `v8.06`（Professional 全功能面，Build 35311，2026-12-09，`BandiView.exe 8.6.0.1`），不自动追更 `v8.07+`**。
 
 ## 1. 总目标（长线，不变）
@@ -25,7 +25,8 @@
 | **v0.2.2** | UI 资源生命周期修复与架构重构（`BL-061` Wave A/B） | ✅ 已发布（tag `v0.2.2`） |
 | **v0.2.3** | 主包分发 LibRaw 进程隔离 + 日志日轮转/诊断包 + 结构化错误 | ✅ 已发布（tag `v0.2.3` @ `e7e9d98`） |
 | **v0.3.0** | Wave 0 收敛 + 线性色彩/ICC/SDR 色调映射 + Image/Zoom 面板（方案 A ①） | ✅ 已发布（tag `v0.3.0` @ `a354477`） |
-| **v0.3.1** | 原生 HDR10/PQ 交换链上屏 + `HDR Settings` 面板（方案 A ②） | 排队中 |
+| **v0.3.1** | 缺陷修复版（`BL-070` / `BL-071` / `BL-066` + `BL-073` / `BL-072` / `BL-074` / `BL-069` 注释） | ✅ 已发布（tag `v0.3.1` @ `ca94ec3`） |
+| 下一功能版本（待定） | 原生 HDR10/PQ 交换链上屏 + `HDR Settings` 面板（方案 A ②） | 排队中 |
 | v0.4.0 | 压缩包 / 漫画（P5） | 未开始 |
 | v0.5.0 | 文件操作与幻灯片增强 | 未开始 |
 | v0.6.0 | 转换器 / CLI（P6） | 未开始 |

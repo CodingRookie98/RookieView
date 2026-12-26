@@ -1,10 +1,10 @@
 # RookieView 项目计划区
 
-当前状态：已发布 **`v0.3.0`**（tag `v0.3.0` @ `a354477`，见 [验收记录](acceptance-v0.3.0.md)）；当前无活跃执行计划，下一阶段 `v0.3.1`（原生 HDR10/PQ 上屏与 `HDR Settings` 面板）排期见 [Roadmap](roadmap.md)。
+当前状态：已发布 **`v0.3.1`**（tag `v0.3.1` @ `ca94ec3`，见 [验收记录](acceptance-v0.3.1.md)）；当前无活跃执行计划，下一功能阶段（原生 HDR10/PQ 上屏与 `HDR Settings` 面板，`BL-028` ③）排期见 [Roadmap](roadmap.md)。
 
 ## 当前计划与待办
 
-- [Roadmap](roadmap.md)（下一阶段 `v0.3.1`：原生 HDR10/PQ 上屏与 `HDR Settings` 面板）
+- [Roadmap](roadmap.md)（下一功能阶段：原生 HDR10/PQ 上屏与 `HDR Settings` 面板，`BL-028` ③）
 - [分级验收规范（Tier 0–3）](verification-policy.md)
 - [长期需求与待办台账（Backlog，唯一登记表）](backlog.md)
 
@@ -21,6 +21,7 @@
 ## 历史归档（原位只读快照，防破坏历史 ADR 链接；非当前状态）
 
 - [计划总索引](plans/index.md)
+- [v0.3.1 验收记录（RELEASED，tag `v0.3.1` @ `ca94ec3`）](acceptance-v0.3.1.md)
 - [v0.3.0 实施计划（RELEASED，tag `v0.3.0` @ `a354477`）](plans/2026-12-25-v0.3.0-plan.md) · [v0.3.0 验收记录](acceptance-v0.3.0.md)
 - [v0.2.3 实施计划（RELEASED，tag `v0.2.3` @ `e7e9d98`）](plans/2026-12-25-v0.2.3-plan.md) · [v0.2.3 验收记录](acceptance-v0.2.3.md)
 - [v0.2.2 实施计划（UI 资源生命周期修复与深模块架构重构）](plans/2026-12-23-v0.2.2-refactor-and-ui-lifecycle-plan.md) · [v0.2.2 验收记录](acceptance-v0.2.2.md)
