@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Multi-reading-mode, animation bar, slideshow indicator, and window mode UI components.
 
+#[path = "../slideshow_transition.rs"]
+pub mod slideshow_transition;
+
 mod animation_bar;
 mod mode_controls;
 mod slideshow_badge;

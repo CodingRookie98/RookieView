@@ -3,7 +3,7 @@
 
 use fluent_bundle::FluentValue;
 use gpui::{AnyElement, SharedString, div, prelude::*, px, rgb};
-use rv_core::{SlideshowState, ViewSnapshot};
+use rv_core::{SlideshowState, SlideshowTransition, ViewSnapshot};
 
 use crate::i18n::Translator;
 
@@ -21,10 +21,28 @@ pub fn format_slideshow_badge_text_localized(
         return None;
     }
     let secs = slideshow.interval_secs.clamp(1, 9);
-    Some(tr.t_args(
+    let mut label = tr.t_args(
         "panel-slideshow-badge",
         &[("secs", FluentValue::from(secs.to_string()))],
-    ))
+    );
+    let mut options = Vec::new();
+    if slideshow.repeat {
+        options.push(tr.t("panel-slideshow-repeat"));
+    }
+    if slideshow.shuffle {
+        options.push(tr.t("panel-slideshow-shuffle"));
+    }
+    match slideshow.transition {
+        SlideshowTransition::None => {}
+        SlideshowTransition::Fade => options.push(tr.t("panel-slideshow-transition-fade")),
+        SlideshowTransition::Slide => options.push(tr.t("panel-slideshow-transition-slide")),
+        SlideshowTransition::Flip => options.push(tr.t("panel-slideshow-transition-flip")),
+    }
+    if !options.is_empty() {
+        label.push_str(" · ");
+        label.push_str(&options.join(" · "));
+    }
+    Some(label)
 }
 
 /// Render the top-right slideshow active badge when slideshow auto-advance is running.

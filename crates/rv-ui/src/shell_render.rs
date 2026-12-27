@@ -2,6 +2,10 @@
 //! Render implementation for `ViewerShell`, preserved as a pure move from `shell.rs`.
 
 use super::*;
+use gpui::{AnyElement, ObjectFit, RenderImage};
+use rv_core::SlideshowTransition;
+
+use crate::modes::slideshow_transition::{LayerRect, LayerVisual};
 use crate::presenter::SurfaceRenderEffects;
 
 impl Render for ViewerShell {
@@ -43,6 +47,8 @@ impl Render for ViewerShell {
         let non_ready =
             classify_non_ready(&self.session.snapshot(), self.version, &self.translator);
         if let Some(action) = non_ready {
+            let dropped = self.render.transition.cancel();
+            Self::drop_transition_images(dropped, window);
             let base = match action {
                 NonReadyLayer::Clear(msg) => {
                     self.evict_all_cached_ids();
@@ -50,6 +56,8 @@ impl Render for ViewerShell {
                     self.render.presenter.clear_and_drop(window);
                     self.render.presenter.release_offscreen_target();
                     self.render.last_render_key = None;
+                    self.render.last_image_rect = None;
+                    self.render.presented_primary_id = None;
                     msg.map(|text| render_empty_center(text, empty_text_color))
                 }
                 NonReadyLayer::LoadingOnly => None,
@@ -138,6 +146,7 @@ impl Render for ViewerShell {
             surface_effects.clone(),
         );
 
+        let mut retained_old: Option<Arc<RenderImage>> = None;
         let render_image = if self.render.last_render_key.as_ref() == Some(&key)
             && let Some(active) = self.render.presenter.active_image()
         {
@@ -161,10 +170,12 @@ impl Render for ViewerShell {
                     checkerboard,
                     canvas_bg,
                 };
-                match self.render.presenter.present_surface_effects(
+                match self.render.presenter.present_surface_with_effects(
                     &req,
                     surface_effects.clone(),
-                    window,
+                    |old| {
+                        retained_old = Some(old);
+                    },
                 ) {
                     Ok(img) => {
                         self.render.rendered_via_surface = true;
@@ -183,7 +194,7 @@ impl Render for ViewerShell {
                 None => {
                     self.render.rendered_via_surface = false;
                     let host_for_color = Arc::clone(&self.host);
-                    self.render.presenter.present_fallback_effects(
+                    self.render.presenter.present_fallback_with_effects(
                         primary_id,
                         &active_primary_image,
                         transform,
@@ -196,7 +207,9 @@ impl Render for ViewerShell {
                                 .apply_color_management_rgba8(pixels, color, mode, monitor);
                         },
                         self.media.transformer,
-                        window,
+                        |old| {
+                            retained_old = Some(old);
+                        },
                     )
                 }
             };
@@ -204,6 +217,51 @@ impl Render for ViewerShell {
             match result {
                 Ok(img) => {
                     self.render.last_render_key = Some(key);
+                    let transition_kind = snap.playback.slideshow.transition;
+                    let primary_changed = self.render.presented_primary_id != Some(primary_id);
+                    if let Some(outgoing) = retained_old {
+                        if snap.playback.slideshow.active
+                            && primary_changed
+                            && transition_kind != SlideshowTransition::None
+                        {
+                            let incoming_rect = LayerRect {
+                                left: if self.render.rendered_via_surface {
+                                    0.0
+                                } else {
+                                    off_x
+                                },
+                                top: if self.render.rendered_via_surface {
+                                    0.0
+                                } else {
+                                    off_y
+                                },
+                                width: if self.render.rendered_via_surface {
+                                    view_w
+                                } else {
+                                    disp_w
+                                },
+                                height: if self.render.rendered_via_surface {
+                                    view_h
+                                } else {
+                                    disp_h
+                                },
+                            };
+                            let outgoing_rect =
+                                self.render.last_image_rect.unwrap_or(incoming_rect);
+                            let dropped = self.render.transition.begin(
+                                transition_kind,
+                                outgoing,
+                                outgoing_rect,
+                                Instant::now(),
+                            );
+                            Self::drop_transition_images(dropped, window);
+                        } else {
+                            let _ = window.drop_image(outgoing);
+                            let dropped = self.render.transition.cancel();
+                            Self::drop_transition_images(dropped, window);
+                        }
+                    }
+                    self.render.presented_primary_id = Some(primary_id);
                     if rv_timing_enabled() {
                         let frame_ms = render_started.elapsed().as_secs_f64() * 1000.0;
                         let backend = if self.render.rendered_via_surface {
@@ -216,6 +274,11 @@ impl Render for ViewerShell {
                     img
                 }
                 Err(err) => {
+                    if let Some(old) = retained_old.take() {
+                        let _ = window.drop_image(old);
+                    }
+                    let dropped = self.render.transition.cancel();
+                    Self::drop_transition_images(dropped, window);
                     let msg = crate::error_format::format_image_error(&err, &self.translator);
                     return self.compose_layers(
                         Some(render_empty_center(msg, empty_text_color)),
@@ -227,25 +290,80 @@ impl Render for ViewerShell {
             }
         };
 
-        let source: ImageSource = render_image.into();
         self.telemetry.schedule_first_frame(window);
-
         let (lx, ly, lw, lh) = if self.render.rendered_via_surface {
             (0.0, 0.0, view_w, view_h)
         } else {
             (off_x, off_y, disp_w, disp_h)
         };
-        let image_layer = div()
-            .absolute()
-            .left(px(lx))
-            .top(px(ly))
-            .w(px(lw))
-            .h(px(lh))
-            .child(img(source).size_full())
-            .into_any_element();
+        let incoming_rect = LayerRect {
+            left: lx,
+            top: ly,
+            width: lw,
+            height: lh,
+        };
+        self.render.last_image_rect = Some(incoming_rect);
+        let invalid_transition = !snap.playback.slideshow.active
+            || snap.playback.slideshow.transition == SlideshowTransition::None
+            || self
+                .render
+                .transition
+                .active_kind()
+                .is_some_and(|kind| kind != snap.playback.slideshow.transition);
+        if invalid_transition {
+            let dropped = self.render.transition.cancel();
+            Self::drop_transition_images(dropped, window);
+        }
+        let step = self
+            .render
+            .transition
+            .advance(Instant::now(), incoming_rect, view_w);
+        let visual = step.visual;
+        Self::drop_transition_images(step.dropped, window);
+        let base_layer = if let Some(visual) = visual {
+            let mut container = div().absolute().inset_0();
+            if let Some(outgoing_visual) = visual.outgoing
+                && let Some(outgoing_image) = self.render.transition.outgoing()
+            {
+                container = container.child(transition_layer(
+                    Arc::clone(outgoing_image),
+                    outgoing_visual,
+                ));
+            }
+            if let Some(incoming_visual) = visual.incoming {
+                container =
+                    container.child(transition_layer(Arc::clone(&render_image), incoming_visual));
+            }
+            window.request_animation_frame();
+            container.into_any_element()
+        } else {
+            let source: ImageSource = render_image.into();
+            div()
+                .absolute()
+                .left(px(lx))
+                .top(px(ly))
+                .w(px(lw))
+                .h(px(lh))
+                .child(img(source).size_full())
+                .into_any_element()
+        };
 
-        self.compose_layers(Some(image_layer), &snap, window, cx)
+        self.compose_layers(Some(base_layer), &snap, window, cx)
     }
+}
+
+fn transition_layer(image: Arc<RenderImage>, visual: LayerVisual) -> AnyElement {
+    let rect = visual.rect;
+    let source: ImageSource = image.into();
+    div()
+        .absolute()
+        .left(px(rect.left))
+        .top(px(rect.top))
+        .w(px(rect.width))
+        .h(px(rect.height))
+        .opacity(visual.opacity)
+        .child(img(source).size_full().object_fit(ObjectFit::Fill))
+        .into_any_element()
 }
 
 #[cfg(test)]

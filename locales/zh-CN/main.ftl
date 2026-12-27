@@ -89,6 +89,13 @@ panel-slideshow-stopped = 已停止
 panel-slideshow-stop = 停止
 panel-slideshow-interval = { $secs } 秒
 panel-slideshow-badge = 幻灯片：{ $secs } 秒
+panel-slideshow-repeat = 重复
+panel-slideshow-shuffle = 随机
+panel-slideshow-transition = 翻页特效
+panel-slideshow-transition-none = 无
+panel-slideshow-transition-fade = 淡入
+panel-slideshow-transition-slide = 滑动
+panel-slideshow-transition-flip = 翻转
 
 ## 底部悬停工具栏
 hover-open = 打开

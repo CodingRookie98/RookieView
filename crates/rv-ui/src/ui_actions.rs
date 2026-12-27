@@ -271,7 +271,7 @@ pub(crate) fn command_refreshes_osd(cmd: &Command) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rv_core::ReadingMode;
+    use rv_core::{ReadingMode, SlideshowTransition};
 
     #[test]
     fn osd_dismiss_timer_arms_refreshes_cancels_and_ignores_stale_generations() {
@@ -394,6 +394,9 @@ mod tests {
             Command::MoveToPhotoFolder(1),
             Command::RotateCw,
             Command::CloseOverlays,
+            Command::SetSlideshowRepeat(true),
+            Command::SetSlideshowShuffle(true),
+            Command::SetSlideshowTransition(SlideshowTransition::Fade),
         ] {
             assert!(
                 !command_refreshes_osd(&cmd),

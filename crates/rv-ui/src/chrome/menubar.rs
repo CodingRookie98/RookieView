@@ -4,7 +4,7 @@
 
 use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb};
-use rv_core::{Command, OverlayState, SortOrder, ViewSnapshot};
+use rv_core::{Command, OverlayState, SlideshowTransition, SortOrder, ViewSnapshot};
 
 use super::panel_image;
 use super::panel_zoom;
@@ -15,6 +15,7 @@ use crate::icons::UiIcon;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, TopPanelKind, UiAction};
+use crate::widgets::checkbox::checkbox_row;
 
 pub(super) const MENUBAR_HEIGHT: f32 = 28.0;
 
@@ -449,6 +450,65 @@ fn render_slideshow_panel(
         UiAction::Dispatch(Command::SlideshowStop),
         cx,
     ));
+    let toggles = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(checkbox_row(
+            "rv-ss-repeat",
+            tr.t("panel-slideshow-repeat"),
+            snap.config.slideshow_repeat,
+            palette,
+            UiAction::Dispatch(Command::SetSlideshowRepeat(!snap.config.slideshow_repeat)),
+            cx,
+        ))
+        .child(checkbox_row(
+            "rv-ss-shuffle",
+            tr.t("panel-slideshow-shuffle"),
+            snap.config.slideshow_shuffle,
+            palette,
+            UiAction::Dispatch(Command::SetSlideshowShuffle(!snap.config.slideshow_shuffle)),
+            cx,
+        ));
+    const TRANSITIONS: &[(&str, &str, SlideshowTransition)] = &[
+        (
+            "rv-ss-transition-none",
+            "panel-slideshow-transition-none",
+            SlideshowTransition::None,
+        ),
+        (
+            "rv-ss-transition-fade",
+            "panel-slideshow-transition-fade",
+            SlideshowTransition::Fade,
+        ),
+        (
+            "rv-ss-transition-slide",
+            "panel-slideshow-transition-slide",
+            SlideshowTransition::Slide,
+        ),
+        (
+            "rv-ss-transition-flip",
+            "panel-slideshow-transition-flip",
+            SlideshowTransition::Flip,
+        ),
+    ];
+    let mut transitions = div().flex().flex_wrap().gap_1();
+    for &(id, label_key, transition) in TRANSITIONS {
+        transitions = transitions.child(action_button(
+            id,
+            tr.t(label_key),
+            snap.config.slideshow_transition == transition,
+            palette,
+            UiAction::Dispatch(Command::SetSlideshowTransition(transition)),
+            cx,
+        ));
+    }
+    let transition_selector = div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(tr.t("panel-slideshow-transition"))
+        .child(transitions);
     let status = if snap.playback.slideshow.active {
         tr.t_args(
             "panel-slideshow-playing",
@@ -466,5 +526,7 @@ fn render_slideshow_panel(
         .gap_2()
         .child(status)
         .child(row)
+        .child(toggles)
+        .child(transition_selector)
         .into_any_element()
 }

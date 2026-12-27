@@ -89,6 +89,13 @@ panel-slideshow-stopped = Stopped
 panel-slideshow-stop = Stop
 panel-slideshow-interval = { $secs }s
 panel-slideshow-badge = Slideshow: { $secs }s
+panel-slideshow-repeat = Repeat
+panel-slideshow-shuffle = Shuffle
+panel-slideshow-transition = Transition
+panel-slideshow-transition-none = None
+panel-slideshow-transition-fade = Fade
+panel-slideshow-transition-slide = Slide
+panel-slideshow-transition-flip = Flip
 
 ## Bottom Hover Bar
 hover-open = Open

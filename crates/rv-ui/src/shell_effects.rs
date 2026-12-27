@@ -7,9 +7,10 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use gpui::{AsyncApp, Context, PathPromptOptions, WeakEntity};
+use gpui::{AsyncApp, Context, PathPromptOptions, WeakEntity, Window};
 use rv_core::{
-    Command, DocumentList, Effect, FormatKind, ImageError, LoadId, LoadState, ViewerSession,
+    Command, DocumentList, Effect, FormatKind, ImageError, LoadId, LoadState, SlideshowTransition,
+    ViewerSession,
 };
 
 use super::ViewerShell;
@@ -268,6 +269,35 @@ impl ViewerShell {
                 });
             },
         ));
+    }
+
+    pub(super) fn drop_transition_images(images: Vec<Arc<gpui::RenderImage>>, window: &mut Window) {
+        for image in images {
+            let _ = window.drop_image(image);
+        }
+    }
+
+    pub(super) fn cancel_slideshow_transition(&mut self, window: &mut Window) {
+        let dropped = self.render.transition.cancel();
+        Self::drop_transition_images(dropped, window);
+    }
+
+    pub(super) fn reconcile_slideshow_transition(&mut self, cmd: &Command, window: &mut Window) {
+        let invalidate = {
+            let snap = self.session.snapshot();
+            let slideshow = &snap.playback.slideshow;
+            !slideshow.active
+                || slideshow.transition == SlideshowTransition::None
+                || matches!(cmd, Command::SlideshowStart { .. })
+                || self
+                    .render
+                    .transition
+                    .active_kind()
+                    .is_some_and(|kind| kind != slideshow.transition)
+        };
+        if invalidate {
+            self.cancel_slideshow_transition(window);
+        }
     }
 
     pub(super) fn spawn_export_diagnostics(&mut self, cx: &mut Context<Self>) {
