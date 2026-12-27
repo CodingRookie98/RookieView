@@ -1,17 +1,17 @@
 # RookieView 项目计划区
 
-当前状态：已发布 **`v0.3.1`**（tag `v0.3.1` @ `ca94ec3`，见 [验收记录](acceptance-v0.3.1.md)）；当前无活跃执行计划，下一功能阶段（原生 HDR10/PQ 上屏与 `HDR Settings` 面板，`BL-028` ③）排期见 [Roadmap](roadmap.md)。
+当前状态：最新已发布 **`v0.3.1`**（2026-12-26 缺陷修复维护版，tag `v0.3.1` @ `ca94ec3`，见 [验收记录](acceptance-v0.3.1.md)）；当前无活跃执行计划。按 2026-12-27 方案 A（[ADR-0001 修订](decisions/0001-version-numbering.md)），下一维护小版为 `v0.3.2`（PATCH：`BL-075` / `BL-076` / `BL-077`，未发布），首个功能 MINOR 为 `v0.4.0`；完整排期见 [Roadmap](roadmap.md)。
 
 ## 当前计划与待办
 
-- [Roadmap](roadmap.md)（下一功能阶段：原生 HDR10/PQ 上屏与 `HDR Settings` 面板，`BL-028` ③）
+- [Roadmap](roadmap.md)（唯一排期真相源：下一维护补丁 `v0.3.2`；`v0.4.0`–`v0.10.0` 为独立功能 MINOR，`v1.0.0` 为等价稳定版 GA）
 - [分级验收规范（Tier 0–3）](verification-policy.md)
 - [长期需求与待办台账（Backlog，唯一登记表）](backlog.md)
 
 ## 规范与架构
 
 - [架构设计文档（方案 A，Accepted）](architecture.md)
-- [决策索引（ADR-0001 ~ ADR-0011）](decisions/index.md)
+- [决策索引（ADR-0001 ~ ADR-0012）](decisions/index.md)
 - [工程规范与防踩坑手册](engineering-playbook.md)
 - [多智能体协同手册](agent-team-playbook.md)
 - [UI 采集门禁规范](ui-survey-gate.md) · [UI 规格书（洁净室）](ui-spec.md)

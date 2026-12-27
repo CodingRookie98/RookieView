@@ -174,14 +174,22 @@ sequenceDiagram
 
 ## 4. 3 个真实 Seam 的长期演进映射
 
+> **版本与历史口径（2026-12-27）**：`v0.0.1`–`v0.2.0` 行保留早期架构演进设想（其中 `v0.2.0` 的 LibRaw shim 后续拆至 `v0.2.1`/`v0.2.3` 的 `rv-codec-host`）；`v0.3.0` 起按实际交付与 2026-12-27 方案 A 排期更新。完整排期、Backlog 映射与按需池以 [roadmap.md](./roadmap.md) 为唯一真相源。
+
 | 阶段 | Seam 1：解码端口 (`ImageDecoder`) | Seam 2：列表来源 (`DocumentList`) | Seam 3：视口呈现 (`rv-ui`) |
 |:---|:---|:---|:---|
 | **v0.0.1 MVP** | `rv-image` 5 格式同步/单后台线程 | 本地一层目录 `collect_images` → `from_paths` | `RvViewportLite`（GPUI `RenderImage`） |
 | **v0.1.0 日常可用** | 扩展 10 格式 + 动画帧 + 预取线程池 | 增加多窗口 / 书签 / 排序策略 | 替换为 `wgpu/D3D12` 子 HWND 视口（`rv-core` 零改动） |
 | **v0.2.0 多格式** | `CodecRegistry` + C ABI FFI + LibRaw shim | 保持 `from_paths` 不变 | 大图 tile 金字塔 + LRU 缓存 |
-| **v0.3.0 色彩/HDR** | `DecodedImage` 升级为 `PixelBuffer`（支持 `Rgba8` / `Rgba16F` + `Option<IccProfile>`） | 不变 | D3D12 HDR10 swapchain + lcms2 色彩管线 |
-| **v0.4.0 压缩包/漫画** | 解码输入由 `Path` 泛化为 `EntrySource`（文件或压缩包流） | 扩展 `DocumentId`（本地路径或 `(ArchivePath, EntryKey)`） | Webtoon 纵向流 / 智能双页（状态在 `rv-core`） |
-| **v0.5.0 转换器/CLI** | 直接复用 `rv-image` 与 `rv-core`（零 `rv-ui`/GPUI 依赖） | 批处理文件列表 | 无头 CLI，完全不编译 `rv-ui` |
+| **v0.3.0 色彩/HDR（实际交付，2026-12-26）** | `DecodedImage` 采用单一 `PixelBuffer::{Rgba8, Rgba16F}` + `ColorInfo`（ICC/cICP）；`moxcms 0.8.2` 色彩管理（`Off`/`sRGB`/`Monitor`，4 MiB 上限/fail-closed sRGB） | `ViewSnapshot` 收敛、`navigation.rs` 拆分（`natural_sort`/`spread`）、`FileNavigator` `gpui::uniform_list` 虚拟滚动、4 弹窗懒加载子 `Entity` | `wgpu` 线性 `Rgba16Float` WGSL 管线（BT.2408/Reinhard/Clip HDR→SDR 映射），输出 SDR；`Image`/`Zoom` 面板；原生 HDR10 上屏改排 `v0.5.0` |
+| **v0.4.0 日常文件操作、剪贴板与幻灯片** | 复用现有解码与滤镜管线，不改 `ImageDecoder`；`Ctrl+Alt+S` 另存当前可见图复用已解码/渲染结果 | 本地路径 `DocumentId`/文件操作与幻灯片状态扩展（`BL-030`） | 应用内右键快捷栏、剪贴板复制/粘贴、重命名、资源管理器定位、外部编辑器 `Ctrl+E`；`Slideshow` 定时/停止/重复/随机/翻页特效；经典右键 `RookieView >` 增量（`BL-036`） |
+| **v0.5.0 原生 HDR10/PQ 上屏与色彩闭环** | 复用 `PixelBuffer::Rgba16F`/`ColorInfo`；评估 Ultra HDR Gain Map 及透明通道背景/独立 R/G/B 通道的色彩与像素路径 | 扩展 HDR/色彩设置（`HDR Settings`、透明通道开关、独立通道）与会话状态 | `NativeHdrPresenter: ViewportPresenter`（DXGI HDR10/PQ 或 scRGB 交换链 + `DisplayConfig`/`DXGIOutput6` 探测）+ `HDR Settings` 面板 + `BL-067`/`BL-068` 性能与缓存治理 |
+| **v0.6.0 压缩包直看与高级排序** | 解码输入由 `Path` 泛化为 `EntrySource`（文件或 ZIP/CBZ/7Z/TAR 压缩包流，含加密/嵌套）；RAR 许可合规与隔离策略待 `v0.3.2` 后专题讨论 | `DocumentId` 扩展为本地路径或 `(ArchivePath, EntryKey)`；`Sort` 压缩包/文件夹切换与 Explorer 顺序（`BL-029` ②） | 直接浏览压缩包条目并复用查看/缩略图管线；压缩包格式关联增量（`BL-035`） |
+| **v0.7.0 Webtoon 漫画模式与阅读/窗口增强** | 复用图像/动画解码与元数据探测（AI Prompt/动画信息） | 纵向流视图/书签管理与文件夹同步监听（刷新 `DocumentList`）；双页封面页状态 | `Webtoon` 纵向阅读 + 右下角悬浮 Minimap（`BL-029` ①）、双页封面页 `Shift+S`、拉伸小图、窗口边框/尺寸控制、书签管理器 `F3`、AI Prompt/动画信息 |
+| **v0.8.0 批量图像转换器与 CLI 流水线** | 直接复用 `rv-image` 与 `rv-core`（零 `rv-ui`/GPUI 依赖），批量转换管线复用既有解码/滤镜 | 批处理文件列表（`BL-031`） | 独立 `Image Conversion` 窗口（队列、旋转/缩放、棋盘格实时预览与预估体积）+ 无头 CLI 批量流水线 + 经典右键转换入口（`BL-036` 增量） |
+| **v0.9.0 Windows 深度 Shell 集成、壁纸与打印** | 复用 `rv-image` 解码与缩略图路径，不改 `ImageDecoder` 契约 | 不改变 `DocumentList` 主模型；Shell 集成与打印通过独立适配层接入 | `BL-036` Stage 2：`rv_shell.dll` COM（`IThumbnailProvider`、Win11 顶层 `IExplorerCommand`、MSIX Sparse Package 签名评估）；`BL-032` 壁纸与独立 `Print` 预览弹窗 |
+| **v0.10.0 完整设置中心、Linux 桌面正式化与 RC 加固** | 不改变解码 Seam；收口 `BL-009` 持续/CI fuzz、`BL-042` 未维护依赖替换/薄封装、`BL-058`/`BL-005`/`BL-069` 性能与门禁 | 完整 `Configuration` 11–12 页签（`BL-033`/`BL-035`/`BL-036`：`Association`/`Context Menu` 开关、单实例、窗口吸附、边界行为、快捷键/鼠标自定义等） | Linux 桌面正式化（`BL-004`/`BL-024`/`BL-025`：`.deb/AppImage` 分发、窗口置顶、全量 K3 验收）+ RC 加固冻结 |
+| **v1.0.0 BandiView v8.06 全功能等价稳定版（GA）** | 冻结 `ImageDecoder` 等公共契约 | 冻结 `DocumentList`/`DocumentId` 与配置 schema 公共契约 | 冻结视口/交互契约并发布 GA，`1.0.0` 起承诺公共契约稳定 |
 
 ---
 

@@ -180,7 +180,7 @@
 
 ## 6. v0.3.0 洁净室增补规格（DRAFT — BL-028：`Image` 图像效果 / 色彩管理与 `Zoom` 高级面板）
 
-> **来源说明**：本节基于 [feature-matrix.md §4.1–§4.2](../reference/bandiview/feature-matrix.md)、现有 `menubar.rs` 顶栏浮层结构（`TopPanelKind::Image` / `TopPanelKind::Zoom`）与 RookieView 视觉 token 提炼（原创洁净室规格，不含原版商业图标或文案）。`HDR Settings` 面板归属 `v0.3.1`（方案 A 第二阶段），不在本节范围。
+> **来源说明**：本节基于 [feature-matrix.md §4.1–§4.2](../reference/bandiview/feature-matrix.md)、现有 `menubar.rs` 顶栏浮层结构（`TopPanelKind::Image` / `TopPanelKind::Zoom`）与 RookieView 视觉 token 提炼（原创洁净室规格，不含原版商业图标或文案）。`HDR Settings` 面板归属 `v0.5.0`（方案 A 排期），不在本节范围。
 
 ### 6.1 `Image` 顶栏控制面板（在既有 Fit / Reading / Resample / Transform / Theme 基础上增量扩展）
 - **入口**：顶栏「图像 / Image」按钮展开浮层（`TopPanelKind::Image`），支持点击画布空白处或按 `Esc` 收起；采用紧凑分段布局 + 垂直滚动保护（确保 720p 矮窗口不截断底部控件）。

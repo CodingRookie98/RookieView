@@ -14,7 +14,7 @@
 ## 架构与工程规范
 
 - [架构设计](project/architecture.md)
-- [决策索引（ADR-0001 ~ ADR-0011）](project/decisions/index.md)
+- [决策索引（ADR-0001 ~ ADR-0012）](project/decisions/index.md)
 - [长期目标与路线图](project/roadmap.md) · [长线目标书](project/long-horizon-goal.md)
 - [分级验收规范（Tier 0–3）](project/verification-policy.md)
 - [工程规范与防踩坑手册](project/engineering-playbook.md)
@@ -24,7 +24,7 @@
 
 ## 当前计划与待办
 
-- 当前无活跃执行计划；下一功能阶段（原生 HDR10/PQ 上屏与 `HDR Settings` 面板，`BL-028` ③）排期见 [Roadmap](project/roadmap.md)。
+- 当前无活跃执行计划；方案 A 排期（下一维护补丁 `v0.3.2`，首个功能 MINOR `v0.4.0`，`v0.10.0` 含 Linux 正式化）以 [Roadmap](project/roadmap.md) 为唯一真相源。
 - [长期需求与待办台账（Backlog）](project/backlog.md)
 
 ## 已发布版本与历史归档（只读快照，非当前活跃状态）

@@ -56,9 +56,9 @@ RookieView 在 Windows（64 位 `x86_64`）上提供三种互不冲突的部署�
 
 ---
 
-## 2. Linux 用户级安装（Rootless / XDG，暂缓 / 实验性）
+## 2. Linux 用户级安装（Rootless / XDG，实验性 / Experimental）
 
-> **支持状态提示（`v0.1.0`）**：`v0.1.0` **暂不提供官方 Linux 桌面支持**。以下脚本与构建产物仅完成编译与 XDG 安装/卸载验证（K1/K2），GUI 视觉与交互验收（K3）已暂缓豁免，仅供开发者自行源码编译体验。
+> **支持状态提示（`v0.3.1`）**：Linux 现为**实验性**支持并随 CI/WSL2 持续演进。`v0.3.1` 已启用 Wayland/X11 窗口后端并完成 WSL2 真窗口验证（Wayland `xdg_toplevel`/`wl_buffer` 与 X11 窗口 Esc 干净退出）；以下用户级安装/卸载脚本已完成 XDG K2 验证，实验性发布压缩包为 `RookieView-v0.3.1-linux-x64.tar.gz`。全量 GUI 视觉/交互验收（全量 K3）与 `.deb/AppImage` 官方分发计划在 `v0.10.0` 完成并正式 GA，此前仍非正式支持发行版。
 
 Linux 版本通过仓库内置的用户级安装脚本 [`installer/linux/install-user.sh`](../../installer/linux/install-user.sh) 部署，无需 `root` 权限：
 

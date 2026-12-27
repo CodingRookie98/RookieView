@@ -31,18 +31,18 @@
 |:---:|:---|:---|:---|:---|:---|:---|:---:|
 | **`UI-1`** | 第 1 批：核心看图界面与基础交互 | **Phase R 骨架重构收尾前 / 进入 Task E5-1 前** | **Task E5-1（旋转/翻转 UI 与快捷键）**、Task E5-2/E5-3 交互细节对齐 | Phase R（R1–R6 骨架重构）、S4 许可文档 | `<external-research-repo>\docs\reference\ui-survey\batch-1-core-viewer\` | `docs/project/ui-spec.md` §1 | **`READY`**（2026-12-17） |
 | **`UI-1-Delta`** | 第 1 批增量补采（5 项边界补测） | **v0.1.0 核心看图外壳升级开工前**（可与 `UI-2` 同次采集） | **v0.1.0 完整顶栏/悬停底栏/缩放滑块/拖放规则/OSD 与右键菜单落地** | **v0.0.1（E5-1~E5-3、S4 打包发布）**、v0.0.2 修补、纯后端/解码 | `<external-research-repo>\docs\reference\ui-survey\batch-1-core-viewer\` | `docs/project/ui-spec.md` §1.9 | **`READY`**（2026-12-17） |
-| **`UI-2`** | 第 2 批：多阅读模式与多窗口 | **v0.1.0（P2 阶段）开工前**（及 v0.4.0 Webtoon 开工前复核） | 双页 LTR/RTL、封面分离、Webtoon 纵向流、幻灯片控制条、多窗口/迷你标题/置顶/隐藏栏 | 动画解码器、压缩包容器核心（`rv-container`）、纯状态机 | `<external-research-repo>\docs\reference\ui-survey\batch-2-reading-modes\` | `docs/project/ui-spec.md` §2 | **`READY`**（2026-12-17） |
-| **`UI-3`** | 第 3 批：批量转换器 GUI | **v0.5.0（P6 转换器 GUI）开工前** | 批量转换器主窗口布局、文件列表、预设与输出面板、进度条与冲突弹窗 | `rv-conv` 核心转换管线、`rv-cli` 命令行参数实现 | `<external-research-repo>\docs\reference\ui-survey\batch-3-converter-gui\` | `docs/project/ui-spec.md` §3 | **`PENDING`** |
-| **`UI-4`** | 第 4 批：12 页设置弹窗与全量菜单 | **v0.9.0（P8 设置页与全量命令）开工前** | 12 个设置页签（General/View/Image Processing/.../Language）表单布局与默认项、250 条命令菜单归属 | 37 语种 i18n 框架搭建、ARM64 构建、fuzz | `<external-research-repo>\docs\reference\ui-survey\batch-4-settings-12tabs\` | `docs/project/ui-spec.md` §4 | **`PENDING`** |
+| **`UI-2`** | 第 2 批：多阅读模式与多窗口 | **v0.1.0（P2 阶段）开工前**（及 v0.7.0 Webtoon 开工前复核，方案 A） | 双页 LTR/RTL、封面分离、Webtoon 纵向流、幻灯片控制条、多窗口/迷你标题/置顶/隐藏栏 | 动画解码器、压缩包容器核心（`rv-container`）、纯状态机 | `<external-research-repo>\docs\reference\ui-survey\batch-2-reading-modes\` | `docs/project/ui-spec.md` §2 | **`READY`**（2026-12-17） |
+| **`UI-3`** | 第 3 批：批量转换器 GUI | **v0.8.0（批量图像转换器与 CLI 流水线）开工前** | 批量转换器主窗口布局、文件列表、预设与输出面板、进度条与冲突弹窗 | `rv-conv` 核心转换管线、`rv-cli` 命令行参数实现 | `<external-research-repo>\docs\reference\ui-survey\batch-3-converter-gui\` | `docs/project/ui-spec.md` §3 | **`PENDING`** |
+| **`UI-4`** | 第 4 批：12 页设置弹窗与全量菜单 | **v0.10.0（完整设置中心与 RC 加固）开工前** | 12 个设置页签（General/View/Image Processing/.../Language）表单布局与默认项、250 条命令菜单归属 | 37 语种 i18n 框架搭建、ARM64 构建、fuzz | `<external-research-repo>\docs\reference\ui-survey\batch-4-settings-12tabs\` | `docs/project/ui-spec.md` §4 | **`PENDING`** |
 
 ### 2.1 触发时机 × 执行动作 × 后续影响明细（Coordinator 与采集者对照表）
 
 | 批次 | 什么时候触发（精确节点） | 触发后需要做什么（具体采集/补测动作） | 会影响哪些后续工作（阻塞与风险） |
 |:---|:---|:---|:---|
 | **`UI-1-Delta`** | **v0.1.0 启动前**（当准备把 `v0.0.1` 极简壳升级为完整顶栏/底栏/浮层/拖放/右键菜单时；**不阻塞 v0.0.1**） | 1. 实测 `Ctrl+R` 行为（确认是否顺时针 90° 及与 `Alt+Right` 差异）；<br>2. 实测 OLE 拖放（拖入单图是否扫同目录、拖入文件夹、拖入多图、空白屏拖放反馈）；<br>3. 实测底部栏 `锁定控制栏 (~)`、`缩放滑块` 区间与步进、`选择图片 (Enter)` 弹窗交互；<br>4. 补测 `Space`/`PageUp`/`PageDown` 首末边界是否不回绕，以及右键顶部 7 图标中「复制类」「列表」的真实动作；<br>5. 抽测 100% DPI 普通非最大化窗口边框/圆角与浅色主题（若有）差异；<br>6. 同步确认 `v0.0.1` 过渡契约（滚轮/`Esc`/翻页回绕/`0`/`1`）在 `v0.1.0` 是切齐 BandiView 还是提供设置开关。 | **影响**：直接决定 `v0.1.0` `rv-ui` 完整外壳的输入映射、拖放 `DocumentList` 构建规则、底部滑块刻度与缩略图预览、以及是否做键鼠预设切换。<br>**不补的后果**：`v0.1.0` 开发时只能猜拖放与锁栏语义，导致快捷键表与 `rv-ui` 交互逻辑二次返工。 |
-| **`UI-2`** | **v0.1.0 P2 阅读模式开工前**（若拆分发布，则双页/幻灯片/置顶在 `v0.1.0` 前触发，Webtoon 在 `v0.4.0` 前复核） | 实测并记录双页 LTR/RTL（含封面分离）、幻灯片播放悬停条/OSD、迷你标题栏、窗口置顶（图钉）、隐藏栏模式、多窗口联动与 Webtoon 滚动行为，落盘 `batch-2-reading-modes/` 并提炼入 `ui-spec.md` §2。 | **影响**：决定 `v0.1.0` 视图状态机扩展、`rv-render` 多页布局渲染与 `v0.4.0` 漫画流滚动条/边界翻话交互。<br>**不阻塞**：`rv-image` 动画解码器、`rv-container` 压缩包读取核心。 |
-| **`UI-3`** | **v0.5.0 P6 转换器 GUI 开工前** | 实测并记录批量转换器主窗口分栏、队列列表、格式/质量/缩放参数区、输出路径/冲突覆盖弹窗、进度条与取消反馈，落盘 `batch-3-converter-gui/` 并提炼入 `ui-spec.md` §3。 | **影响**：决定 `v0.5.0` 转换器窗口 GPUI 组件树与进度事件模型。<br>**不阻塞**：`rv-conv` 无头转换管线与 `rv-cli` 命令行引擎。 |
-| **`UI-4`** | **v0.9.0 P8 设置页与全量命令开工前** | 逐页实测 12 个设置页签控件分组、默认选项、快捷键录入框行为，以及 250 条命令在菜单/设置中的归属，落盘 `batch-4-settings-12tabs/` 并提炼入 `ui-spec.md` §4。 | **影响**：决定 `v0.9.0` 完整设置弹窗、全量快捷键/鼠标自定义表、`.reg`/配置 Schema 与 i18n key 结构。<br>**不阻塞**：37 语种 i18n 框架、ARM64 构建与安全 fuzz。 |
+| **`UI-2`** | **v0.1.0 P2 阅读模式开工前**（若拆分发布，则双页/幻灯片/置顶在 `v0.1.0` 前触发，Webtoon 在 `v0.7.0` 前复核） | 实测并记录双页 LTR/RTL（含封面分离）、幻灯片播放悬停条/OSD、迷你标题栏、窗口置顶（图钉）、隐藏栏模式、多窗口联动与 Webtoon 滚动行为，落盘 `batch-2-reading-modes/` 并提炼入 `ui-spec.md` §2。 | **影响**：决定 `v0.1.0` 视图状态机扩展、`rv-render` 多页布局渲染与 `v0.7.0` 漫画流滚动条/边界翻话交互。<br>**不阻塞**：`rv-image` 动画解码器、`rv-container` 压缩包读取核心。 |
+| **`UI-3`** | **v0.8.0 批量图像转换器 GUI 开工前** | 实测并记录批量转换器主窗口分栏、队列列表、格式/质量/缩放参数区、输出路径/冲突覆盖弹窗、进度条与取消反馈，落盘 `batch-3-converter-gui/` 并提炼入 `ui-spec.md` §3。 | **影响**：决定 `v0.8.0` 转换器窗口 GPUI 组件树与进度事件模型。<br>**不阻塞**：`rv-conv` 无头转换管线与 `rv-cli` 命令行引擎。 |
+| **`UI-4`** | **v0.10.0 完整设置中心开工前** | 逐页实测 12 个设置页签控件分组、默认选项、快捷键录入框行为，以及 250 条命令在菜单/设置中的归属，落盘 `batch-4-settings-12tabs/` 并提炼入 `ui-spec.md` §4。 | **影响**：决定 `v0.10.0` 完整设置弹窗、全量快捷键/鼠标自定义表、`.reg`/配置 Schema 与 i18n key 结构。<br>**不阻塞**：37 语种 i18n 框架、ARM64 构建与安全 fuzz。 |
 
 ---
 
@@ -73,16 +73,16 @@
 > 4. **边界与右键图标补全**：`Space`/`PageUp`/`PageDown` 在首末张是否同样不回绕、右键菜单顶部 7 图标中「复制类」「列表」图标的真实功能；
 > 5. **多 DPI / 普通浮动窗口**：100% DPI 普通非最大化窗口边框/按钮细节（若有浅色主题一并记录）。
 
-### 3.2 `UI-2`（第 2 批：多阅读模式与多窗口 — v0.1.0 / v0.4.0 前）
+### 3.2 `UI-2`（第 2 批：多阅读模式与多窗口 — v0.1.0 / v0.7.0 前）
 - 双页视图（LTR/RTL）与封面分离切换入口及视觉指示；
 - Webtoon 纵向滚动模式滚动条、宽度适配与边界跳转行为；
 - 幻灯片播放（Ctrl+1~9/0）时的悬浮进度/暂停指示；
 - 迷你标题栏、窗口置顶、隐藏控制栏模式与多窗口联动行为。
 
-### 3.3 `UI-3`（第 3 批：批量转换器 GUI — v0.5.0 前）
+### 3.3 `UI-3`（第 3 批：批量转换器 GUI — v0.8.0 前）
 - 批量转换主窗口的上下/左右分栏结构（待转换列表区、格式/质量/尺寸参数区、输出目录/覆盖/删原文件选项区、开始/取消/进度条区）。
 
-### 3.4 `UI-4`（第 4 批：12 页设置弹窗 — v0.9.0 前）
+### 3.4 `UI-4`（第 4 批：12 页设置弹窗 — v0.10.0 前）
 - 左侧分类树 + 右侧表单区结构，逐页记录 12 个页签（General、View、Image Processing、Association、Keyboard、Mouse、Bookmark、Context Menu、Photo Folder、File Access、Miscellaneous、Language）的配置项分组与控件类型（复选框/下拉/快捷键录入框/数值框）。
 
 ---
