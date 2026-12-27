@@ -35,9 +35,10 @@ pub use hover_bar::{
 };
 pub use menubar::{MenuVisibility, visible_menu_items};
 pub use osd_and_status::{
-    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, format_osd_hint, osd_toast_right_inset,
-    top_banner_exif_clearance, update_notice_exif_clearance, update_notice_reserved_height,
-    update_notice_visible, whats_new_banner_visible,
+    OSD_BELOW_BADGE_GAP, OSD_TOP_GAP, UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP,
+    format_osd_hint, osd_toast_right_inset, osd_top_offset_px, top_banner_exif_clearance,
+    update_notice_exif_clearance, update_notice_reserved_height, update_notice_visible,
+    whats_new_banner_visible,
 };
 pub use panel_image::{
     ADJUST_TRACK_SEGMENTS, AdjustmentField, IMAGE_COLOR_EFFECT_OPTIONS, IMAGE_FILTER_OPTIONS,
@@ -372,7 +373,9 @@ pub(crate) fn compose_shell_root(
     if let Some(anim_bar) = crate::modes::render_animation_bar(snap, palette, cx) {
         root = root.child(anim_bar);
     }
-    if let Some(badge) = crate::modes::render_slideshow_badge(snap, params.translator) {
+    if let Some(badge) =
+        crate::modes::render_slideshow_badge(snap, ui.active_top_panel.is_some(), params.translator)
+    {
         root = root.child(badge);
     }
     if let Some(modal) = crate::dialogs::render_active_modal(

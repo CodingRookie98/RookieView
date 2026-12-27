@@ -12,6 +12,8 @@ use rv_core::{
 
 use crate::presenter::{SurfaceFrame, SurfaceRenderEffects};
 
+pub use crate::capture_primary::capture_primary_frame;
+
 /// Owned RGBA8 capture frame ready for clipboard export or atomic save.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapturedRgba8 {
@@ -82,6 +84,25 @@ fn expected_rgba_len(width: u32, height: u32) -> Result<usize, ImageError> {
         .and_then(|pixels| pixels.checked_mul(4))
         .and_then(|bytes| usize::try_from(bytes).ok())
         .ok_or_else(|| ImageError::TooLarge(format!("RGBA8 dimensions overflow: {width}x{height}")))
+}
+
+/// Whether any pixel in `image` has alpha below full opacity.
+///
+/// The full-resolution GPU surface pass composites over an opaque canvas, so transparent
+/// images must take the straight-alpha CPU pipeline instead of that path.
+pub fn decoded_has_transparency(image: &DecodedImage) -> bool {
+    match &image.pixels {
+        PixelBuffer::Rgba8(bytes) => bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[3] < u8::MAX),
+        PixelBuffer::Rgba16F(words) => words
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| half_to_f32(pixel[3]) < 1.0),
+    }
 }
 
 /// Build render effects from the session snapshot, mirroring the live render path.

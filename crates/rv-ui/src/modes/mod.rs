@@ -18,5 +18,6 @@ pub use mode_controls::{
     reading_mode_label_localized, render_mode_controls,
 };
 pub use slideshow_badge::{
-    format_slideshow_badge_text, format_slideshow_badge_text_localized, render_slideshow_badge,
+    SLIDESHOW_BADGE_HEIGHT, SLIDESHOW_BADGE_TOP, format_slideshow_badge_text,
+    format_slideshow_badge_text_localized, render_slideshow_badge, slideshow_badge_visible,
 };

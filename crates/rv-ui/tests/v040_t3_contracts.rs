@@ -14,18 +14,25 @@ use gpui::{
 use rv_core::{
     AppConfig, ColorInfo, ColorManagementMode, Command, DecodedImage, Effect, EscAction,
     FormatKind, ImageAdjustments, ImageError, ImageFilterKind, ImageTransform, InputProfile,
-    OsdHint, PixelBuffer, ReadingMode, RenameFilenameError, ToneMapOperator, ViewerSession,
+    LoadId, OsdHint, PixelBuffer, ReadingMode, RenameFilenameError, ResampleFilterKind,
+    ToneMapOperator, ViewerSession,
 };
 use rv_ui::capture::{
-    CapturedRgba8, bgra_frame_to_rgba8, compose_visible_cpu, process_decoded_to_rgba8,
-    render_primary_cpu_rgba8, suggest_visible_save_name, surface_effects_from_snapshot,
-    visible_geometry, visible_prompt_directory,
+    CapturedRgba8, bgra_frame_to_rgba8, capture_primary_frame, compose_visible_cpu,
+    decoded_has_transparency, process_decoded_to_rgba8, render_primary_cpu_rgba8,
+    suggest_visible_save_name, surface_effects_from_snapshot, visible_geometry,
+    visible_prompt_directory,
 };
 use rv_ui::clipboard_flow::{
     ClipboardPayload, classify_clipboard_item, format_kind_for_clipboard_image,
 };
-use rv_ui::presenter::{SurfaceFrame, SurfaceRenderEffects};
+use rv_ui::i18n::Translator;
+use rv_ui::presenter::{
+    GpuiFramePresenter, SurfaceFrame, SurfaceRenderEffects, SurfaceRenderRequest,
+    ViewportSurfaceProvider,
+};
 use rv_ui::rename_flow::{RenameDialog, RenameKeyOutcome, apply_rename_key};
+use rv_ui::title::{format_window_title, format_window_title_localized};
 use rv_ui::{InputAction, InputRouter, UiAction, UiModalKind};
 
 fn approx(actual: f32, expected: f32) {
@@ -207,6 +214,280 @@ fn visible_save_suggestions_use_disk_parent_or_current_dir_and_png_extension() {
     assert_eq!(
         visible_prompt_directory(&memory_snap),
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    );
+}
+
+#[test]
+fn memory_image_window_title_uses_localized_label_while_disk_and_empty_titles_stay_unchanged() {
+    let en = Translator::new("en");
+    let zh = Translator::new("zh-CN");
+
+    let mut memory = ViewerSession::with_config(AppConfig::default());
+    let _ = memory.dispatch(Command::OpenMemoryImage {
+        image: Arc::new(image_from_rgba(1, 1, vec![1, 2, 3, 4])),
+        label: en.t("clipboard-pasted-image-label"),
+    });
+    let snap = memory.snapshot();
+    assert_eq!(
+        format_window_title_localized(&snap, "0.3.2", &en),
+        "Clipboard image — RookieView 0.3.2"
+    );
+    assert_eq!(
+        format_window_title(&snap, "0.3.2"),
+        "Clipboard image — RookieView 0.3.2"
+    );
+
+    let mut zh_memory = ViewerSession::with_config(AppConfig::default());
+    let _ = zh_memory.dispatch(Command::OpenMemoryImage {
+        image: Arc::new(image_from_rgba(1, 1, vec![1, 2, 3, 4])),
+        label: zh.t("clipboard-pasted-image-label"),
+    });
+    let zh_snap = zh_memory.snapshot();
+    assert_eq!(
+        format_window_title_localized(&zh_snap, "0.3.2", &zh),
+        "剪贴板图像 — RookieView 0.3.2"
+    );
+
+    let empty = ViewerSession::empty();
+    assert_eq!(
+        format_window_title(&empty.snapshot(), "0.3.2"),
+        "RookieView 0.3.2",
+        "empty state keeps the bare app/version title"
+    );
+}
+
+#[test]
+fn decoded_has_transparency_detects_rgba8_and_rgba16f_alpha_below_full_opacity() {
+    let opaque8 = image_from_rgba(2, 1, vec![10, 20, 30, 255, 40, 50, 60, 255]);
+    assert!(!decoded_has_transparency(&opaque8));
+    let zero_alpha = image_from_rgba(1, 1, vec![0, 0, 0, 0]);
+    assert!(decoded_has_transparency(&zero_alpha));
+    let partial_alpha = image_from_rgba(2, 1, vec![255, 255, 255, 255, 0, 209, 220, 140]);
+    assert!(decoded_has_transparency(&partial_alpha));
+    let almost_opaque = image_from_rgba(1, 1, vec![10, 20, 30, 254]);
+    assert!(
+        decoded_has_transparency(&almost_opaque),
+        "alpha 254 still needs straight-alpha preservation"
+    );
+
+    let opaque16f = DecodedImage::from_rgba16f(1, 1, vec![0, 0, 0, 0x3c00], FormatKind::Hdr);
+    assert!(
+        !decoded_has_transparency(&opaque16f),
+        "half-float alpha 1.0 is opaque"
+    );
+    let transparent16f = DecodedImage::from_rgba16f(1, 1, vec![0, 0, 0, 0x3800], FormatKind::Hdr);
+    assert!(
+        decoded_has_transparency(&transparent16f),
+        "half-float alpha 0.5 is transparent"
+    );
+    let below_one = DecodedImage::from_rgba16f(1, 1, vec![0, 0, 0, 0x3bff], FormatKind::Hdr);
+    assert!(
+        decoded_has_transparency(&below_one),
+        "half-float alpha below 1.0 triggers the CPU path"
+    );
+}
+
+#[test]
+fn full_res_capture_preserves_straight_alpha_and_skips_the_opaque_gpu_pass() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct OpaqueSurfaceProvider {
+        calls: Arc<AtomicUsize>,
+    }
+
+    impl ViewportSurfaceProvider for OpaqueSurfaceProvider {
+        fn render_surface(
+            &mut self,
+            req: &SurfaceRenderRequest<'_>,
+        ) -> Result<SurfaceFrame, ImageError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            // Mimic the opaque-background GPU pass that flattened alpha in CUA D-01.
+            let mut bgra8 = vec![0_u8; (req.phys_width * req.phys_height * 4) as usize];
+            for pixel in bgra8.as_chunks_mut::<4>().0 {
+                pixel[3] = 255;
+            }
+            Ok(SurfaceFrame {
+                width: req.phys_width,
+                height: req.phys_height,
+                bgra8,
+            })
+        }
+
+        fn evict_image(&mut self, _id: LoadId) {}
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut presenter = GpuiFramePresenter::new(Some(Box::new(OpaqueSurfaceProvider {
+        calls: Arc::clone(&calls),
+    })));
+    let pixels = vec![
+        0, 0, 0, 0, // fully transparent
+        0, 209, 220, 140, // semi-transparent cyan
+        35, 165, 75, 255, // opaque green
+        10, 20, 30, 255,
+    ];
+    let image = image_from_rgba(4, 1, pixels.clone());
+    let effects = SurfaceRenderEffects::default();
+    let captured = capture_primary_frame(
+        LoadId::new(1),
+        &image,
+        ImageTransform::new(),
+        ResampleFilterKind::Lanczos3,
+        &effects,
+        &mut presenter,
+        &no_color,
+        identity_transform,
+    )
+    .expect("transparent full-resolution capture");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "transparent images must skip the opaque-background GPU pass even when a provider is attached"
+    );
+    assert_eq!((captured.width, captured.height), (4, 1));
+    assert_eq!(
+        captured.rgba8, pixels,
+        "straight alpha 0/140 and exact RGB must survive without premultiplication against black"
+    );
+}
+
+#[test]
+fn full_res_capture_uses_the_gpu_path_for_opaque_images_and_falls_back_on_error() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct RecordingProvider {
+        calls: Arc<AtomicUsize>,
+        fail: bool,
+    }
+
+    impl ViewportSurfaceProvider for RecordingProvider {
+        fn render_surface(
+            &mut self,
+            req: &SurfaceRenderRequest<'_>,
+        ) -> Result<SurfaceFrame, ImageError> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            if self.fail {
+                return Err(ImageError::Decode("simulated GPU capture failure".into()));
+            }
+            Ok(SurfaceFrame {
+                width: req.phys_width,
+                height: req.phys_height,
+                bgra8: vec![10, 20, 30, 255],
+            })
+        }
+
+        fn evict_image(&mut self, _id: LoadId) {}
+    }
+
+    let image = image_from_rgba(1, 1, vec![255, 0, 0, 255]);
+    let effects = SurfaceRenderEffects::default();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut presenter = GpuiFramePresenter::new(Some(Box::new(RecordingProvider {
+        calls: Arc::clone(&calls),
+        fail: false,
+    })));
+    let captured = capture_primary_frame(
+        LoadId::new(1),
+        &image,
+        ImageTransform::new(),
+        ResampleFilterKind::Lanczos3,
+        &effects,
+        &mut presenter,
+        &no_color,
+        identity_transform,
+    )
+    .expect("opaque GPU capture");
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "opaque images must keep the fast GPU surface path"
+    );
+    assert_eq!(
+        captured.rgba8,
+        vec![30, 20, 10, 255],
+        "GPU BGRA frame converts to RGBA"
+    );
+
+    // GPU failure still falls back to the CPU straight-alpha pipeline.
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut presenter = GpuiFramePresenter::new(Some(Box::new(RecordingProvider {
+        calls: Arc::clone(&calls),
+        fail: true,
+    })));
+    let captured = capture_primary_frame(
+        LoadId::new(1),
+        &image,
+        ImageTransform::new(),
+        ResampleFilterKind::Lanczos3,
+        &effects,
+        &mut presenter,
+        &no_color,
+        identity_transform,
+    )
+    .expect("GPU failure CPU fallback");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(captured.rgba8, vec![255, 0, 0, 255]);
+
+    // Without a provider the same CPU path is used directly.
+    let mut presenter = GpuiFramePresenter::new(None);
+    let captured = capture_primary_frame(
+        LoadId::new(1),
+        &image,
+        ImageTransform::new(),
+        ResampleFilterKind::Lanczos3,
+        &effects,
+        &mut presenter,
+        &no_color,
+        identity_transform,
+    )
+    .expect("no-provider CPU capture");
+    assert_eq!(captured.rgba8, vec![255, 0, 0, 255]);
+}
+
+#[test]
+fn cpu_full_res_capture_keeps_straight_alpha_through_filters_and_adjustments() {
+    let filtered = image_from_rgba(1, 1, vec![0, 209, 220, 140]);
+    let effects = SurfaceRenderEffects {
+        image_filter: ImageFilterKind::SoftenAndSharpen,
+        ..SurfaceRenderEffects::default()
+    };
+    let out = render_primary_cpu_rgba8(
+        &filtered,
+        ImageTransform::new(),
+        &effects,
+        &no_color,
+        identity_transform,
+    )
+    .expect("filtered CPU capture");
+    assert_eq!(out.rgba8[3], 140, "spatial filters keep alpha 140");
+    assert_eq!(
+        &out.rgba8[..3],
+        &[0, 209, 220],
+        "CPU filters must not premultiply RGB against black"
+    );
+
+    let transparent = image_from_rgba(2, 1, vec![0, 0, 0, 0, 0, 209, 220, 140]);
+    let invert = SurfaceRenderEffects {
+        adjustments: ImageAdjustments {
+            invert: true,
+            ..ImageAdjustments::default()
+        },
+        ..SurfaceRenderEffects::default()
+    };
+    let out = render_primary_cpu_rgba8(
+        &transparent,
+        ImageTransform::new(),
+        &invert,
+        &no_color,
+        identity_transform,
+    )
+    .expect("inverted CPU capture");
+    assert_eq!(out.rgba8[3], 0, "alpha 0 stays 0");
+    assert_eq!(out.rgba8[7], 140, "alpha 140 stays 140");
+    assert_eq!(
+        &out.rgba8[..3],
+        &[255, 255, 255],
+        "RGB of a transparent pixel is transformed, not black-composited"
     );
 }
 
@@ -1058,6 +1339,8 @@ fn presenter_capture_surface_frame_forwards_effects_without_replacing_active_ima
 fn v040_ui_wiring_uses_host_services_background_executor_and_localized_rename_modal() {
     let daily = include_str!("../src/shell_daily_ops.rs");
     let capture_shell = include_str!("../src/shell_capture.rs");
+    let capture_pipeline = include_str!("../src/capture.rs");
+    let capture_primary = include_str!("../src/capture_primary.rs");
     let shell_actions = include_str!("../src/shell_actions.rs");
     let context_menu = include_str!("../src/chrome/context_menu.rs");
     let rename_modal = include_str!("../src/dialogs/rename.rs");
@@ -1130,17 +1413,37 @@ fn v040_ui_wiring_uses_host_services_background_executor_and_localized_rename_mo
         );
     }
     for needle in [
-        "capture_surface_frame(&request, &effects)",
         "surface_effects_from_snapshot(&snap, monitor_icc)",
         "self.host.monitor_icc_profile()",
-        "render_primary_cpu_rgba8(",
+        "capture_primary_frame(",
         "compose_visible_cpu(",
         "self.media.transformer",
-        "checkerboard: false",
     ] {
         assert!(
             capture_shell.contains(needle),
             "shell_capture.rs missing {needle:?}"
+        );
+    }
+    for needle in [
+        "pub fn render_primary_cpu_rgba8<C, T>(",
+        "pub fn decoded_has_transparency(image: &DecodedImage) -> bool",
+        "pub use crate::capture_primary::capture_primary_frame;",
+    ] {
+        assert!(
+            capture_pipeline.contains(needle),
+            "capture.rs missing {needle:?}"
+        );
+    }
+    for needle in [
+        "capture_surface_frame(&request, effects)",
+        "render_primary_cpu_rgba8(",
+        "checkerboard: false",
+        "decoded_has_transparency(primary_image)",
+        "if presenter.has_provider() && !decoded_has_transparency(primary_image)",
+    ] {
+        assert!(
+            capture_primary.contains(needle),
+            "capture_primary.rs missing {needle:?}"
         );
     }
     for needle in [

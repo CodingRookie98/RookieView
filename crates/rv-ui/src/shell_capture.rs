@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::capture::{
-    CapturedRgba8, bgra_frame_to_rgba8, compose_visible_cpu, render_primary_cpu_rgba8,
-    surface_effects_from_snapshot, visible_geometry,
+    CapturedRgba8, bgra_frame_to_rgba8, capture_primary_frame, compose_visible_cpu,
+    render_primary_cpu_rgba8, surface_effects_from_snapshot, visible_geometry,
 };
 use rv_core::{ColorInfo, ColorManagementMode, DecodedImage, ReadingMode};
 
@@ -44,35 +44,6 @@ impl ViewerShell {
                 surface_effects_from_snapshot(&snap, monitor_icc),
             )
         };
-        let (out_w, out_h) = transform.size_after(primary_image.width, primary_image.height);
-        if self.render.presenter.has_provider() {
-            let request = SurfaceRenderRequest {
-                primary_id,
-                primary: primary_image.as_ref(),
-                secondary: None,
-                transform,
-                reading_mode: ReadingMode::Single,
-                zoom: 1.0,
-                pan_x: 0.0,
-                pan_y: 0.0,
-                phys_width: out_w,
-                phys_height: out_h,
-                filter: resample_filter,
-                is_interacting: false,
-                checkerboard: false,
-                canvas_bg: 0,
-            };
-            match self
-                .render
-                .presenter
-                .capture_surface_frame(&request, &effects)
-            {
-                Ok(frame) => return bgra_frame_to_rgba8(frame).map_err(|err| err.to_string()),
-                Err(err) => {
-                    log::warn!("GPU full-resolution capture failed, using CPU fallback: {err}");
-                }
-            }
-        }
         let host = Arc::clone(&self.host);
         let color_manager = move |pixels: &mut [u8],
                                   color: &ColorInfo,
@@ -80,10 +51,13 @@ impl ViewerShell {
                                   monitor: Option<&[u8]>| {
             host.apply_color_management_rgba8(pixels, color, mode, monitor);
         };
-        render_primary_cpu_rgba8(
+        capture_primary_frame(
+            primary_id,
             &primary_image,
             transform,
+            resample_filter,
             &effects,
+            &mut self.render.presenter,
             &color_manager,
             self.media.transformer,
         )

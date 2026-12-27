@@ -2,15 +2,24 @@
 //! v0.4.0 T-4 slideshow contracts: transition math/lifecycle, panel wiring, badge options,
 //! FTL parity, and BL-075 OSD coordination for slideshow hints.
 
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use rv_core::{AppConfig, SlideshowState, SlideshowTransition};
+use rv_core::{
+    AppConfig, Command, DecodedImage, DocumentList, Effect, FormatKind, SlideshowState,
+    SlideshowTransition, ViewerSession,
+};
+use rv_ui::chrome::{OSD_BELOW_BADGE_GAP, OSD_TOP_GAP, osd_top_offset_px};
 use rv_ui::i18n::Translator;
 use rv_ui::modes::slideshow_transition::{
     LayerRect, SLIDESHOW_TRANSITION_DURATION, SlideshowTransitionController, ease_in_out_cubic,
     resolve_layer, transition_frame,
 };
-use rv_ui::modes::{format_slideshow_badge_text, format_slideshow_badge_text_localized};
+use rv_ui::modes::{
+    SLIDESHOW_BADGE_HEIGHT, SLIDESHOW_BADGE_TOP, format_slideshow_badge_text,
+    format_slideshow_badge_text_localized, render_slideshow_badge, slideshow_badge_visible,
+};
 
 const MENUBAR_SRC: &str = include_str!("../src/chrome/menubar.rs");
 const SHELL_SRC: &str = include_str!("../src/shell.rs");
@@ -19,6 +28,8 @@ const SHELL_EFFECTS_SRC: &str = include_str!("../src/shell_effects.rs");
 const SHELL_DECODE_RUNTIME_SRC: &str = include_str!("../src/shell_decode_runtime.rs");
 const UI_ACTIONS_SRC: &str = include_str!("../src/ui_actions.rs");
 const BADGE_SRC: &str = include_str!("../src/modes/slideshow_badge.rs");
+const OSD_SRC: &str = include_str!("../src/chrome/osd_and_status.rs");
+const CHROME_MOD_SRC: &str = include_str!("../src/chrome/mod.rs");
 
 const BASE_RECT: LayerRect = LayerRect {
     left: 100.0,
@@ -477,6 +488,101 @@ fn slideshow_badge_keeps_default_text_and_appends_enabled_options() {
         Some("Slideshow: 9s · Slide".to_string())
     );
     assert!(BADGE_SRC.contains("panel-slideshow-badge"));
+}
+
+fn playing_slideshow_session() -> ViewerSession {
+    let list = DocumentList::from_paths(
+        vec![PathBuf::from("a.png"), PathBuf::from("b.png")],
+        Some(0),
+    );
+    let (mut session, effects) =
+        ViewerSession::from_document_list_with_config(list, AppConfig::default());
+    let Effect::Decode { id, .. } = effects[0] else {
+        panic!("expected decode effect");
+    };
+    let image = DecodedImage::from_rgba8(2, 2, vec![255; 16], FormatKind::Png);
+    assert!(session.on_decoded(id, Ok(Arc::new(image))));
+    let _ = session.dispatch(Command::SlideshowStart { interval_secs: 2 });
+    assert!(session.snapshot().playback.slideshow.active);
+    session
+}
+
+#[test]
+fn slideshow_badge_is_hidden_while_a_top_panel_is_open_and_visible_when_playing_closed() {
+    let idle = ViewerSession::empty();
+    let idle_snap = idle.snapshot();
+    assert!(!slideshow_badge_visible(&idle_snap, false));
+    assert!(render_slideshow_badge(&idle_snap, false, &Translator::default()).is_none());
+
+    let playing = playing_slideshow_session();
+    let snap = playing.snapshot();
+    assert!(slideshow_badge_visible(&snap, false));
+    assert!(
+        render_slideshow_badge(&snap, false, &Translator::default()).is_some(),
+        "badge must render while playing with the panel closed"
+    );
+    assert!(
+        !slideshow_badge_visible(&snap, true),
+        "any open top panel suppresses the persistent badge"
+    );
+    assert!(
+        render_slideshow_badge(&snap, true, &Translator::default()).is_none(),
+        "badge must not overlap an open top panel titlebar"
+    );
+
+    // Wiring: compose_shell_root forwards active_top_panel; the OSD clears the same badge.
+    let badge_call_start = CHROME_MOD_SRC
+        .find("render_slideshow_badge(")
+        .unwrap_or_else(|| panic!("render_slideshow_badge call must exist in chrome/mod.rs"));
+    let badge_call =
+        &CHROME_MOD_SRC[badge_call_start..CHROME_MOD_SRC.len().min(badge_call_start + 220)];
+    assert!(
+        badge_call.contains("ui.active_top_panel.is_some()")
+            && badge_call.contains("params.translator"),
+        "compose_shell_root must forward the open-panel state to the badge"
+    );
+    assert!(OSD_SRC.contains("slideshow_badge_visible(snap, panel_open)"));
+    assert!(OSD_SRC.contains("osd_top_offset_px("));
+    assert!(
+        OSD_SRC.contains("osd_toast_right_inset(panel_open, view_w)"),
+        "existing open-panel right inset must stay in place"
+    );
+}
+
+#[test]
+fn osd_stack_offsets_below_a_visible_slideshow_badge_and_stays_unchanged_when_hidden() {
+    let badge_clearance = SLIDESHOW_BADGE_TOP + SLIDESHOW_BADGE_HEIGHT + OSD_BELOW_BADGE_GAP;
+    for chrome in [0.0_f32, 24.0, 58.0] {
+        let hidden = osd_top_offset_px(chrome, false);
+        assert_eq!(
+            hidden,
+            chrome + OSD_TOP_GAP,
+            "badge hidden keeps the legacy top-chrome offset"
+        );
+        let visible = osd_top_offset_px(chrome, true);
+        assert!(
+            visible >= badge_clearance - 1.0e-4,
+            "OSD top {visible} must clear the badge bottom with an 8px gap"
+        );
+        assert!(
+            visible >= hidden,
+            "a visible badge never moves the OSD upward"
+        );
+        assert!(
+            visible > SLIDESHOW_BADGE_TOP + SLIDESHOW_BADGE_HEIGHT,
+            "zero overlap with the slideshow badge"
+        );
+    }
+    assert_eq!(
+        osd_top_offset_px(200.0, true),
+        200.0 + OSD_TOP_GAP,
+        "tall top chrome still wins when it extends below the badge"
+    );
+    assert_eq!(
+        osd_top_offset_px(0.0, true),
+        badge_clearance,
+        "hidden/fullscreen chrome still pushes the OSD below the badge"
+    );
 }
 
 #[test]

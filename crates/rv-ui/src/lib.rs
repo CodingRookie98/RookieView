@@ -3,6 +3,7 @@
 //! rv-ui — GPUI adapter layer isolating GPUI 0.3.0 from core domain logic.
 
 pub mod capture;
+mod capture_primary;
 pub mod chrome;
 pub mod clipboard_flow;
 pub mod delete_flow;
