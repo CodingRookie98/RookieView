@@ -1,8 +1,8 @@
 # v0.3.2 验收记录（维护补丁：BL-075 / BL-076 / BL-077）
 
-> **文档状态**：**封版前双端加测全部 PASS — 准备推送与打标发布 `v0.3.2`** · **建立日期**：2026-12-27 · **封版复验**：2026-12-27（T10 PASS + Captain 终验 + Windows Tier 1 CUA 4/4 PASS + WSL2 `ubuntu_dev` 680/0/3 PASS）
-> **版本目标**：`v0.3.2`（PATCH 维护补丁；工作区版本与安装器已升至 `0.3.2`，见 §1）。
-> **结论摘要**：T8 首轮红队终审拦下 BL-076 跨窗口重发布旧显式选择的 P1 缺陷（F1）及伴随文档口径（F2）；T9 以 per-field 单调 `ChoiceRevisions` 修复 F1 并补齐三字段多窗口回归与文档同步；**T10 独立红队第 2 轮复审 `verdict=pass`（0 阻断项）**；修复后全量 `local-check.ps1`（683 passed / 0 failed / 3 ignored）与 `test_generate_latest_json.py`（20/20 OK）均经 T10 与 Captain 双方独立复跑 Exit 0；**封版前追加实测**——Windows 11 @ 150% DPI 实机 Tier 1 CUA 4/4 PASS（主智能体已抽检 5 张关键截图像素）与 WSL2 `ubuntu_dev` 最终树复验（680 passed / 0 failed / 3 ignored，release 二进制 `RookieView 0.3.2`）全部通过（见 §7）；GitHub Actions CI/Release 与发布资产哈希待推送打标后回填 §8。
+> **文档状态**：**已正式发布（tag `v0.3.2` @ `5a3b8cc`，GitHub Release & `update-manifest` 已核验）** · **建立日期**：2026-12-27 · **正式发布**：2026-12-27T09:11:53Z
+> **版本目标**：`v0.3.2`（PATCH 维护补丁；封版提交 `5a3b8cc673444b7d5a04792357a722f271fc948b`，annotated tag 对象 `d3471f2addbbfcfc6cf53ecb569fbfc48e734f59`）。
+> **结论摘要**：T8 首轮红队终审拦下 BL-076 跨窗口重发布旧显式选择的 P1 缺陷（F1）及伴随文档口径（F2）；T9 以 per-field 单调 `ChoiceRevisions` 修复 F1 并补齐三字段多窗口回归与文档同步；**T10 独立红队第 2 轮复审 `verdict=pass`（0 阻断项）**；修复后全量 `local-check.ps1`（683 passed / 0 failed / 3 ignored）与 `test_generate_latest_json.py`（20/20 OK）均经 T10 与 Captain 双方独立复跑 Exit 0；Windows 11 @ 150% DPI 实机 Tier 1 CUA 4/4 PASS（主智能体抽检 5 张关键截图像素）与 WSL2 `ubuntu_dev` 最终树复验（680 passed / 0 failed / 3 ignored）全部通过（§7）；GitHub Actions CI（run `52084574768`）与 Release（run `52084579580`）全绿，5 项官方资产哈希与 Ed25519 签名清单验签通过（§8）。
 
 ---
 
@@ -38,7 +38,7 @@
 ## 2. 覆盖边界与未验证项（截至 T10 终审与 Captain 复验）
 
 1. **独立验证状态**：T7（修复前全量门禁 PASS）→ T8（独立红队终审 `needs_revision`，发现 F1/F2）→ T9（修复 F1/F2 并补三字段回归）→ **T10（独立红队第 2 轮复审 `verdict=pass`，0 阻断项，并独立重跑修复后 `local-check.ps1` 683 passed/0 failed/3 ignored 与 `unittest` 20/20 OK）** → **Captain Zero-Trust 终验**（独立复跑 `local-check.ps1` Exit 0、`rookieview-cli.exe --version = RookieView 0.3.2`、`unittest` 20/20 OK、`Cargo.lock` 仅 6/6 workspace 行、`git diff --check` Exit 0）。
-2. **发布流水线待回填**：用户已明确放行发版前加测与正式发版；CI/Release run ID、官方发布资产 SHA-256 与 `update-manifest` 验签结果将在推送与 tag `v0.3.2` 触发工作流完成后回填至 §8。
+2. **发布流水线与官方资产（已完成核验，见 §8）**：已推送 `origin main`（`5a3b8cc`）与 annotated tag `v0.3.2`（`d3471f2`），CI run `52084574768` 与 Release run `52084579580` 全部 success，5 项官方资产本地复算 SHA-256 逐项匹配，滚动 `update-manifest`（`stable.version = 0.3.2`）通过编译期内置 Ed25519 公钥验签（篡改负对照拒绝）。
 3. **Windows Tier 1 CUA 实机复测（已完成，见 §7.1）与剩余边界**：`CUA-VER-02`、`CUA-BL077-01`（1804×1202 @ 150% DPI 与 1182×711 短窗口实测 notes 独立滚动与固定头尾）、`CUA-BL075-01`（`Ctrl+Shift+I`、`Ctrl+K`、幻灯片启动后按 `Delete` 触发 `Slideshow stopped` OSD 于 +3.5s 消退）与 `CUA-BL076-01`（`--profile=classic` 便携防污染 + 实机 New Window 继承 classic 覆盖）均已 PASS；copy/move 伴随跳过路径与 Settings 跨窗口重发布路径由无头集成测试与外部复现器覆盖，本轮 CUA 未另行模拟。
 4. **WSL2 `ubuntu_dev` 最终树复验（已完成，见 §7.2）与剩余边界**：已完成 `cargo tree`（`wayland`+`x11`）、`cargo check`、`cargo test --workspace --locked`（680 passed / 0 failed / 3 ignored，13 项新 v032 测试全过）、`cargo build --release -p rv-app --locked` 与 `./target/release/rookieview --version`（`RookieView 0.3.2`）；本补丁未改动 Linux 窗口后端与安装脚本，WSLg K2/K3 实机交互未重复运行。
 5. **依赖与安全检查范围**：T7 仅审计 `Cargo.lock` 变更与生产代码卫生；未重新运行 `cargo deny` / `cargo audit` / WSL2 fuzz（如需要由 T7/captain 明确追加）。
@@ -97,7 +97,7 @@
 - [x] 独立红队终审 `verdict=pass`、0 P0/P1 阻断（T8 首轮拦下 F1/F2 → T9 修复 → T10 复审 PASS，见 §4.1）。
 - [x] 复核 CHANGELOG / README.md / README.zh-CN.md / backlog.md / roadmap.md / AGENTS.md 与本验收一致（全量相对链接 0 断链，明确标注本地候选未发版）。
 - [x] Windows 实机 Tier 1 CUA（150% DPI，`BL-077`/`BL-075`/`BL-076`/`CUA-VER-02` 4/4 PASS，Captain 抽检 5 张关键截图像素）与 WSL2 `ubuntu_dev` 最终树复验（680/0/3 PASS）已全部完成（§7）。
-- [ ] 执行 commit / push `origin main` / annotated tag `v0.3.2`，并在 CI/Release 完成后回填最终封版提交 SHA、tag 对象、CI/Release run、官方发布资产大小与 SHA-256、`update-manifest` 验签结果（§8）。
+- [x] 已执行 commit / push `origin main`（`5a3b8cc`）/ annotated tag `v0.3.2`（`d3471f2`），CI（`52084574768`）与 Release（`52084579580`）全绿，官方发布资产 SHA-256 与 `update-manifest` Ed25519 验签结果已回填至 §8。
 
 ---
 
@@ -132,3 +132,32 @@
   - `cargo test --workspace --locked` → **Exit 0**（126.72s；**680 passed / 0 failed / 3 ignored**；新增 13 项 `v0.3.2` 测试全绿：rv-core 4 + rv-app 5 + rv-ui 4）；
   - `cargo build --release -p rv-app --locked` → **Exit 0**（3m46s；55,214,256 B，SHA-256 `83bf406674ca8b23210dfaf1c5ef8d74e38fdeb5d73d2f63ca51da1c609bef1d`）；
   - `./target/release/rookieview --version` → **Exit 0**（`RookieView 0.3.2`）；`pgrep -a rookieview` 为空，Windows 仓库零改动。
+
+---
+
+## 8. GitHub Actions CI / Release 与正式发布核验（2026-12-27）
+
+- **发布标识**：
+  - `main` 封版提交：`5a3b8cc673444b7d5a04792357a722f271fc948b`（`fix(release): prepare v0.3.2 maintenance release (BL-075/076/077)`；前置方案 A 治理提交 `13167cd`）
+  - annotated tag `v0.3.2` 对象：`d3471f2addbbfcfc6cf53ecb569fbfc48e734f59`（本地与 `origin` 一致）
+- **CI 流水线（`main @ 5a3b8cc`，run [`52084574768`](https://github.com/CodingRookie98/RookieView/actions/runs/52084574768)）**：**success**（总耗时 20m26s，UTC `08:56:50Z → 09:17:16Z`）
+  - `Windows x64`（`161048975439`，20m22s）：success
+  - `Linux x64`（`161048975654`，7m44s）：success
+  - `License & Advisory Gate`（`161048975783`，19s）：success
+- **Release 流水线（tag `v0.3.2`，run [`52084579580`](https://github.com/CodingRookie98/RookieView/actions/runs/52084579580)）**：**success**（总耗时 15m07s，UTC `08:56:53Z → 09:12:00Z`）
+  - `Windows x64 release artifacts`（`161048990777`，14m37s）：success
+  - `Linux x64 release tarball`（`161048991069`，11m22s）：success
+  - `Publish GitHub release and rolling update manifest`（`161054233812`，19s）：success
+- **GitHub Release [`v0.3.2`](https://github.com/CodingRookie98/RookieView/releases/tag/v0.3.2)**（`publishedAt = 2026-12-27T09:11:53Z`，`releases/latest = v0.3.2`，`isDraft = false`，`isPrerelease = false`）：
+
+| 资产文件 | 精确字节数 | 本地独立复算 SHA-256（与 `SHA256SUMS.txt` / GitHub digest 一致） |
+| :--- | :---: | :--- |
+| `RookieView-v0.3.2-win-x64-setup.exe` | 13,117,325 | `186996ffc5dd92f383cd5076050456e720266ffcb9a92c86b2aa32bd3ccc0c8d` |
+| `RookieView-v0.3.2-win-x64.zip` | 17,141,573 | `2ded08603899de255511d7803390b6317c867b92b0f0172a66a39b4fe8b35261` |
+| `RookieView-v0.3.2-linux-x64.tar.gz` | 21,550,033 | `fbed8754a4adca6b06350df8823f97a36c0cd3923bbcf1a724b88770d2f636d2` |
+| `LibRaw-0.22.3.tar.gz` | 612,705 | `7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c` |
+| `SHA256SUMS.txt` | 386 | `45eb926c36570cdd8be6ff99faf6e7651af078324029d3b76c5901d1f2be5631` |
+
+- **滚动更新清单 [`update-manifest`](https://github.com/CodingRookie98/RookieView/releases/tag/update-manifest)**（API `updated_at = 2026-12-27T09:11:57Z`）：
+  - `channels.json`（5,449 B，SHA-256 `278880473fc6f9eaa6b6998afdbd59c348a50598e7eadf80a8bb0c7ffab65d02`）：`schema_version = 2`，`stable.version = "0.3.2"`，Windows installer / portable 与 Linux tarball 的 URL、精确字节数、SHA-256 全部匹配 `v0.3.2` Release；
+  - `channels.json.sig`（89 B，Base64 解码 64 B Ed25519 签名，SHA-256 `9e6afaf18a0a2272b3d282c0d16cecbbb7a30d948d44b40f37ece4ecc035d28e`）：使用 `crates/rv-core/src/update.rs` 编译期内置公钥 `fWo0IMuKQCYcGpcfGgIRSOiCPOqe9Xbmhsk2/zUV0SM=` 对 `channels.json` 精确字节验签 **`verified = true`**（篡改尾字节负对照返回 **`false`**）。
