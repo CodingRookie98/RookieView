@@ -49,6 +49,7 @@ use rv_image::{
     PrefetchPool,
 };
 use rv_render::wgpu_engine::WgpuGpuContext;
+use rv_ui::UiAction;
 use rv_ui::shell::{
     HostPlatform, NeighborPrefetcher, PrefetchedDecode, ShellConfig, ShellTelemetry,
     ThumbnailProvider, UpdateService, ViewerShell, WhatsNewConfig,
@@ -60,7 +61,8 @@ mod surface_provider;
 mod thumbnail_provider;
 
 use cli::{
-    apply_profile_override, format_image_error_for_log, parse_cli_args, resolve_debug_log_active,
+    SlideshowRequest, apply_profile_override, format_image_error_for_log, parse_cli_args,
+    resolve_debug_log_active, startup_slideshow_command,
 };
 use surface_provider::{GpuInitCell, make_surface_poller};
 
@@ -245,6 +247,7 @@ fn open_viewer_window(
     initial_state: Option<(ViewerSession, Vec<Effect>, Option<PrefetchedDecode>)>,
     startup_whats_new: WhatsNewPresentation,
     timing: Option<&Rc<TimingTrace>>,
+    slideshow: Option<SlideshowRequest>,
 ) {
     let timing = timing
         .cloned()
@@ -266,6 +269,7 @@ fn open_viewer_window(
         }
     };
     session.set_bookmarks(bookmarks.clone());
+    let startup_slideshow = startup_slideshow_command(slideshow, &session);
 
     let gpu_budget_bytes = usize::try_from(window_config.config.gpu_tile_budget_mib)
         .unwrap_or(256)
@@ -283,6 +287,7 @@ fn open_viewer_window(
                     opt_path,
                     None,
                     WhatsNewPresentation::None,
+                    None,
                     None,
                 );
             }
@@ -374,6 +379,14 @@ fn open_viewer_window(
                 )
             });
             let view = cx.new(|cx| ViewerShell::new(cfg, sess, eff, window, cx));
+            if let Some(command) = startup_slideshow {
+                let view_for_slideshow = view.clone();
+                window.defer(cx, move |window, cx| {
+                    view_for_slideshow.update(cx, |shell, cx| {
+                        shell.handle_ui_action(UiAction::Dispatch(command), window, cx);
+                    });
+                });
+            }
             let focus = view.read(cx).focus_handle().clone();
             window.focus(&focus, cx);
             view
@@ -709,6 +722,7 @@ fn main() {
             initial_state.take(),
             startup_whats_new,
             Some(&timing),
+            cli.slideshow,
         );
         timing.mark("window_created");
         cx.activate(true);
