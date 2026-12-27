@@ -225,4 +225,6 @@ jobs:
         run: cargo deny --locked check
 
       - name: Check RustSec advisories (cargo-audit)
-        run: cargo audit
+        # BL-082: temporary ignore for RUSTSEC-2026-0724 (zbus 5.19.0 via pinned gpui_platform_linux 0.3.0);
+        # rationale and removal condition are documented in deny.toml.
+        run: cargo audit --ignore RUSTSEC-2026-0724

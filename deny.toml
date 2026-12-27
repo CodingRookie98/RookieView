@@ -10,6 +10,13 @@ exclude-dev = true
 
 [advisories]
 version = 2
+# Temporary exception (BL-082): RUSTSEC-2026-0724 (zbus unknown-header-field local D-Bus DoS, CVSS 5.5 MEDIUM).
+# zbus 6.6.0 was upgraded to 6.9.0 in 0ca5560; only zbus 5.19.0 remains, via pinned
+# gpui_platform_linux 0.3.0 -> ashpd 0.13.13 / accesskit_unix 0.22.1 (no upstream 5.x patch;
+# Windows does not link zbus). Remove this ignore once upstream gpui_platform_linux moves to zbus >= 6.9.0.
+ignore = [
+    "RUSTSEC-2026-0724",
+]
 
 [licenses]
 version = 2
