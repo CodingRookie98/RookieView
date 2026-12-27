@@ -1,10 +1,51 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Session decode/viewport/dispatch helpers extracted from `session.rs`.
 
+use std::borrow::Cow;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use super::*;
 use crate::cli_overrides::SharedCliOverrides;
+use crate::slideshow::SlideshowAdvance;
+
+pub(super) fn initial_slideshow_seed() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0x9E37_79B9_7F4A_7C15, |duration| duration.as_nanos() as u64)
+}
 
 impl ViewerSession {
+    pub(super) fn document_file_name<'a>(
+        &'a self,
+        list: Option<&'a DocumentList>,
+    ) -> Option<Cow<'a, str>> {
+        list.and_then(|list| list.primary_file_name(self.reading_mode))
+            .or_else(|| self.memory_label.as_deref().map(Cow::Borrowed))
+    }
+
+    /// Inject the base seed used to derive deterministic slideshow shuffle decks.
+    pub fn set_slideshow_seed(&mut self, seed: u64) {
+        self.slideshow_seed = seed;
+    }
+
+    /// Builder variant of [`Self::set_slideshow_seed`].
+    #[must_use]
+    pub fn with_slideshow_seed(mut self, seed: u64) -> Self {
+        self.set_slideshow_seed(seed);
+        self
+    }
+
+    pub(super) fn dispatch_v040_command(&mut self, cmd: Command) -> Vec<Effect> {
+        match cmd {
+            Command::SetSlideshowRepeat(_)
+            | Command::SetSlideshowShuffle(_)
+            | Command::SetSlideshowTransition(_) => self.dispatch_slideshow_settings(cmd),
+            Command::SetExternalEditorPath(path) => self.set_external_editor_path(path),
+            Command::OpenMemoryImage { image, label } => self.open_memory_image(image, label),
+            _ => Vec::new(),
+        }
+    }
+
     pub(super) fn alloc_load_id(&mut self) -> LoadId {
         let id = self.next_load_id;
         self.next_load_id = id.next();

@@ -400,6 +400,17 @@ impl HostPlatform for AppHostPlatform {
             .map_err(|err| err.to_string())
     }
 
+    fn save_image_rgba8(
+        &self,
+        path: &Path,
+        width: u32,
+        height: u32,
+        rgba8: &[u8],
+    ) -> Result<(), String> {
+        rv_image::encode::save_rgba8_atomic(path, width, height, rgba8)
+            .map_err(|err| err.to_string())
+    }
+
     fn set_always_on_top(&self, _window: &mut Window, on_top: bool) {
         #[cfg(target_os = "windows")]
         crate::win32_window::set_always_on_top(on_top);
@@ -815,5 +826,36 @@ mod tests {
         assert!(!summary.contains("SecretAlbum"), "{summary}");
 
         let _ = std::fs::remove_dir_all(&logs_dir);
+    }
+
+    #[test]
+    fn host_platform_save_image_rgba8_writes_atomically_through_rv_image() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        let dir =
+            std::env::temp_dir().join(format!("rv_host_save_test_{}_{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("create dir: {err}"));
+        let host = AppHostPlatform::new(
+            Arc::new(|_| {}),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+            dir.join("logs"),
+            false,
+        );
+        let path = dir.join("visible.png");
+        let pixels = [255_u8, 0, 0, 255, 0, 255, 0, 255];
+        HostPlatform::save_image_rgba8(&host, &path, 2, 1, &pixels)
+            .unwrap_or_else(|err| panic!("save image: {err}"));
+        assert!(path.is_file());
+        let decoded =
+            rv_image::decode_path(&path).unwrap_or_else(|err| panic!("decode saved: {err}"));
+        assert_eq!((decoded.width, decoded.height), (2, 1));
+        assert_eq!(decoded.as_rgba8(), Some(pixels.as_slice()));
+
+        let unsupported = dir.join("visible.unsupported");
+        assert!(HostPlatform::save_image_rgba8(&host, &unsupported, 2, 1, &pixels).is_err());
+        assert!(!unsupported.exists(), "failed save must not create a file");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

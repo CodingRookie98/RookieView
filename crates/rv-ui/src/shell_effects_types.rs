@@ -127,6 +127,16 @@ pub trait HostPlatform: Send + Sync {
     fn launch_external_editor(&self, _editor: &Path, _image_path: &Path) -> Result<(), String> {
         Err("external editor service unavailable".to_owned())
     }
+    /// Encode and atomically save an RGBA8 image (PNG/JPEG/BMP/WebP/TIFF by extension).
+    fn save_image_rgba8(
+        &self,
+        _path: &Path,
+        _width: u32,
+        _height: u32,
+        _rgba8: &[u8],
+    ) -> Result<(), String> {
+        Err("image save service unavailable".to_owned())
+    }
     /// Toggle always-on-top for the window.
     fn set_always_on_top(&self, window: &mut Window, on_top: bool);
     /// Toggle window maximize/restore.

@@ -8,6 +8,10 @@ mod shell_render;
 
 #[path = "shell_actions.rs"]
 mod shell_actions;
+#[path = "shell_capture.rs"]
+mod shell_capture;
+#[path = "shell_daily_ops.rs"]
+mod shell_daily_ops;
 #[path = "shell_decode_runtime.rs"]
 mod shell_decode_runtime;
 #[path = "shell_delete.rs"]

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Floating context menu at `(x, y)` clamped within the viewport.
 
+use std::path::Path;
+
 use gpui::{AnyElement, Context, MouseButton, SharedString, div, prelude::*, px, rgb};
 use rv_core::{Command, OverlayState, SortOrder, ViewSnapshot};
 
@@ -12,7 +14,79 @@ use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, TopPanelKind, UiAction, UiModalKind};
 
 const MENU_WIDTH: f32 = 284.0;
-const MENU_HEIGHT: f32 = 612.0;
+/// Approximate context menu height used to clamp placement inside the viewport.
+pub const CONTEXT_MENU_HEIGHT: f32 = 724.0;
+
+/// Descriptor for one of the seven quick-bar icons in the context menu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuickBarItem {
+    /// Stable element id for the quick icon.
+    pub id: &'static str,
+    /// Monochrome embedded icon glyph.
+    pub glyph: UiIcon,
+    /// Click action, or `None` when a disk-only action is disabled for in-memory images.
+    pub action: Option<UiAction>,
+    /// Whether this action requires a backing file on disk.
+    pub disk_only: bool,
+}
+
+/// Build the 7-icon quick bar for the current document path.
+///
+/// The copy icon always copies the image pixels; disk-only actions (rename, external editor,
+/// reveal) are disabled cleanly when viewing an in-memory clipboard image.
+pub fn quick_bar_items(current_path: Option<&Path>) -> Vec<QuickBarItem> {
+    let has_disk_path = current_path.is_some();
+    let item = |id: &'static str, glyph: UiIcon, action: UiAction, disk_only: bool| QuickBarItem {
+        id,
+        glyph,
+        action: (has_disk_path || !disk_only).then_some(action),
+        disk_only,
+    };
+    vec![
+        item(
+            "rv-cm-q-img",
+            UiIcon::Image,
+            UiAction::ToggleTopPanel(TopPanelKind::Image),
+            false,
+        ),
+        item(
+            "rv-cm-q-copy",
+            UiIcon::Copy,
+            UiAction::CopyImageToClipboard,
+            false,
+        ),
+        item(
+            "rv-cm-q-save",
+            UiIcon::Save,
+            UiAction::SaveVisibleImage,
+            false,
+        ),
+        item(
+            "rv-cm-q-rename",
+            UiIcon::Pencil,
+            UiAction::OpenModal(UiModalKind::Rename),
+            true,
+        ),
+        item(
+            "rv-cm-q-edit",
+            UiIcon::ExternalLink,
+            UiAction::OpenExternalEditor,
+            true,
+        ),
+        item(
+            "rv-cm-q-dir",
+            UiIcon::Folder,
+            UiAction::RevealInExplorer,
+            true,
+        ),
+        item(
+            "rv-cm-q-close",
+            UiIcon::X,
+            UiAction::Dispatch(Command::CloseOverlays),
+            false,
+        ),
+    ]
+}
 
 /// Label for the context menu row toggling window chrome visibility.
 pub fn chrome_toggle_label(hide_chrome: bool) -> &'static str {
@@ -54,68 +128,29 @@ pub(super) fn render_context_menu(
     let OverlayState::ContextMenu { x, y } = snap.chrome.overlay else {
         return None;
     };
-    let (left, top) =
-        clamp_menu_position(x, y, MENU_WIDTH, MENU_HEIGHT, params.view_w, params.view_h);
+    let (left, top) = clamp_menu_position(
+        x,
+        y,
+        MENU_WIDTH,
+        CONTEXT_MENU_HEIGHT,
+        params.view_w,
+        params.view_h,
+    );
     let tr = params.translator;
     let palette = params.palette;
+    let has_current_path = snap.document.current_path.is_some();
 
-    let quick_row = div()
+    let mut quick_row = div()
         .flex()
         .items_center()
         .justify_between()
         .gap_1()
         .pb_1()
         .border_b_1()
-        .border_color(rgb(palette.surface_border))
-        .child(quick_icon(
-            "rv-cm-q-img",
-            UiIcon::Image,
-            palette,
-            UiAction::ToggleTopPanel(TopPanelKind::Image),
-            cx,
-        ))
-        .child(quick_icon(
-            "rv-cm-q-dir",
-            UiIcon::Folder,
-            palette,
-            UiAction::RevealInExplorer,
-            cx,
-        ))
-        .child(quick_icon(
-            "rv-cm-q-copy",
-            UiIcon::Copy,
-            palette,
-            UiAction::CopyImagePathToClipboard,
-            cx,
-        ))
-        .child(quick_icon(
-            "rv-cm-q-list",
-            UiIcon::List,
-            palette,
-            UiAction::OpenModal(UiModalKind::FileNavigator),
-            cx,
-        ))
-        .child(quick_icon(
-            "rv-cm-q-edit",
-            UiIcon::Pencil,
-            palette,
-            UiAction::OpenExternalEditor,
-            cx,
-        ))
-        .child(quick_icon(
-            "rv-cm-q-about",
-            UiIcon::Info,
-            palette,
-            UiAction::OpenModal(UiModalKind::About),
-            cx,
-        ))
-        .child(quick_icon(
-            "rv-cm-q-close",
-            UiIcon::X,
-            palette,
-            UiAction::Dispatch(Command::CloseOverlays),
-            cx,
-        ));
+        .border_color(rgb(palette.surface_border));
+    for item in quick_bar_items(snap.document.current_path) {
+        quick_row = quick_row.child(quick_icon(item.id, item.glyph, palette, item.action, cx));
+    }
 
     let rotate_row = div()
         .px_2()
@@ -193,6 +228,38 @@ pub(super) fn render_context_menu(
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
             .child(quick_row)
+            .child(menu_row(
+                "rv-cm-copyimage",
+                tr.t("ctx-copy-image"),
+                "Ctrl+C",
+                palette,
+                UiAction::CopyImageToClipboard,
+                cx,
+            ))
+            .child(menu_row(
+                "rv-cm-savevisible",
+                tr.t("ctx-save-visible"),
+                "Ctrl+Alt+S",
+                palette,
+                UiAction::SaveVisibleImage,
+                cx,
+            ))
+            .child(menu_row(
+                "rv-cm-paste",
+                tr.t("ctx-paste"),
+                "Ctrl+V",
+                palette,
+                UiAction::PasteFromClipboard,
+                cx,
+            ))
+            .child(menu_row_optional(
+                "rv-cm-rename",
+                tr.t("ctx-rename"),
+                "F2",
+                palette,
+                has_current_path.then_some(UiAction::OpenModal(UiModalKind::Rename)),
+                cx,
+            ))
             .child(menu_row(
                 "rv-cm-open",
                 tr.t("menu-open"),
@@ -275,46 +342,46 @@ pub(super) fn render_context_menu(
                 cx,
             ))
             .child(menu_sep(palette))
-            .child(menu_row(
+            .child(menu_row_optional(
                 "rv-cm-copypath",
                 tr.t("ctx-copy-path"),
-                "Ctrl+C",
+                "Ctrl+Shift+C",
                 palette,
-                UiAction::CopyImagePathToClipboard,
+                has_current_path.then_some(UiAction::CopyImagePathToClipboard),
                 cx,
             ))
-            .child(menu_row(
+            .child(menu_row_optional(
                 "rv-cm-reveal",
                 tr.t("ctx-reveal-explorer"),
                 "Ctrl+Enter",
                 palette,
-                UiAction::RevealInExplorer,
+                has_current_path.then_some(UiAction::RevealInExplorer),
                 cx,
             ))
-            .child(menu_row(
+            .child(menu_row_optional(
                 "rv-cm-ext",
                 tr.t("ctx-open-external"),
                 "Ctrl+E",
                 palette,
-                UiAction::OpenExternalEditor,
+                has_current_path.then_some(UiAction::OpenExternalEditor),
                 cx,
             ))
-            .child(menu_row(
+            .child(menu_row_optional(
                 "rv-cm-copyto",
                 tr.t("ctx-copy-to-photo-folder"),
                 "",
                 palette,
-                UiAction::ToggleTopPanel(TopPanelKind::CopyToFolder),
+                has_current_path.then_some(UiAction::ToggleTopPanel(TopPanelKind::CopyToFolder)),
                 cx,
             ))
-            .child(menu_row(
+            .child(menu_row_optional(
                 "rv-cm-delete",
                 tr.t("ctx-delete"),
                 "Del",
                 palette,
-                UiAction::Dispatch(Command::DeleteCurrent {
+                has_current_path.then_some(UiAction::Dispatch(Command::DeleteCurrent {
                     permanent_override: false,
-                }),
+                })),
                 cx,
             ))
             .child(menu_sep(palette))
@@ -373,28 +440,37 @@ fn quick_icon(
     id: &'static str,
     glyph: UiIcon,
     palette: &ThemePalette,
-    action: UiAction,
+    action: Option<UiAction>,
     cx: &mut Context<ViewerShell>,
 ) -> impl IntoElement {
-    let hover_bg = palette.btn_hover;
-    div()
+    let mut button = div()
         .id(id)
         .w(px(30.0))
         .h(px(30.0))
         .rounded_sm()
-        .bg(rgb(palette.btn_bg))
-        .text_color(rgb(palette.btn_text))
         .flex()
         .items_center()
         .justify_center()
-        .cursor_pointer()
-        .hover(move |s| s.bg(rgb(hover_bg)))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.handle_ui_action(UiAction::Dispatch(Command::CloseOverlays), window, cx);
-            this.handle_ui_action(action.clone(), window, cx);
-        }))
-        .child(icon(glyph, 16.0, palette.btn_text))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+    if let Some(action) = action {
+        let hover_bg = palette.btn_hover;
+        button = button
+            .bg(rgb(palette.btn_bg))
+            .text_color(rgb(palette.btn_text))
+            .cursor_pointer()
+            .hover(move |s| s.bg(rgb(hover_bg)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.handle_ui_action(UiAction::Dispatch(Command::CloseOverlays), window, cx);
+                this.handle_ui_action(action.clone(), window, cx);
+            }))
+            .child(icon(glyph, 16.0, palette.btn_text));
+    } else {
+        button = button
+            .bg(rgb(palette.surface_bg))
+            .text_color(rgb(palette.text_muted))
+            .child(icon(glyph, 16.0, palette.text_muted));
+    }
+    button
 }
 
 fn mini_rot_btn(
@@ -431,6 +507,34 @@ fn menu_row(
     action: UiAction,
     cx: &mut Context<ViewerShell>,
 ) -> impl IntoElement {
+    menu_row_optional(id, label, shortcut, palette, Some(action), cx)
+}
+
+fn menu_row_optional(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    shortcut: &'static str,
+    palette: &ThemePalette,
+    action: Option<UiAction>,
+    cx: &mut Context<ViewerShell>,
+) -> impl IntoElement {
+    let label = label.into();
+    let Some(action) = action else {
+        return div()
+            .id(id)
+            .px_2()
+            .py(px(3.0))
+            .min_h(px(22.0))
+            .rounded_sm()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .text_color(rgb(palette.text_muted))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(label)
+            .child(div().text_color(rgb(palette.text_muted)).child(shortcut));
+    };
     let hover_bg = palette.btn_active_bg;
     let hover_fg = palette.btn_active_text;
     div()
@@ -450,6 +554,6 @@ fn menu_row(
             this.handle_ui_action(UiAction::Dispatch(Command::CloseOverlays), window, cx);
             this.handle_ui_action(action.clone(), window, cx);
         }))
-        .child(label.into())
+        .child(label)
         .child(div().text_color(rgb(palette.text_muted)).child(shortcut))
 }

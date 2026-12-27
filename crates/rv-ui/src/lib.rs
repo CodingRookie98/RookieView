@@ -2,7 +2,9 @@
 #![forbid(unsafe_code)]
 //! rv-ui — GPUI adapter layer isolating GPUI 0.3.0 from core domain logic.
 
+pub mod capture;
 pub mod chrome;
+pub mod clipboard_flow;
 pub mod delete_flow;
 pub mod dialogs;
 pub mod error_format;
@@ -11,6 +13,7 @@ pub mod icons;
 pub mod input;
 pub mod modes;
 pub mod presenter;
+pub mod rename_flow;
 pub mod shell;
 pub mod theme;
 pub mod title;

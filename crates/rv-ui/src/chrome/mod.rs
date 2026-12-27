@@ -26,7 +26,9 @@ use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
 use crate::widgets::button::{ButtonLayout, ButtonVariant, icon_button, text_button};
 
-pub use context_menu::{chrome_toggle_label, clamp_menu_position};
+pub use context_menu::{
+    CONTEXT_MENU_HEIGHT, QuickBarItem, chrome_toggle_label, clamp_menu_position, quick_bar_items,
+};
 pub use hover_bar::{
     SCRUBBER_BOTTOM_OFFSET, SCRUBBER_HIT_PADDING, SCRUBBER_SIDE_MARGIN, SCRUBBER_TRACK_HEIGHT,
     scrubber_fill_fraction, scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed,
@@ -432,6 +434,10 @@ pub(crate) fn handle_shell_key_down(
         event.keystroke.modifiers.alt,
         event.keystroke.modifiers.shift,
     );
+    if shell.ui_state.active_modal == UiModalKind::Rename {
+        shell.handle_rename_key_down(event, cx);
+        return;
+    }
     let overlay = shell.session.snapshot().chrome.overlay;
     match route_modal_or_overlay_key(&shell.ui_state, overlay, key, !ctrl && !alt && !shift) {
         ModalKeyResult::NotConsumed => {}
@@ -516,6 +522,7 @@ mod tests {
             UiModalKind::WhatsNew,
             UiModalKind::DeleteConfirm,
             UiModalKind::MetaInformation,
+            UiModalKind::Rename,
         ] {
             let ui = ShellUiState {
                 active_modal: modal,

@@ -43,6 +43,11 @@ impl ViewerShell {
                 if modal == UiModalKind::DeleteConfirm {
                     return;
                 }
+                if modal == UiModalKind::Rename {
+                    self.open_rename_modal(cx);
+                    return;
+                }
+                self.ui_state.rename_dialog = None;
                 if self.ui_state.active_modal == UiModalKind::DeleteConfirm {
                     let _ = crate::delete_flow::cancel_delete_dialog(&mut self.ui_state);
                 }
@@ -66,7 +71,9 @@ impl ViewerShell {
                 cx.notify();
             }
             UiAction::CloseModal => {
-                if self.ui_state.active_modal == UiModalKind::DeleteConfirm {
+                if self.ui_state.active_modal == UiModalKind::Rename {
+                    self.cancel_rename(cx);
+                } else if self.ui_state.active_modal == UiModalKind::DeleteConfirm {
                     self.cancel_delete_ui(cx);
                 } else if self.ui_state.active_modal == UiModalKind::WhatsNew {
                     self.dismiss_whats_new(cx);
@@ -156,8 +163,16 @@ impl ViewerShell {
                     cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
                     let msg = self.translator.t("ctx-path-copied-toast");
                     self.show_ui_toast(msg, cx);
+                } else {
+                    let msg = self.translator.t("clipboard-path-unavailable-toast");
+                    self.show_ui_toast(msg, cx);
                 }
             }
+            UiAction::CopyImageToClipboard => self.copy_current_image_to_clipboard(cx),
+            UiAction::PasteFromClipboard => self.paste_from_clipboard(window, cx),
+            UiAction::SaveVisibleImage => self.save_visible_image(window, cx),
+            UiAction::ConfirmRename => self.confirm_rename(cx),
+            UiAction::PickExternalEditor => self.pick_external_editor(cx),
             UiAction::RevealInExplorer => {
                 if let Some(path) = self
                     .session
@@ -169,17 +184,7 @@ impl ViewerShell {
                     self.host.reveal_in_file_manager(&path);
                 }
             }
-            UiAction::OpenExternalEditor => {
-                if let Some(path) = self
-                    .session
-                    .snapshot()
-                    .document
-                    .current_path
-                    .map(Path::to_path_buf)
-                {
-                    self.open_external_target_in_os(&path.as_os_str().to_string_lossy());
-                }
-            }
+            UiAction::OpenExternalEditor => self.open_in_external_editor(cx),
             UiAction::ShowToast(msg) => self.show_ui_toast(msg, cx),
             UiAction::MinimizeWindow => window.minimize_window(),
             UiAction::ToggleWindowMaximize => {

@@ -10,6 +10,7 @@ use rv_core::{Command, LoadState, UpdateInfo, UpdateNotes, ViewSnapshot};
 
 use crate::delete_flow::DeleteDialog;
 use crate::dialogs::group_labels::PairedIndex;
+use crate::rename_flow::RenameDialog;
 use crate::shell::ThumbnailFrame;
 
 /// Top-bar dropdown / side panel currently open.
@@ -35,6 +36,7 @@ pub enum UiModalKind {
     WhatsNew,
     DeleteConfirm,
     MetaInformation,
+    Rename,
 }
 
 /// Categories shown in the left navigation rail of the Settings dialog.
@@ -87,6 +89,8 @@ pub struct ShellUiState {
     pub whats_new_banner_visible: bool,
     /// Pending deletion dialog details while `active_modal == UiModalKind::DeleteConfirm`.
     pub delete_dialog: Option<DeleteDialog>,
+    /// Pending F2 rename modal state while `active_modal == UiModalKind::Rename`.
+    pub rename_dialog: Option<RenameDialog>,
     /// Language-independent paired-file lookup index for the current directories.
     pub paired_index: PairedIndex,
     /// Whether the composition root injected a [`crate::shell::ThumbnailProvider`].
@@ -152,6 +156,16 @@ pub enum UiAction {
     CopyMetaInfoToClipboard,
     /// Copy current image file path to the system clipboard.
     CopyImagePathToClipboard,
+    /// Copy the current full-resolution transformed/processed image to the system clipboard.
+    CopyImageToClipboard,
+    /// Paste an image or copied file path(s) from the system clipboard.
+    PasteFromClipboard,
+    /// Prompt for a destination and save the currently visible viewport image.
+    SaveVisibleImage,
+    /// Confirm the active rename dialog.
+    ConfirmRename,
+    /// Prompt for an external editor executable and persist it.
+    PickExternalEditor,
     /// Reveal the current image file in the OS file explorer.
     RevealInExplorer,
     /// Open the current image in the OS default external editor/viewer.

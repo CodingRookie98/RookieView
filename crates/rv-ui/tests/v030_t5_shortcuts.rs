@@ -43,9 +43,13 @@ fn t5_shortcuts_cycle_icc_and_toggle_fix_zoom_with_localized_osd() {
                 );
             }
         }
-        // UI-level shortcuts remain untouched.
+        // v0.4.0: Ctrl+C copies the image; Ctrl+Shift+C copies the file path.
         assert_eq!(
             router.map_ui_action("c", true, false, false),
+            Some(rv_ui::UiAction::CopyImageToClipboard)
+        );
+        assert_eq!(
+            router.map_ui_action("c", true, false, true),
             Some(rv_ui::UiAction::CopyImagePathToClipboard)
         );
     }

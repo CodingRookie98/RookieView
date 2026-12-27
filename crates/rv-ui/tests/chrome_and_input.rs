@@ -291,6 +291,10 @@ fn new_bandiview_key_bindings_and_ui_actions_map_cleanly() {
     );
     assert_eq!(
         bandi.map_ui_action("c", true, false, false),
+        Some(UiAction::CopyImageToClipboard)
+    );
+    assert_eq!(
+        bandi.map_ui_action("c", true, false, true),
         Some(UiAction::CopyImagePathToClipboard)
     );
     assert_eq!(
