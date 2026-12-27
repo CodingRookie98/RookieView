@@ -386,6 +386,20 @@ impl HostPlatform for AppHostPlatform {
         rv_app::platform::shell_ops::open_directory_in_os(path);
     }
 
+    fn copy_image_to_clipboard(&self, width: u32, height: u32, rgba8: &[u8]) -> Result<(), String> {
+        rv_app::platform::clipboard::copy_image_to_clipboard(width, height, rgba8)
+            .map_err(|err| err.to_string())
+    }
+
+    fn rename_file(&self, src: &Path, new_name: &str) -> Result<PathBuf, String> {
+        rv_app::platform::shell_ops::rename_file(src, new_name).map_err(|err| err.to_string())
+    }
+
+    fn launch_external_editor(&self, editor: &Path, image_path: &Path) -> Result<(), String> {
+        rv_app::platform::shell_ops::launch_external_editor(editor, image_path)
+            .map_err(|err| err.to_string())
+    }
+
     fn set_always_on_top(&self, _window: &mut Window, on_top: bool) {
         #[cfg(target_os = "windows")]
         crate::win32_window::set_always_on_top(on_top);

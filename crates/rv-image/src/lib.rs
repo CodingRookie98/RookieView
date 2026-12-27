@@ -22,6 +22,7 @@ pub mod codecs;
 pub mod color;
 mod color_metadata;
 pub mod date_taken;
+pub mod encode;
 pub mod jpeg_guard;
 pub mod metadata;
 pub mod prefetch;
@@ -35,6 +36,7 @@ use std::path::Path;
 
 pub use animation::DefaultAnimationOpener;
 pub use date_taken::ExifDateTakenProvider;
+pub use encode::{encode_cf_dib_rgba8, encode_png_rgba8, encode_rgba8, save_rgba8_atomic};
 pub use metadata::ExifMetadataExtractor;
 pub use prefetch::PrefetchPool;
 pub use rv_core::{
