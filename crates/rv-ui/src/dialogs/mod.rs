@@ -14,6 +14,7 @@ pub mod meta_info;
 pub mod meta_info_view;
 mod modal_controls;
 mod photo_folders;
+mod rename;
 mod settings;
 pub mod settings_view;
 mod update;
@@ -61,6 +62,7 @@ pub use photo_folders::{
     MAX_PHOTO_FOLDER_SLOTS, format_photo_folder_name, photo_folder_slot_number,
     render_photo_folders_panel, valid_photo_folder_slots,
 };
+pub use rename::{format_rename_validation_error, render_rename_modal};
 pub use settings::{
     RESERVED_SETTINGS_SLOTS, SETTINGS_SECTIONS, SettingsSectionSpec, mode_after_toggle,
     render_settings_modal,
@@ -117,5 +119,8 @@ pub fn render_active_modal(
             delete_confirm::render_delete_confirm_modal(snap, ui, view_w, view_h, tr, palette, cx)
         }
         UiModalKind::MetaInformation => views.meta_info.map(|view| view.clone().into_any_element()),
+        UiModalKind::Rename => {
+            rename::render_rename_modal(snap, ui, view_w, view_h, tr, palette, cx)
+        }
     }
 }

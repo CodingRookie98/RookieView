@@ -67,6 +67,8 @@ $OpenLabelEnglish = 'Open with RookieView'
 $OpenLabelChinese = [System.Text.RegularExpressions.Regex]::Unescape('\u7528 RookieView \u6253\u5f00')
 $BrowseLabelEnglish = 'Browse folder in RookieView'
 $BrowseLabelChinese = [System.Text.RegularExpressions.Regex]::Unescape('\u7528 RookieView \u6d4f\u89c8\u6587\u4ef6\u5939')
+$SlideshowLabelEnglish = 'Start slideshow in RookieView'
+$SlideshowLabelChinese = [System.Text.RegularExpressions.Regex]::Unescape('\u7528 RookieView \u5e7b\u706f\u7247\u64ad\u653e')
 
 function Get-RegValueInfo {
     param(
@@ -385,6 +387,7 @@ $InstalledLibRawDll = Join-Path $InstallDir 'raw_r.dll'
 $UninsExe = Join-Path $InstallDir 'unins000.exe'
 $ExpectedIcon = $ExpectedExe + ',0'
 $ExpectedCommand = '"' + $ExpectedExe + '" "%1"'
+$ExpectedSlideshowCommand = '"' + $ExpectedExe + '" --slideshow "%1"'
 
 $OverallPass = $false
 $FatalError = $null
@@ -572,8 +575,10 @@ try {
             Test-EmptyStringValue -Failures $failures -Root $script:Hkcu -SubKey $ctxKey -ValueName 'SubCommands' -Label ('Context SubCommands ' + $alias.Ext)
             Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\open') -ValueName '' -ExpectedAny @($OpenLabelEnglish, $OpenLabelChinese) -Label ('Context Open label ' + $alias.Ext)
             Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\open\command') -ValueName '' -ExpectedAny @($ExpectedCommand) -Label ('Context Open command ' + $alias.Ext) -CaseInsensitive
+            Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\slideshow') -ValueName '' -ExpectedAny @($SlideshowLabelEnglish, $SlideshowLabelChinese) -Label ('Context Slideshow label ' + $alias.Ext)
+            Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\slideshow\command') -ValueName '' -ExpectedAny @($ExpectedSlideshowCommand) -Label ('Context Slideshow command ' + $alias.Ext) -CaseInsensitive
         }
-        Complete-Check -Id 'ctx.systemfileassociations' -Failures $failures -PassDetail ([string]$Aliases.Count + ' file-extension cascading menus RookieView > Open with RookieView')
+        Complete-Check -Id 'ctx.systemfileassociations' -Failures $failures -PassDetail ([string]$Aliases.Count + ' file-extension cascading menus RookieView > Open with RookieView + Start slideshow in RookieView')
 
         $failures = New-Object System.Collections.Generic.List[string]
         $dirKey = 'Software\Classes\Directory\shell\RookieView'
@@ -582,7 +587,9 @@ try {
         Test-EmptyStringValue -Failures $failures -Root $script:Hkcu -SubKey $dirKey -ValueName 'SubCommands' -Label 'Directory Context SubCommands'
         Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($dirKey + '\shell\browse') -ValueName '' -ExpectedAny @($BrowseLabelEnglish, $BrowseLabelChinese) -Label 'Directory Browse label'
         Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($dirKey + '\shell\browse\command') -ValueName '' -ExpectedAny @($ExpectedCommand) -Label 'Directory Browse command' -CaseInsensitive
-        Complete-Check -Id 'ctx.directory' -Failures $failures -PassDetail 'Directory cascading menu RookieView > Browse folder in RookieView'
+        Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($dirKey + '\shell\slideshow') -ValueName '' -ExpectedAny @($SlideshowLabelEnglish, $SlideshowLabelChinese) -Label 'Directory Slideshow label'
+        Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($dirKey + '\shell\slideshow\command') -ValueName '' -ExpectedAny @($ExpectedSlideshowCommand) -Label 'Directory Slideshow command' -CaseInsensitive
+        Complete-Check -Id 'ctx.directory' -Failures $failures -PassDetail 'Directory cascading menu RookieView > Browse folder in RookieView + Start slideshow in RookieView'
 
         $failures = New-Object System.Collections.Generic.List[string]
         $appQuery = Invoke-RegQueryExitCode -KeyPath 'HKCU\Software\Classes\Applications\rookieview.exe'
@@ -597,6 +604,8 @@ try {
         $firstExt = $Aliases[0].Ext
         $ObservedLabels['openWithLabel'] = [string](Get-RegValueInfo -Root $script:Hkcu -SubKey ('Software\Classes\SystemFileAssociations\' + $firstExt + '\shell\RookieView\shell\open') -ValueName '').value
         $ObservedLabels['browseLabel'] = [string](Get-RegValueInfo -Root $script:Hkcu -SubKey 'Software\Classes\Directory\shell\RookieView\shell\browse' -ValueName '').value
+        $ObservedLabels['slideshowLabel'] = [string](Get-RegValueInfo -Root $script:Hkcu -SubKey ('Software\Classes\SystemFileAssociations\' + $firstExt + '\shell\RookieView\shell\slideshow') -ValueName '').value
+        $ObservedLabels['directorySlideshowLabel'] = [string](Get-RegValueInfo -Root $script:Hkcu -SubKey 'Software\Classes\Directory\shell\RookieView\shell\slideshow' -ValueName '').value
 
         if ($UninstallerPresent) {
             $uninsArgs = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
@@ -624,6 +633,8 @@ try {
         Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey 'Software\RookieView' -Label 'uninstall Software\RookieView'
         Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey 'Software\Classes\Applications\rookieview.exe' -Label 'uninstall Applications\rookieview.exe'
         Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey 'Software\Classes\Directory\shell\RookieView' -Label 'uninstall Directory\shell\RookieView'
+        Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey 'Software\Classes\Directory\shell\RookieView\shell\browse' -Label 'uninstall Directory browse'
+        Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey 'Software\Classes\Directory\shell\RookieView\shell\slideshow' -Label 'uninstall Directory slideshow'
         Test-ValueAbsent -Failures $failures -Root $script:Hkcu -SubKey 'Software\RegisteredApplications' -ValueName 'RookieView' -Label 'uninstall RegisteredApplications RookieView'
         foreach ($fmt in $Formats) {
             Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey ('Software\Classes\' + $fmt.ProgId) -Label ('uninstall ProgID ' + $fmt.ProgId)
@@ -633,6 +644,8 @@ try {
             Test-ValueAbsent -Failures $failures -Root $script:Hkcu -SubKey $owSub -ValueName $alias.ProgId -Label ('uninstall OpenWithProgids ' + $alias.Ext)
             $ctxKey = 'Software\Classes\SystemFileAssociations\' + $alias.Ext + '\shell\RookieView'
             Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey $ctxKey -Label ('uninstall SystemFileAssociations ' + $alias.Ext)
+            Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\open') -Label ('uninstall SystemFileAssociations open ' + $alias.Ext)
+            Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\slideshow') -Label ('uninstall SystemFileAssociations slideshow ' + $alias.Ext)
             $currentOwNames = @(Get-RegValueNames -Root $script:Hkcu -SubKey $owSub)
             $baselineNames = @()
             foreach ($b in $OpenWithBaseline) { if ($b['ext'] -eq $alias.Ext) { $baselineNames = @($b['names']); break } }

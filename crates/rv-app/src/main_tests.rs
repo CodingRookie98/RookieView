@@ -2,8 +2,8 @@
 //! Unit tests for `main.rs`, moved out to keep the production file small.
 
 use super::cli::{
-    ProfileOverride, apply_profile_override, format_image_error_for_log, parse_cli_args,
-    resolve_debug_log_active,
+    ProfileOverride, SlideshowRequest, apply_profile_override, format_image_error_for_log,
+    parse_cli_args, resolve_debug_log_active,
 };
 use super::surface_provider::{
     BorrowedRgbaTileSource, DualSpreadParams, compute_dual_spread_layout,
@@ -70,6 +70,38 @@ fn parse_cli_args_handles_version_profiles_unknown_flags_and_positional_path() {
     assert!(post_with_path.post_update);
     assert_eq!(post_with_path.target_path, Some(PathBuf::from("after.png")));
     assert!(!parse(&["photo.jpg"]).post_update);
+}
+
+#[test]
+fn parse_cli_args_handles_slideshow_flag_intervals_and_invalid_values() {
+    let parse = |args: &[&str]| parse_cli_args(args.iter().map(|s| (*s).to_owned()));
+
+    let bare = parse(&["--slideshow", "album"]);
+    assert_eq!(bare.slideshow, Some(SlideshowRequest::Persisted));
+    assert_eq!(bare.target_path, Some(PathBuf::from("album")));
+    assert_eq!(bare.unknown_flag, None);
+
+    let explicit = parse(&["--profile=classic", "--debug-log", "--slideshow=7", "a.png"]);
+    assert_eq!(explicit.slideshow, Some(SlideshowRequest::Interval(7)));
+    assert_eq!(explicit.profile_override, Some(ProfileOverride::Classic));
+    assert!(explicit.debug_log);
+    assert_eq!(explicit.target_path, Some(PathBuf::from("a.png")));
+
+    assert_eq!(
+        parse(&["--slideshow=0"]).slideshow,
+        Some(SlideshowRequest::Interval(1))
+    );
+    assert_eq!(
+        parse(&["--slideshow=10"]).slideshow,
+        Some(SlideshowRequest::Interval(9))
+    );
+    let invalid = parse(&["--slideshow=fast", "a.png"]);
+    assert_eq!(invalid.slideshow, None);
+    assert_eq!(invalid.unknown_flag.as_deref(), Some("--slideshow=fast"));
+
+    let positional = parse(&["--", "--slideshow"]);
+    assert_eq!(positional.slideshow, None);
+    assert_eq!(positional.target_path, Some(PathBuf::from("--slideshow")));
 }
 
 #[test]

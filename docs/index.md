@@ -1,13 +1,13 @@
 # RookieView 文档总入口
 
-> 当前版本：**v0.3.1**（缺陷修复版：BL-070 / BL-071 / BL-066 + BL-073 / BL-072 / BL-074 / BL-069 注释，tag `v0.3.1` @ `ca94ec3`；见 [验收记录](project/acceptance-v0.3.1.md)）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
+> 当前版本：最新已发布 **v0.3.2**（维护补丁：BL-075 / BL-076 / BL-077，tag `v0.3.2` @ `5a3b8cc`；见 [验收记录](project/acceptance-v0.3.2.md)）；当前功能里程碑 **v0.4.0**（日常文件操作 / 剪贴板 / 幻灯片完整版）release-prep 已在 `feat/v0.4.0` 就绪，**尚未合并 `main`、未 push、未打 tag**（见 [v0.4.0 验收记录](project/acceptance-v0.4.0.md)）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
 >
 > **文档许可与适用范围**：本项目原创文档（`docs/guides/`、`docs/project/`、`docs/analysis/` 等）采用 **[CC-BY-4.0](LICENSE-CC-BY-4.0)** 许可；`docs/reference/` 中引用的外部资料、第三方摘要与事实记录保留各自原始权属与许可；`docs/project/evidence/` 中的脚本代码随仓库遵循 `GPL-3.0-only`。
 
 ## 用户与贡献者
 
 - [安装、目录布局与卸载指南](guides/installation-and-data.md)
-- [v0.3.1 验收记录](project/acceptance-v0.3.1.md) · [v0.3.0 验收记录](project/acceptance-v0.3.0.md) · [v0.2.3 验收记录](project/acceptance-v0.2.3.md) · [v0.2.2 验收记录](project/acceptance-v0.2.2.md) · [v0.2.1 验收记录](project/acceptance-v0.2.1.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md)
+- [v0.4.0 验收记录（release-prep 已就绪，未发布）](project/acceptance-v0.4.0.md) · [v0.3.2 验收记录](project/acceptance-v0.3.2.md) · [v0.3.1 验收记录](project/acceptance-v0.3.1.md) · [v0.3.0 验收记录](project/acceptance-v0.3.0.md) · [v0.2.3 验收记录](project/acceptance-v0.2.3.md) · [v0.2.2 验收记录](project/acceptance-v0.2.2.md) · [v0.2.1 验收记录](project/acceptance-v0.2.1.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md)
 - [更新日志](../CHANGELOG.md) · [贡献与反馈指引](../CONTRIBUTING.md) · [安全问题](../SECURITY.md)
 - [项目 README](../README.md) · [简体中文 README](../README.zh-CN.md)
 
@@ -24,12 +24,13 @@
 
 ## 当前计划与待办
 
-- 当前无活跃执行计划；方案 A 排期（下一维护补丁 `v0.3.2`，首个功能 MINOR `v0.4.0`，`v0.10.0` 含 Linux 正式化）以 [Roadmap](project/roadmap.md) 为唯一真相源。
+- 当前计划：[v0.4.0 实施计划](project/plans/2026-12-27-v0.4.0-plan.md)（`RELEASE-PREP COMPLETE — HOLDING BEFORE MERGE/PUSH/TAG`）与 [v0.4.0 验收记录](project/acceptance-v0.4.0.md)；方案 A 排期（`v0.4.0` 待发版，`v0.5.0`–`v0.10.0` 为独立功能 MINOR，`v0.10.0` 含 Linux 正式化）以 [Roadmap](project/roadmap.md) 为唯一真相源。
 - [长期需求与待办台账（Backlog）](project/backlog.md)
 
 ## 已发布版本与历史归档（只读快照，非当前活跃状态）
 
 - [计划总索引](project/plans/index.md)
+- [v0.3.2 验收记录（RELEASED，tag `v0.3.2` @ `5a3b8cc`）](project/acceptance-v0.3.2.md)
 - [v0.3.1 验收记录（RELEASED，tag `v0.3.1` @ `ca94ec3`）](project/acceptance-v0.3.1.md)
 - [v0.3.0 实施计划（RELEASED，tag `v0.3.0` @ `a354477`）](project/plans/2026-12-25-v0.3.0-plan.md) · [v0.3.0 验收记录](project/acceptance-v0.3.0.md)
 - [v0.2.3 实施计划（RELEASED，tag `v0.2.3` @ `e7e9d98`）](project/plans/2026-12-25-v0.2.3-plan.md) · [v0.2.3 验收记录](project/acceptance-v0.2.3.md)

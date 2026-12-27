@@ -2,7 +2,8 @@
 
 ## 当前与排队计划
 
-- （当前无活跃实施计划；后续排期按 2026-12-27 方案 A——下一维护补丁 `v0.3.2`、首个功能 MINOR `v0.4.0`——见 [roadmap.md](../roadmap.md)；以下为已发布/历史归档）
+- [2026-12-27 RookieView v0.4.0 实施计划（RELEASE-PREP COMPLETE — HOLDING BEFORE MERGE/PUSH/TAG：T-1..T-8、Windows CUA Pass 1 + 3/3 定向复测、WSL2 `ubuntu_dev` K1/K2/K3 核心与 release-prep 完成；未合并/未 push/未 tag）](./2026-12-27-v0.4.0-plan.md)
+- 后续排期按 2026-12-27 方案 A 的 [roadmap.md](../roadmap.md)；以下为已发布/历史归档
 
 ## 已发布 / 历史归档（只读）
 

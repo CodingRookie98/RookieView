@@ -39,7 +39,7 @@ pub type LogsDirOpener = Arc<dyn Fn() + Send + Sync>;
 pub type WindowSpawner = Box<dyn Fn(Option<PathBuf>, &mut App) + Send + Sync>;
 
 /// Compile-time embedded release notes so What's New works fully offline.
-pub const EMBEDDED_RELEASE_NOTES_JSON: &str = include_str!("../../../release-notes/v0.3.2.json");
+pub const EMBEDDED_RELEASE_NOTES_JSON: &str = include_str!("../../../release-notes/v0.4.0.json");
 
 #[derive(Debug, Clone, Default, Deserialize)]
 struct LocalizedNotesDto {
@@ -386,6 +386,31 @@ impl HostPlatform for AppHostPlatform {
         rv_app::platform::shell_ops::open_directory_in_os(path);
     }
 
+    fn copy_image_to_clipboard(&self, width: u32, height: u32, rgba8: &[u8]) -> Result<(), String> {
+        rv_app::platform::clipboard::copy_image_to_clipboard(width, height, rgba8)
+            .map_err(|err| err.to_string())
+    }
+
+    fn rename_file(&self, src: &Path, new_name: &str) -> Result<PathBuf, String> {
+        rv_app::platform::shell_ops::rename_file(src, new_name).map_err(|err| err.to_string())
+    }
+
+    fn launch_external_editor(&self, editor: &Path, image_path: &Path) -> Result<(), String> {
+        rv_app::platform::shell_ops::launch_external_editor(editor, image_path)
+            .map_err(|err| err.to_string())
+    }
+
+    fn save_image_rgba8(
+        &self,
+        path: &Path,
+        width: u32,
+        height: u32,
+        rgba8: &[u8],
+    ) -> Result<(), String> {
+        rv_image::encode::save_rgba8_atomic(path, width, height, rgba8)
+            .map_err(|err| err.to_string())
+    }
+
     fn set_always_on_top(&self, _window: &mut Window, on_top: bool) {
         #[cfg(target_os = "windows")]
         crate::win32_window::set_always_on_top(on_top);
@@ -483,7 +508,7 @@ mod tests {
     #[test]
     fn embedded_release_notes_parse_both_locales_and_reject_malformed_payloads() {
         let notes = embedded_release_notes().expect("embedded release notes must parse");
-        assert_eq!(notes.version, "0.3.2");
+        assert_eq!(notes.version, "0.4.0");
         assert!(!notes.en.is_empty());
         assert!(!notes.zh_cn.is_empty());
         assert!(!notes.localized("zh-CN").changed.is_empty());
@@ -801,5 +826,36 @@ mod tests {
         assert!(!summary.contains("SecretAlbum"), "{summary}");
 
         let _ = std::fs::remove_dir_all(&logs_dir);
+    }
+
+    #[test]
+    fn host_platform_save_image_rgba8_writes_atomically_through_rv_image() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        let dir =
+            std::env::temp_dir().join(format!("rv_host_save_test_{}_{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|err| panic!("create dir: {err}"));
+        let host = AppHostPlatform::new(
+            Arc::new(|_| {}),
+            Arc::new(|_| {}),
+            Arc::new(|| {}),
+            dir.join("logs"),
+            false,
+        );
+        let path = dir.join("visible.png");
+        let pixels = [255_u8, 0, 0, 255, 0, 255, 0, 255];
+        HostPlatform::save_image_rgba8(&host, &path, 2, 1, &pixels)
+            .unwrap_or_else(|err| panic!("save image: {err}"));
+        assert!(path.is_file());
+        let decoded =
+            rv_image::decode_path(&path).unwrap_or_else(|err| panic!("decode saved: {err}"));
+        assert_eq!((decoded.width, decoded.height), (2, 1));
+        assert_eq!(decoded.as_rgba8(), Some(pixels.as_slice()));
+
+        let unsupported = dir.join("visible.unsupported");
+        assert!(HostPlatform::save_image_rgba8(&host, &unsupported, 2, 1, &pixels).is_err());
+        assert!(!unsupported.exists(), "failed save must not create a file");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

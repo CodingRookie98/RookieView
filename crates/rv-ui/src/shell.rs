@@ -8,6 +8,10 @@ mod shell_render;
 
 #[path = "shell_actions.rs"]
 mod shell_actions;
+#[path = "shell_capture.rs"]
+mod shell_capture;
+#[path = "shell_daily_ops.rs"]
+mod shell_daily_ops;
 #[path = "shell_decode_runtime.rs"]
 mod shell_decode_runtime;
 #[path = "shell_delete.rs"]
@@ -48,6 +52,7 @@ use crate::chrome::{
 use crate::dialogs::{FileNavigatorView, MetaInfoModalView, SettingsModalView, UpdateModalView};
 use crate::i18n::Translator;
 use crate::input::InputRouter;
+use crate::modes::slideshow_transition::{LayerRect, SlideshowTransitionController};
 use crate::presenter::{GpuiFramePresenter, SurfaceRenderRequest, physical_viewport_size};
 use crate::theme::{ThemePalette, is_dark_appearance};
 use crate::title::format_window_title_localized;
@@ -88,6 +93,9 @@ struct RenderCoordinator {
     settle_generation: u64,
     settle_task: Option<Task<()>>,
     gpu_poll_task: Option<Task<()>>,
+    transition: SlideshowTransitionController<Arc<gpui::RenderImage>>,
+    last_image_rect: Option<LayerRect>,
+    presented_primary_id: Option<LoadId>,
 }
 
 impl RenderCoordinator {
@@ -104,6 +112,9 @@ impl RenderCoordinator {
             settle_generation: 0,
             settle_task: None,
             gpu_poll_task: None,
+            transition: SlideshowTransitionController::new(),
+            last_image_rect: None,
+            presented_primary_id: None,
         }
     }
 }
@@ -462,6 +473,7 @@ impl ViewerShell {
             matches!(cmd, Command::SetInputProfile(_) | Command::SetEscAction(_));
         let osd_refresh_command = command_refreshes_osd(&cmd);
         let effects = self.session.dispatch(cmd);
+        self.reconcile_slideshow_transition(&cmd_for_anim, window);
         if is_language_change {
             self.translator = Translator::from_preference(&self.session.config().language);
         }

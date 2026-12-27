@@ -6,9 +6,10 @@ use std::fmt;
 use std::path::PathBuf;
 
 use rv_core::{
-    AppConfig, BookmarkEntry, ColorManagementMode, DeleteMode, EscAction, GroupingPreference,
-    ImageFilterKind, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
-    ThemePreference, ToneMapOperator, UpdateChannel, UpdateMode,
+    AppConfig, BookmarkEntry, ColorManagementMode, DEFAULT_SLIDESHOW_INTERVAL_SECS, DeleteMode,
+    EscAction, GroupingPreference, ImageFilterKind, InputProfile, LanguagePreference,
+    NavBoundaryPolicy, ResampleFilterKind, SlideshowTransition, ThemePreference, ToneMapOperator,
+    UpdateChannel, UpdateMode,
 };
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -397,8 +398,44 @@ impl From<GroupingPreferenceDto> for GroupingPreference {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SlideshowTransitionDto {
+    #[default]
+    None,
+    Fade,
+    Slide,
+    Flip,
+}
+
+impl From<SlideshowTransition> for SlideshowTransitionDto {
+    fn from(value: SlideshowTransition) -> Self {
+        match value {
+            SlideshowTransition::None => Self::None,
+            SlideshowTransition::Fade => Self::Fade,
+            SlideshowTransition::Slide => Self::Slide,
+            SlideshowTransition::Flip => Self::Flip,
+        }
+    }
+}
+
+impl From<SlideshowTransitionDto> for SlideshowTransition {
+    fn from(value: SlideshowTransitionDto) -> Self {
+        match value {
+            SlideshowTransitionDto::None => Self::None,
+            SlideshowTransitionDto::Fade => Self::Fade,
+            SlideshowTransitionDto::Slide => Self::Slide,
+            SlideshowTransitionDto::Flip => Self::Flip,
+        }
+    }
+}
+
 fn default_true() -> bool {
     true
+}
+
+fn default_slideshow_interval_secs() -> u8 {
+    DEFAULT_SLIDESHOW_INTERVAL_SECS
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -483,6 +520,16 @@ pub(super) struct AppConfigDto {
     group_paired_files: bool,
     #[serde(default)]
     grouping_preference: GroupingPreferenceDto,
+    #[serde(default = "default_slideshow_interval_secs")]
+    slideshow_interval_secs: u8,
+    #[serde(default)]
+    slideshow_repeat: bool,
+    #[serde(default)]
+    slideshow_shuffle: bool,
+    #[serde(default)]
+    slideshow_transition: SlideshowTransitionDto,
+    #[serde(default)]
+    external_editor_path: Option<PathBuf>,
     /// Unknown fields from newer/older config versions preserved across load/save.
     #[serde(flatten)]
     pub(super) extra: BTreeMap<String, serde_json::Value>,
@@ -519,6 +566,11 @@ impl Default for AppConfigDto {
             confirm_delete_to_trash: true,
             group_paired_files: false,
             grouping_preference: GroupingPreferenceDto::JpegFirst,
+            slideshow_interval_secs: DEFAULT_SLIDESHOW_INTERVAL_SECS,
+            slideshow_repeat: false,
+            slideshow_shuffle: false,
+            slideshow_transition: SlideshowTransitionDto::None,
+            external_editor_path: None,
             extra: BTreeMap::new(),
         }
     }
@@ -553,6 +605,11 @@ impl AppConfigDto {
             confirm_delete_to_trash: cfg.confirm_delete_to_trash,
             group_paired_files: cfg.group_paired_files,
             grouping_preference: cfg.grouping_preference.into(),
+            slideshow_interval_secs: cfg.slideshow_interval_secs,
+            slideshow_repeat: cfg.slideshow_repeat,
+            slideshow_shuffle: cfg.slideshow_shuffle,
+            slideshow_transition: cfg.slideshow_transition.into(),
+            external_editor_path: cfg.external_editor_path.clone(),
             extra: BTreeMap::new(),
         }
     }
@@ -588,6 +645,11 @@ impl AppConfigDto {
             confirm_delete_to_trash: self.confirm_delete_to_trash,
             group_paired_files: self.group_paired_files,
             grouping_preference: self.grouping_preference.into(),
+            slideshow_interval_secs: self.slideshow_interval_secs,
+            slideshow_repeat: self.slideshow_repeat,
+            slideshow_shuffle: self.slideshow_shuffle,
+            slideshow_transition: self.slideshow_transition.into(),
+            external_editor_path: self.external_editor_path,
         }
     }
 }

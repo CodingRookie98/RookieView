@@ -258,6 +258,24 @@ impl GpuiFramePresenter {
         self.present_surface_with_effects(req, SurfaceRenderEffects::default(), drop_fn)
     }
 
+    /// Render an offscreen capture frame through the attached provider without touching the
+    /// active presented image or fallback cache.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ImageError::Unsupported`] when no provider is attached, or propagates the
+    /// provider render failure.
+    pub fn capture_surface_frame(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: &SurfaceRenderEffects,
+    ) -> Result<SurfaceFrame, ImageError> {
+        let provider = self.provider.as_mut().ok_or_else(|| {
+            ImageError::Unsupported("no viewport surface provider attached".into())
+        })?;
+        provider.render_surface_with_effects(req, effects.clone())
+    }
+
     /// Render with explicit filter/color/tone-map effects and recycle any old image via `drop_fn`.
     pub fn present_surface_with_effects<F>(
         &mut self,

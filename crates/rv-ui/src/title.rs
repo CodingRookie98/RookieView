@@ -21,6 +21,12 @@ pub fn format_window_title_localized(
         return tr.t_args("error-window-title", &[("error", FluentValue::from(error))]);
     }
 
+    if snapshot.document.current_path.is_none()
+        && let Some(name) = snapshot.document.file_name.as_deref()
+    {
+        return format!("{name} — RookieView {version}");
+    }
+
     let pos = match snapshot.document.reading_mode {
         ReadingMode::Single => snapshot.position,
         ReadingMode::DualLtr { .. } | ReadingMode::DualRtl { .. } => snapshot

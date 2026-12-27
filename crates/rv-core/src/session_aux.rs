@@ -1,10 +1,51 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Session decode/viewport/dispatch helpers extracted from `session.rs`.
 
+use std::borrow::Cow;
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use super::*;
 use crate::cli_overrides::SharedCliOverrides;
+use crate::slideshow::SlideshowAdvance;
+
+pub(super) fn initial_slideshow_seed() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0x9E37_79B9_7F4A_7C15, |duration| duration.as_nanos() as u64)
+}
 
 impl ViewerSession {
+    pub(super) fn document_file_name<'a>(
+        &'a self,
+        list: Option<&'a DocumentList>,
+    ) -> Option<Cow<'a, str>> {
+        list.and_then(|list| list.primary_file_name(self.reading_mode))
+            .or_else(|| self.memory_label.as_deref().map(Cow::Borrowed))
+    }
+
+    /// Inject the base seed used to derive deterministic slideshow shuffle decks.
+    pub fn set_slideshow_seed(&mut self, seed: u64) {
+        self.slideshow_seed = seed;
+    }
+
+    /// Builder variant of [`Self::set_slideshow_seed`].
+    #[must_use]
+    pub fn with_slideshow_seed(mut self, seed: u64) -> Self {
+        self.set_slideshow_seed(seed);
+        self
+    }
+
+    pub(super) fn dispatch_v040_command(&mut self, cmd: Command) -> Vec<Effect> {
+        match cmd {
+            Command::SetSlideshowRepeat(_)
+            | Command::SetSlideshowShuffle(_)
+            | Command::SetSlideshowTransition(_) => self.dispatch_slideshow_settings(cmd),
+            Command::SetExternalEditorPath(path) => self.set_external_editor_path(path),
+            Command::OpenMemoryImage { image, label } => self.open_memory_image(image, label),
+            _ => Vec::new(),
+        }
+    }
+
     pub(super) fn alloc_load_id(&mut self) -> LoadId {
         let id = self.next_load_id;
         self.next_load_id = id.next();
@@ -36,6 +77,7 @@ impl ViewerSession {
         self.aux.secondary_metadata = None;
         self.aux.secondary_metadata_requested_for = None;
         self.aux.osd_hint = None;
+        self.memory_label = None;
         if matches!(self.aux.overlay, OverlayState::ContextMenu { .. }) {
             self.aux.overlay = OverlayState::None;
         }
@@ -382,17 +424,99 @@ impl ViewerSession {
         }
     }
 
+    pub(super) fn slideshow_position_span(&self) -> Option<(usize, usize)> {
+        let list = self.list.as_ref()?;
+        let current = list.spread_group_index(self.reading_mode)?;
+        let len = list.spread_group_count(self.reading_mode);
+        (len > 0).then_some((len, current))
+    }
+
+    pub(super) fn dispatch_slideshow_settings(&mut self, cmd: Command) -> Vec<Effect> {
+        match cmd {
+            Command::SetSlideshowRepeat(enabled) => {
+                self.config.slideshow_repeat = enabled;
+                self.aux.slideshow.repeat = enabled;
+                let mut effects = self.emit_osd(OsdHint::SlideshowRepeatChanged(enabled));
+                effects.push(Effect::PersistConfig);
+                effects
+            }
+            Command::SetSlideshowShuffle(enabled) => {
+                self.config.slideshow_shuffle = enabled;
+                self.aux.slideshow.shuffle = enabled;
+                if self.aux.slideshow.active {
+                    match self.slideshow_position_span() {
+                        Some((len, current)) => {
+                            self.aux.slideshow.prepare_shuffle_deck(len, current);
+                        }
+                        None => self.aux.slideshow.clear_shuffle_deck(),
+                    }
+                } else {
+                    self.aux.slideshow.clear_shuffle_deck();
+                }
+                let mut effects = self.emit_osd(OsdHint::SlideshowShuffleChanged(enabled));
+                effects.push(Effect::PersistConfig);
+                effects
+            }
+            Command::SetSlideshowTransition(transition) => {
+                self.config.slideshow_transition = transition;
+                self.aux.slideshow.transition = transition;
+                let mut effects = self.emit_osd(OsdHint::SlideshowTransitionChanged(transition));
+                effects.push(Effect::PersistConfig);
+                effects
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub(super) fn set_external_editor_path(&mut self, path: Option<PathBuf>) -> Vec<Effect> {
+        self.config.external_editor_path = path.filter(|path| !path.as_os_str().is_empty());
+        vec![Effect::PersistConfig]
+    }
+
+    pub(super) fn open_memory_image(
+        &mut self,
+        image: Arc<DecodedImage>,
+        label: String,
+    ) -> Vec<Effect> {
+        self.stop_slideshow_silently();
+        self.stop_animation();
+        self.reset_image_context();
+        self.source_files = None;
+        self.list = None;
+        self.memory_label = Some(label);
+        let id = self.alloc_load_id();
+        self.state = LoadState::Ready { id, image };
+        self.secondary_state = LoadState::Empty;
+        self.sync_viewport_dimensions();
+        Vec::new()
+    }
+
     pub(super) fn dispatch_slideshow(&mut self, cmd: Command) -> Vec<Effect> {
         match cmd {
             Command::SlideshowStart { interval_secs } => {
                 let secs = interval_secs.clamp(1, 9);
-                self.aux.slideshow = SlideshowState {
-                    active: true,
-                    interval_secs: secs,
-                    generation: self.aux.slideshow.generation.wrapping_add(1),
-                };
+                let generation = self.aux.slideshow.generation.wrapping_add(1);
+                let seed = self
+                    .slideshow_seed
+                    .wrapping_add(generation.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                self.aux.slideshow = SlideshowState::start(
+                    secs,
+                    self.config.slideshow_repeat,
+                    self.config.slideshow_shuffle,
+                    self.config.slideshow_transition,
+                    seed,
+                    generation,
+                );
+                if let Some((len, current)) = self.slideshow_position_span() {
+                    self.aux.slideshow.prepare_shuffle_deck(len, current);
+                }
                 self.aux.osd_hint = Some(OsdHint::SlideshowStarted(secs));
-                vec![self.slideshow_tick_effect()]
+                let mut effects = vec![self.slideshow_tick_effect()];
+                if self.config.slideshow_interval_secs != secs {
+                    self.config.slideshow_interval_secs = secs;
+                    effects.push(Effect::PersistConfig);
+                }
+                effects
             }
             Command::SlideshowStop => {
                 if self.aux.slideshow.active {
@@ -402,22 +526,31 @@ impl ViewerSession {
                 Vec::new()
             }
             Command::SlideshowTick if self.aux.slideshow.active => {
-                let (policy, mode) = (self.config.nav_boundary, self.reading_mode);
-                let outcome = self
-                    .list
-                    .as_mut()
-                    .map_or(NavOutcome::Empty, |l| l.step_spread_with(1, mode, policy));
-                match outcome {
-                    NavOutcome::Moved(_) => {
+                let Some((len, current)) = self.slideshow_position_span() else {
+                    self.stop_slideshow_silently();
+                    return Vec::new();
+                };
+                match self.aux.slideshow.advance(len, current) {
+                    SlideshowAdvance::MoveTo(target) => {
+                        let mode = self.reading_mode;
+                        let moved = self
+                            .list
+                            .as_mut()
+                            .is_some_and(|list| list.jump_spread_group(target, mode).is_some());
+                        if !moved {
+                            self.stop_slideshow_silently();
+                            return Vec::new();
+                        }
                         let mut effects = self.begin_spread_load();
                         effects.push(self.slideshow_tick_effect());
                         effects
                     }
-                    NavOutcome::HitLast => {
+                    SlideshowAdvance::Stay => vec![self.slideshow_tick_effect()],
+                    SlideshowAdvance::Stop => {
                         self.stop_slideshow_silently();
                         self.emit_osd(OsdHint::BoundaryLast)
                     }
-                    NavOutcome::HitFirst | NavOutcome::Empty => {
+                    SlideshowAdvance::Empty => {
                         self.stop_slideshow_silently();
                         Vec::new()
                     }
@@ -616,5 +749,53 @@ impl ViewerSession {
             overrides.resolve_persisted_profile_values(&mut persisted);
         }
         persisted
+    }
+
+    /// Apply the result of a successful on-disk rename to the session state.
+    ///
+    /// Updates the current document list in place (preserving order and current index),
+    /// the full source list used for later re-sorting/grouping, and every bookmark whose path
+    /// matched old_path. The loaded pixels, zoom, transform, and adjustments are untouched.
+    /// Returns [Effect::PersistBookmarks] when a bookmark changed, otherwise no effects.
+    pub fn apply_rename_result(
+        &mut self,
+        old_path: impl AsRef<Path>,
+        new_path: impl AsRef<Path>,
+    ) -> Vec<Effect> {
+        let old_path = old_path.as_ref();
+        let new_path = new_path.as_ref();
+        if old_path == new_path || new_path.as_os_str().is_empty() {
+            return Vec::new();
+        }
+        if let Some(source) = self.source_files.as_mut() {
+            for path in source.iter_mut() {
+                if path == old_path {
+                    *path = new_path.to_path_buf();
+                }
+            }
+        }
+        if let Some(list) = self.list.as_mut() {
+            let matches: Vec<usize> = list
+                .files()
+                .iter()
+                .enumerate()
+                .filter_map(|(index, path)| (path == old_path).then_some(index))
+                .collect();
+            for index in matches {
+                let _ = list.rename_at(index, new_path.to_path_buf());
+            }
+        }
+        let mut bookmarks_changed = false;
+        for bookmark in &mut self.aux.bookmarks {
+            if bookmark.path == old_path {
+                bookmark.path = new_path.to_path_buf();
+                bookmarks_changed = true;
+            }
+        }
+        if bookmarks_changed {
+            vec![Effect::PersistBookmarks]
+        } else {
+            Vec::new()
+        }
     }
 }

@@ -7,7 +7,6 @@ mod session_aux;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::cli_overrides::CliConfigOverrides;
 use crate::command::{Command, Effect};
@@ -66,6 +65,7 @@ struct SessionAux {
 #[derive(Debug, Clone)]
 pub struct ViewerSession {
     source_files: Option<Vec<PathBuf>>,
+    memory_label: Option<String>,
     list: Option<DocumentList>,
     state: LoadState,
     secondary_state: LoadState,
@@ -80,6 +80,7 @@ pub struct ViewerSession {
     reading_mode: ReadingMode,
     sort_order: SortOrder,
     date_taken_provider: Option<Arc<dyn DateTakenProvider>>,
+    slideshow_seed: u64,
     chrome: ChromeFlags,
     aux: SessionAux,
 }
@@ -95,6 +96,7 @@ impl ViewerSession {
     pub fn empty() -> Self {
         Self {
             source_files: None,
+            memory_label: None,
             list: None,
             state: LoadState::Empty,
             secondary_state: LoadState::Empty,
@@ -112,6 +114,7 @@ impl ViewerSession {
             reading_mode: ReadingMode::default(),
             sort_order: SortOrder::default(),
             date_taken_provider: None,
+            slideshow_seed: session_aux::initial_slideshow_seed(),
             chrome: ChromeFlags::default(),
             aux: SessionAux::default(),
         }
@@ -367,6 +370,11 @@ impl ViewerSession {
             Command::SlideshowStart { .. } | Command::SlideshowStop | Command::SlideshowTick => {
                 self.dispatch_slideshow(cmd)
             }
+            Command::SetSlideshowRepeat(_)
+            | Command::SetSlideshowShuffle(_)
+            | Command::SetSlideshowTransition(_)
+            | Command::SetExternalEditorPath(_)
+            | Command::OpenMemoryImage { .. } => self.dispatch_v040_command(cmd),
             Command::ToggleExifOverlay => self.toggle_exif_overlay(),
             Command::DeleteCurrent { permanent_override } => crate::delete::plan_delete_effect(
                 self.current_path().as_deref(),
@@ -648,7 +656,7 @@ impl ViewerSession {
             stretch_small: self.viewport.stretch_small(),
             position: list.and_then(DocumentList::position),
             document: DocumentSnapshot {
-                file_name: list.and_then(|l| l.primary_file_name(self.reading_mode)),
+                file_name: self.document_file_name(list),
                 folder_name: list.and_then(DocumentList::folder_name),
                 current_path: list.and_then(|l| l.primary_path(self.reading_mode)),
                 files: list.map_or(&[], DocumentList::files),

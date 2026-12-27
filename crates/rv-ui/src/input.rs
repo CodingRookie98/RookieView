@@ -183,72 +183,6 @@ const SHARED_BINDINGS: &[KeyBinding] = &[
         shift: ShiftRule::Exact(false),
         build: || InputAction::Single(Command::ToggleFullscreen),
     },
-];
-
-const BANDIVIEW_BINDINGS: &[KeyBinding] = &[
-    KeyBinding {
-        key: "pageup",
-        control: false,
-        alt: false,
-        shift: ShiftRule::Exact(false),
-        build: || InputAction::Single(Command::NavStep(-1)),
-    },
-    KeyBinding {
-        key: "pagedown",
-        control: false,
-        alt: false,
-        shift: ShiftRule::Exact(false),
-        build: || InputAction::Single(Command::NavStep(1)),
-    },
-    KeyBinding {
-        key: "space",
-        control: false,
-        alt: false,
-        shift: ShiftRule::Exact(false),
-        build: || InputAction::Single(Command::NavNext),
-    },
-    KeyBinding {
-        key: "9",
-        control: false,
-        alt: false,
-        shift: ShiftRule::Exact(false),
-        build: || InputAction::Single(Command::SetFitPolicy(FitPolicy::FitWindow)),
-    },
-    KeyBinding {
-        key: "0",
-        control: false,
-        alt: false,
-        shift: ShiftRule::Exact(false),
-        build: || InputAction::Single(Command::SetFitPolicy(FitPolicy::ActualSize)),
-    },
-    KeyBinding {
-        key: "tab",
-        control: false,
-        alt: false,
-        shift: ShiftRule::Exact(false),
-        build: || InputAction::Single(Command::ToggleExifOverlay),
-    },
-    KeyBinding {
-        key: "6",
-        control: false,
-        alt: false,
-        shift: ShiftRule::Exact(false),
-        build: || InputAction::SetDualReadingMode { rtl: true },
-    },
-    KeyBinding {
-        key: "7",
-        control: false,
-        alt: false,
-        shift: ShiftRule::Exact(false),
-        build: || InputAction::SetDualReadingMode { rtl: false },
-    },
-    KeyBinding {
-        key: "s",
-        control: false,
-        alt: false,
-        shift: ShiftRule::Exact(true),
-        build: || InputAction::Single(Command::ToggleCoverSeparate),
-    },
     KeyBinding {
         key: "1",
         control: true,
@@ -318,6 +252,72 @@ const BANDIVIEW_BINDINGS: &[KeyBinding] = &[
         alt: false,
         shift: ShiftRule::Exact(false),
         build: || InputAction::Single(Command::SlideshowStop),
+    },
+];
+
+const BANDIVIEW_BINDINGS: &[KeyBinding] = &[
+    KeyBinding {
+        key: "pageup",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(false),
+        build: || InputAction::Single(Command::NavStep(-1)),
+    },
+    KeyBinding {
+        key: "pagedown",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(false),
+        build: || InputAction::Single(Command::NavStep(1)),
+    },
+    KeyBinding {
+        key: "space",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(false),
+        build: || InputAction::Single(Command::NavNext),
+    },
+    KeyBinding {
+        key: "9",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(false),
+        build: || InputAction::Single(Command::SetFitPolicy(FitPolicy::FitWindow)),
+    },
+    KeyBinding {
+        key: "0",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(false),
+        build: || InputAction::Single(Command::SetFitPolicy(FitPolicy::ActualSize)),
+    },
+    KeyBinding {
+        key: "tab",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(false),
+        build: || InputAction::Single(Command::ToggleExifOverlay),
+    },
+    KeyBinding {
+        key: "6",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(false),
+        build: || InputAction::SetDualReadingMode { rtl: true },
+    },
+    KeyBinding {
+        key: "7",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(false),
+        build: || InputAction::SetDualReadingMode { rtl: false },
+    },
+    KeyBinding {
+        key: "s",
+        control: false,
+        alt: false,
+        shift: ShiftRule::Exact(true),
+        build: || InputAction::Single(Command::ToggleCoverSeparate),
     },
     KeyBinding {
         key: "a",
@@ -528,10 +528,16 @@ impl InputRouter {
             if key.eq_ignore_ascii_case("f1") {
                 return Some(UiAction::OpenModal(UiModalKind::About));
             }
+            if key.eq_ignore_ascii_case("f2") {
+                return Some(UiAction::OpenModal(UiModalKind::Rename));
+            }
         }
         if control && !alt && !shift {
             if key.eq_ignore_ascii_case("c") {
-                return Some(UiAction::CopyImagePathToClipboard);
+                return Some(UiAction::CopyImageToClipboard);
+            }
+            if key.eq_ignore_ascii_case("v") {
+                return Some(UiAction::PasteFromClipboard);
             }
             if key == "," || key.eq_ignore_ascii_case("comma") {
                 return Some(UiAction::OpenModal(UiModalKind::Settings));
@@ -542,6 +548,12 @@ impl InputRouter {
             if key.eq_ignore_ascii_case("e") {
                 return Some(UiAction::OpenExternalEditor);
             }
+        }
+        if control && alt && !shift && key.eq_ignore_ascii_case("s") {
+            return Some(UiAction::SaveVisibleImage);
+        }
+        if control && !alt && shift && key.eq_ignore_ascii_case("c") {
+            return Some(UiAction::CopyImagePathToClipboard);
         }
         if !control && alt && !shift && self.profile == InputProfile::BandiViewDefault && key == "0"
         {

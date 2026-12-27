@@ -4,13 +4,14 @@
 use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb, rgba};
 use rv_core::{
-    ColorManagementMode, Command, LoadState, OsdHint, ReadingMode, UpdateChannel, UpdateState,
-    ViewSnapshot,
+    ColorManagementMode, Command, LoadState, OsdHint, ReadingMode, SlideshowTransition,
+    UpdateChannel, UpdateState, ViewSnapshot,
 };
 
 use super::{action_button, top_chrome_height};
 use crate::error_format::format_image_error;
 use crate::i18n::Translator;
+use crate::modes::{SLIDESHOW_BADGE_HEIGHT, SLIDESHOW_BADGE_TOP, slideshow_badge_visible};
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
@@ -19,6 +20,10 @@ use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
 pub const UPDATE_NOTICE_NARROW_WIDTH: f32 = 640.0;
 /// Vertical gap between the top chrome and the update notice.
 pub const UPDATE_NOTICE_TOP_GAP: f32 = 8.0;
+/// Vertical gap (px) between the top chrome and the transient OSD/toast stack.
+pub const OSD_TOP_GAP: f32 = 12.0;
+/// Vertical gap (px) between a visible slideshow badge and the transient OSD/toast stack.
+pub const OSD_BELOW_BADGE_GAP: f32 = 8.0;
 const UPDATE_NOTICE_VERTICAL_PADDING: f32 = 4.0;
 const UPDATE_NOTICE_BORDER_WIDTH: f32 = 1.0;
 const UPDATE_NOTICE_HORIZONTAL_PADDING: f32 = 8.0 + 12.0;
@@ -149,6 +154,19 @@ pub fn osd_toast_right_inset(panel_open: bool, view_w: f32) -> f32 {
     }
 }
 
+/// Top offset (px) for the transient OSD/toast stack, clearing the persistent slideshow badge.
+///
+/// With the badge hidden this keeps the legacy `top chrome + OSD_TOP_GAP`. With the badge
+/// visible the stack starts at least below the badge (`SLIDESHOW_BADGE_TOP + height + gap`),
+/// so the two never overlap.
+pub fn osd_top_offset_px(chrome_height: f32, slideshow_badge_visible: bool) -> f32 {
+    let below_chrome = chrome_height.max(0.0) + OSD_TOP_GAP;
+    if !slideshow_badge_visible {
+        return below_chrome;
+    }
+    below_chrome.max(SLIDESHOW_BADGE_TOP + SLIDESHOW_BADGE_HEIGHT + OSD_BELOW_BADGE_GAP)
+}
+
 pub(super) fn render_osd_and_toast(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
@@ -164,7 +182,8 @@ pub(super) fn render_osd_and_toast(
         return None;
     }
 
-    let top_offset = top_chrome_height(snap, top_visible) + 12.0;
+    let badge_visible = slideshow_badge_visible(snap, panel_open);
+    let top_offset = osd_top_offset_px(top_chrome_height(snap, top_visible), badge_visible);
     let narrow_panel = panel_open && view_w.is_finite() && view_w < 520.0;
     let mut stack = if narrow_panel {
         div()
@@ -471,5 +490,15 @@ pub fn format_osd_hint(hint: &OsdHint, tr: &Translator) -> String {
         },
         OsdHint::FixZoomLevelChanged(true) => tr.t("osd-fix-zoom-on"),
         OsdHint::FixZoomLevelChanged(false) => tr.t("osd-fix-zoom-off"),
+        OsdHint::SlideshowRepeatChanged(true) => tr.t("osd-slideshow-repeat-on"),
+        OsdHint::SlideshowRepeatChanged(false) => tr.t("osd-slideshow-repeat-off"),
+        OsdHint::SlideshowShuffleChanged(true) => tr.t("osd-slideshow-shuffle-on"),
+        OsdHint::SlideshowShuffleChanged(false) => tr.t("osd-slideshow-shuffle-off"),
+        OsdHint::SlideshowTransitionChanged(transition) => match transition {
+            SlideshowTransition::None => tr.t("osd-slideshow-transition-none"),
+            SlideshowTransition::Fade => tr.t("osd-slideshow-transition-fade"),
+            SlideshowTransition::Slide => tr.t("osd-slideshow-transition-slide"),
+            SlideshowTransition::Flip => tr.t("osd-slideshow-transition-flip"),
+        },
     }
 }

@@ -26,16 +26,19 @@ use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, UiAction, UiModalKind};
 use crate::widgets::button::{ButtonLayout, ButtonVariant, icon_button, text_button};
 
-pub use context_menu::{chrome_toggle_label, clamp_menu_position};
+pub use context_menu::{
+    CONTEXT_MENU_HEIGHT, QuickBarItem, chrome_toggle_label, clamp_menu_position, quick_bar_items,
+};
 pub use hover_bar::{
     SCRUBBER_BOTTOM_OFFSET, SCRUBBER_HIT_PADDING, SCRUBBER_SIDE_MARGIN, SCRUBBER_TRACK_HEIGHT,
     scrubber_fill_fraction, scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed,
 };
 pub use menubar::{MenuVisibility, visible_menu_items};
 pub use osd_and_status::{
-    UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP, format_osd_hint, osd_toast_right_inset,
-    top_banner_exif_clearance, update_notice_exif_clearance, update_notice_reserved_height,
-    update_notice_visible, whats_new_banner_visible,
+    OSD_BELOW_BADGE_GAP, OSD_TOP_GAP, UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP,
+    format_osd_hint, osd_toast_right_inset, osd_top_offset_px, top_banner_exif_clearance,
+    update_notice_exif_clearance, update_notice_reserved_height, update_notice_visible,
+    whats_new_banner_visible,
 };
 pub use panel_image::{
     ADJUST_TRACK_SEGMENTS, AdjustmentField, IMAGE_COLOR_EFFECT_OPTIONS, IMAGE_FILTER_OPTIONS,
@@ -370,7 +373,9 @@ pub(crate) fn compose_shell_root(
     if let Some(anim_bar) = crate::modes::render_animation_bar(snap, palette, cx) {
         root = root.child(anim_bar);
     }
-    if let Some(badge) = crate::modes::render_slideshow_badge(snap, params.translator) {
+    if let Some(badge) =
+        crate::modes::render_slideshow_badge(snap, ui.active_top_panel.is_some(), params.translator)
+    {
         root = root.child(badge);
     }
     if let Some(modal) = crate::dialogs::render_active_modal(
@@ -432,6 +437,10 @@ pub(crate) fn handle_shell_key_down(
         event.keystroke.modifiers.alt,
         event.keystroke.modifiers.shift,
     );
+    if shell.ui_state.active_modal == UiModalKind::Rename {
+        shell.handle_rename_key_down(event, cx);
+        return;
+    }
     let overlay = shell.session.snapshot().chrome.overlay;
     match route_modal_or_overlay_key(&shell.ui_state, overlay, key, !ctrl && !alt && !shift) {
         ModalKeyResult::NotConsumed => {}
@@ -516,6 +525,7 @@ mod tests {
             UiModalKind::WhatsNew,
             UiModalKind::DeleteConfirm,
             UiModalKind::MetaInformation,
+            UiModalKind::Rename,
         ] {
             let ui = ShellUiState {
                 active_modal: modal,

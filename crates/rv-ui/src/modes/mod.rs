@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Multi-reading-mode, animation bar, slideshow indicator, and window mode UI components.
 
+#[path = "../slideshow_transition.rs"]
+pub mod slideshow_transition;
+
 mod animation_bar;
 mod mode_controls;
 mod slideshow_badge;
@@ -15,5 +18,6 @@ pub use mode_controls::{
     reading_mode_label_localized, render_mode_controls,
 };
 pub use slideshow_badge::{
-    format_slideshow_badge_text, format_slideshow_badge_text_localized, render_slideshow_badge,
+    SLIDESHOW_BADGE_HEIGHT, SLIDESHOW_BADGE_TOP, format_slideshow_badge_text,
+    format_slideshow_badge_text_localized, render_slideshow_badge, slideshow_badge_visible,
 };

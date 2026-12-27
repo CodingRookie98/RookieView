@@ -12,8 +12,10 @@ pub mod natural_sort;
 pub mod navigation;
 pub mod ports;
 pub mod reading;
+pub mod rename;
 pub mod session;
 pub mod settings;
+pub mod slideshow;
 pub mod snapshot;
 mod spread;
 pub mod transform;
@@ -42,12 +44,14 @@ pub use ports::{
     AnimatedImageStream, AnimationOpener, DateTakenProvider, ImageDecoder, MetadataExtractor,
 };
 pub use reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
+pub use rename::{RenameFilenameError, validate_rename_filename};
 pub use session::ViewerSession;
 pub use settings::{
-    AppConfig, DEFAULT_UPDATE_MANIFEST_URL, DeleteMode, EscAction, InputProfile,
-    LanguagePreference, MAX_PHOTO_FOLDERS, NavBoundaryPolicy, ResampleFilterKind, ThemePreference,
-    normalize_photo_folders,
+    AppConfig, DEFAULT_SLIDESHOW_INTERVAL_SECS, DEFAULT_UPDATE_MANIFEST_URL, DeleteMode, EscAction,
+    InputProfile, LanguagePreference, MAX_PHOTO_FOLDERS, NavBoundaryPolicy, ResampleFilterKind,
+    ThemePreference, normalize_photo_folders,
 };
+pub use slideshow::{SlideshowAdvance, SlideshowTransition};
 pub use snapshot::{
     AnimationState, ChromeSnapshot, DocumentSnapshot, EffectsSnapshot, LoadState, OverlayState,
     PageSlot, PlaybackSnapshot, SlideshowState, UpdateSnapshot, ViewSnapshot,

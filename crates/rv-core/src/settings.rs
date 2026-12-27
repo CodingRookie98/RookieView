@@ -6,10 +6,14 @@ use std::path::PathBuf;
 use crate::color::{ColorManagementMode, ToneMapOperator};
 use crate::effects::ImageFilterKind;
 use crate::grouping::GroupingPreference;
+use crate::slideshow::SlideshowTransition;
 use crate::update::{UpdateChannel, UpdateMode};
 
 /// Maximum number of configurable photo-folder slots.
 pub const MAX_PHOTO_FOLDERS: usize = 20;
+
+/// Default slideshow interval in seconds persisted for `--slideshow` and Ctrl+1..9 starts.
+pub const DEFAULT_SLIDESHOW_INTERVAL_SECS: u8 = 3;
 
 /// Default HTTPS URL for checking published RookieView update manifests.
 pub const DEFAULT_UPDATE_MANIFEST_URL: &str =
@@ -123,6 +127,16 @@ pub struct AppConfig {
     pub group_paired_files: bool,
     /// Which member is preferred as primary in a grouped RAW+JPEG pair.
     pub grouping_preference: GroupingPreference,
+    /// Last slideshow interval in seconds (clamped to `1..=9` when starting).
+    pub slideshow_interval_secs: u8,
+    /// Whether slideshow playback loops back to the first slide after the last slide.
+    pub slideshow_repeat: bool,
+    /// Whether slideshow playback visits slides in deterministic shuffled order.
+    pub slideshow_shuffle: bool,
+    /// Visual transition effect applied between slides.
+    pub slideshow_transition: SlideshowTransition,
+    /// External editor executable used by Ctrl+E; `None` means not configured.
+    pub external_editor_path: Option<PathBuf>,
 }
 
 impl Default for AppConfig {
@@ -153,6 +167,11 @@ impl Default for AppConfig {
             confirm_delete_to_trash: true,
             group_paired_files: false,
             grouping_preference: GroupingPreference::default(),
+            slideshow_interval_secs: DEFAULT_SLIDESHOW_INTERVAL_SECS,
+            slideshow_repeat: false,
+            slideshow_shuffle: false,
+            slideshow_transition: SlideshowTransition::default(),
+            external_editor_path: None,
         }
     }
 }

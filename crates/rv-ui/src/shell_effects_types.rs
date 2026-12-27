@@ -110,6 +110,33 @@ pub trait HostPlatform: Send + Sync {
     fn open_external_target(&self, target: &str);
     /// Open a directory in the OS file manager.
     fn open_directory(&self, path: &Path);
+    /// Copy an RGBA8 image to the OS clipboard as PNG (plus CF_DIB on Windows).
+    fn copy_image_to_clipboard(
+        &self,
+        _width: u32,
+        _height: u32,
+        _rgba8: &[u8],
+    ) -> Result<(), String> {
+        Err("clipboard image service unavailable".to_owned())
+    }
+    /// Rename `src` to a new bare file name inside the same parent directory.
+    fn rename_file(&self, _src: &Path, _new_name: &str) -> Result<PathBuf, String> {
+        Err("rename service unavailable".to_owned())
+    }
+    /// Launch the configured external editor directly with `image_path` as one argument.
+    fn launch_external_editor(&self, _editor: &Path, _image_path: &Path) -> Result<(), String> {
+        Err("external editor service unavailable".to_owned())
+    }
+    /// Encode and atomically save an RGBA8 image (PNG/JPEG/BMP/WebP/TIFF by extension).
+    fn save_image_rgba8(
+        &self,
+        _path: &Path,
+        _width: u32,
+        _height: u32,
+        _rgba8: &[u8],
+    ) -> Result<(), String> {
+        Err("image save service unavailable".to_owned())
+    }
     /// Toggle always-on-top for the window.
     fn set_always_on_top(&self, window: &mut Window, on_top: bool);
     /// Toggle window maximize/restore.
