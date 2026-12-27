@@ -132,7 +132,7 @@
 | **`v0.3.2`** (PATCH, released 2026-12-27) | Maintenance patch | `BL-075` OSD timer coordination, `BL-076` multi-window CLI `--profile` inheritance, `BL-077` What's New viewport scrolling |
 | **`v0.4.0`** (MINOR) | File operations, clipboard & slideshow | `BL-030` in full + `Ctrl+Alt+S` save current visible image as + `BL-036` classic context-menu increment |
 | **`v0.5.0`** (MINOR) | Native HDR10/PQ output & color closure | `BL-028` ③ `NativeHdrPresenter` + `HDR Settings` panel + transparent-background toggle + independent R/G/B channels + Ultra HDR Gain Map evaluation + `BL-067` / `BL-068` |
-| **`v0.6.0`** (MINOR) | Archive viewing & advanced sorting | ZIP/CBZ/7Z/TAR direct viewing + encryption/nesting + `BL-029` ② + `BL-035` increment; RAR licensing/isolation strategy to be decided in a dedicated review after `v0.3.2` |
+| **`v0.6.0`** (MINOR) | Archive viewing & advanced sorting | Built-in pure-Rust permissive ZIP/CBZ/7Z/CB7/TAR direct viewing (encryption/nesting) + optional user-installed external `7-Zip`/`WinRAR` read-only pipe for RAR/CBR (zero bundled non-free UnRAR) + `BL-029` ② + `BL-035` increment |
 | **`v0.7.0`** (MINOR) | Webtoon & reading/window enhancements | `BL-029` ① + dual-page cover page `Shift+S` + stretch small images + window border/size controls + bookmark manager `F3` + folder sync watching + AI Prompt/animation info |
 | **`v0.8.0`** (MINOR) | Batch image converter & CLI pipeline | `BL-031` + `BL-036` increment |
 | **`v0.9.0`** (MINOR) | Deep Windows Shell integration, wallpaper & print | `BL-036` Stage 2 + `BL-032` |

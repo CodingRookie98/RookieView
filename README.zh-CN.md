@@ -132,7 +132,7 @@
 | **`v0.3.2`**（PATCH，2026-12-27 已发布） | 维护补丁 | `BL-075` OSD 计时协调、`BL-076` 多窗口 CLI `--profile` 继承、`BL-077` What's New 视口滚动 |
 | **`v0.4.0`**（MINOR） | 日常文件操作、剪贴板与幻灯片完整版 | `BL-030` 全量 + `Ctrl+Alt+S` 另存当前可见图 + `BL-036` 经典右键增量 |
 | **`v0.5.0`**（MINOR） | 原生 HDR10/PQ 上屏与色彩闭环 | `BL-028` ③ `NativeHdrPresenter` + `HDR Settings` + 透明通道背景切换 + R/G/B 独立通道 + Ultra HDR Gain Map 评估 + `BL-067` / `BL-068` |
-| **`v0.6.0`**（MINOR） | 压缩包直看与高级排序 | ZIP/CBZ/7Z/TAR + 加密/嵌套 + `BL-029` ② + `BL-035` 增量；RAR 许可合规与隔离策略待 `v0.3.2` 完成后专题讨论决定 |
+| **`v0.6.0`**（MINOR） | 压缩包直看与高级排序 | 内置纯 Rust 宽松许可 ZIP/CBZ/7Z/CB7/TAR（含加密/嵌套）+ 可选探测用户本机 `7-Zip`/`WinRAR` 只读管道支持 RAR/CBR（零非自由库随包）+ `BL-029` ② + `BL-035` 增量 |
 | **`v0.7.0`**（MINOR） | Webtoon 漫画模式与阅读/窗口增强 | `BL-029` ① + 双页封面页 `Shift+S` + 拉伸小图 + 窗口边框/尺寸控制 + 书签管理器 `F3` + 文件夹同步监听 + AI Prompt/动画信息 |
 | **`v0.8.0`**（MINOR） | 批量图像转换器与 CLI 流水线 | `BL-031` + `BL-036` 增量 |
 | **`v0.9.0`**（MINOR） | Windows 深度 Shell 集成、壁纸与打印 | `BL-036` Stage 2 + `BL-032` |
