@@ -46,6 +46,7 @@ impl TempDir {
 // v0.4.0 T-2: clipboard image export, rename_file and external editor launch.
 // ---------------------------------------------------------------------------
 
+#[cfg(target_os = "windows")]
 fn rgba_sample() -> Vec<u8> {
     vec![
         255, 0, 0, 255, // top-left opaque red
