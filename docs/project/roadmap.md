@@ -1,8 +1,8 @@
 # RookieView 路径规划（Roadmap）
 
-> 2026-12-27 更新 · **排期唯一真相源**（[ADR-0001 2026-12-27 修订](./decisions/0001-version-numbering.md)）
+> 2026-12-28 更新 · **排期唯一真相源**（[ADR-0001 2026-12-27 修订](./decisions/0001-version-numbering.md)）
 >
-> **当前状态**：最新已发布 **`v0.3.2`**（2026-12-27，PATCH 维护补丁：修复 `BL-075` / `BL-076` / `BL-077`，tag `v0.3.2` @ `5a3b8cc`，[验收记录](./acceptance-v0.3.2.md)）；已发布 `v0.0.1`–`v0.3.2`。当前功能里程碑 **`v0.4.0`**（日常文件操作、剪贴板与幻灯片完整版）release-prep 已完成于 `feat/v0.4.0`，**尚未合并 `main`、未 push、未创建 tag**（[验收记录](./acceptance-v0.4.0.md)）。
+> **当前状态**：最新已发布 **`v0.4.0`**（2026-12-28，MINOR 功能版本：日常文件操作、剪贴板与幻灯片完整版，tag `v0.4.0` @ `4af29c1`，[验收记录](./acceptance-v0.4.0.md)）；已发布 `v0.0.1`–`v0.4.0`。下一功能阶段为 **`v0.5.0`**（原生 HDR10/PQ 上屏与色彩闭环）。
 >
 > **方案 A 规则**：自 `v0.4.0` 起严格回归 SemVer——严禁向 PATCH 位预排新功能，大功能分期各自占独立 MINOR（可按需演进至 `0.10.0+`），PATCH 仅用于纯缺陷修复 / 安全 / 性能维护。`ADR-0012` 原定「`v0.3.1` 原生 HDR10/PQ 上屏」的时点安排已改排至 `v0.5.0`；`ADR-0012` 关于线性色彩管线与 `NativeHdrPresenter` 接缝的架构决策仍然有效。
 
@@ -18,7 +18,7 @@
 | 版本 | 类型 | 主题 | 范围与待办映射 | 状态 |
 | :---: | :---: | :--- | :--- | :---: |
 | **v0.3.2** | PATCH（维护补丁） | 维护补丁：OSD 计时协调 / 多窗口 CLI 覆盖边界 / What's New 滚动 | 修复 **`BL-075`**（OSD 直写/清除路径统一经 `refresh_osd_dismiss` 协调自动消退计时）、**`BL-076`**（多窗口 New Window 按字段单调修订号继承已解除的 CLI `--profile` 覆盖掩码，旧窗口不覆盖新选择）、**`BL-077`**（What's New 弹窗正文最大高度与垂直滚动，标题栏与底部按钮不裁切）（[验收](./acceptance-v0.3.2.md)） | ✅ 已发布（tag `v0.3.2` @ `5a3b8cc`） |
-| **v0.4.0** | MINOR | 日常文件操作、剪贴板与幻灯片完整版 | **`BL-030` 全量**（应用内右键 7 图标快捷栏、剪贴板复制/粘贴图片 `Ctrl+C`/`Ctrl+V`、重命名 `F2`、在资源管理器中显示、外部编辑器 `Ctrl+E`；`Slideshow` 补齐 `Ctrl+1~9`（1–9s）/ `Ctrl+0` 停止、重复/随机、翻页特效）+ **`Ctrl+Alt+S` 另存当前可见图** + **`BL-036` 经典右键增量**（47 个扩展别名 + `Directory` 的本地化「用 RookieView 幻灯片播放」与 `--slideshow "%1"`）+ **`--slideshow` CLI**（[验收记录](./acceptance-v0.4.0.md)） | 待发版（release-prep 已就绪 @ `feat/v0.4.0`） |
+| **v0.4.0** | MINOR | 日常文件操作、剪贴板与幻灯片完整版 | **`BL-030` 全量**（应用内右键 7 图标快捷栏、剪贴板复制/粘贴图片 `Ctrl+C`/`Ctrl+V`、重命名 `F2`、在资源管理器中显示、外部编辑器 `Ctrl+E`；`Slideshow` 补齐 `Ctrl+1~9`（1–9s）/ `Ctrl+0` 停止、重复/随机、翻页特效）+ **`Ctrl+Alt+S` 另存当前可见图** + **`BL-036` 经典右键增量**（47 个扩展别名 + `Directory` 的本地化「用 RookieView 幻灯片播放」与 `--slideshow "%1"`）+ **`--slideshow` CLI**（[验收记录](./acceptance-v0.4.0.md)） | ✅ 已发布（tag `v0.4.0` @ `4af29c1`） |
 | **v0.5.0** | MINOR | 原生 HDR10/PQ 上屏与色彩闭环 | **`BL-028` ③ `NativeHdrPresenter`**（原生 DXGI HDR10/PQ / scRGB 交换链上屏 + Windows `DisplayConfig`/`DXGIOutput6` 峰值亮度/白电平探测）+ **`HDR Settings` 面板** + 透明通道背景切换 + R/G/B 独立通道 + Ultra HDR Gain Map 评估 + **`BL-067`**（Monitor ICC + `Rgba16F` 后置 CPU 区域色彩变换性能门禁与优化）+ **`BL-068`**（`PreparedColorCache` 内存说明、压力上限与回收策略）；复用 `v0.3.0` 线性浮点与 WGSL 接缝（`BL-046` DP 1.4 链路已就绪；实机开测前遵守 `HDR Pre-Flight Gate`） | 排队 |
 | **v0.6.0** | MINOR | 压缩包直看与高级排序 | 内置纯 Rust 宽松许可直看 **ZIP/CBZ/7Z/CB7/TAR**（含加密、嵌套与双密码及解压资源护栏）；**RAR/CBR（含加密 RAR5）采用方案 1 可选外部解压器策略**（绝不随包分发非自由 `UnRAR` 库，探测用户本机已装 `7-Zip`/`WinRAR` 或设置指定路径经只读独立进程管道解包，未装时清晰引导）+ **`BL-029` ②**（`Sort` 补齐压缩包/文件夹间切换排序：`Name` / `Date modified` / `Descending` 与按资源管理器顺序）+ **`BL-035` 增量**（压缩包格式关联候选注册：仅注册原生内置格式如 ZIP/CBZ/7Z/CB7/TAR，不默认注册 RAR/CBR） | 排队 |
 | **v0.7.0** | MINOR | Webtoon 漫画模式与阅读/窗口增强 | **`BL-029` ①**（`Webtoon` 纵向阅读 + 右下角悬浮 Minimap 缩略图小地图与当前视口指示框）+ 双页封面页 `Shift+S` + 拉伸小图 + 窗口边框/尺寸控制 + 书签管理器 `F3` + 文件夹同步监听 + AI Prompt / 动画信息 | 排队 |

@@ -1,8 +1,8 @@
 # v0.4.0 验收记录（MINOR：日常文件操作、剪贴板与幻灯片完整版）
 
-> **文档状态**：**release-prep 已完成，停在 `feat/v0.4.0` — 未合并 `main`、未 push、未创建 tag、未发布 GitHub Release** · **建立日期**：2026-12-28
-> **版本目标**：`v0.4.0`（MINOR 功能版本；基线 `main` @ `e1f5f06`，release-prep 起始 HEAD `553e61dfa86c036c4d11cb08d739ffc2cbbd48a7`）。
-> **结论摘要**：T-1..T-5 实现提交已落盘；T-6 Windows 全量本地门禁 Exit 0（84 groups / 755 passed / 0 failed / 3 ignored）；T-7 独立只读红队终审 **PASS / Zero P0/P1**；Windows CUA Pass 1（8 PASS / 2 FAIL / 2 BLOCKED）发现 D-01 / D-02 / D-03 / O-2，修复提交 `02d3f5f` 后 3/3 定向复测 PASS（二进制 SHA-256 `ECBD521F6FC0C4C8045C15CB892E7CAC598579DFC31F5080099DE9F8DEB252FE`）；WSL2 `ubuntu_dev` K1/K2/K3 核心复验与 X11 功能冒烟 PASS（Linux 单行 `cfg` 修复 `553e61d`；84 groups / 758 passed / 0 failed / 3 ignored；WSLg 受限项标 BLOCKED）；release-prep 升版至 `0.4.0`、双语发布说明、文档同步与 Windows 打包门禁见 §3。
+> **文档状态**：**已正式发布（`main` @ `4af29c1`，annotated tag `v0.4.0` @ `e098a3e`；GitHub Release、官方资产 SHA-256 与 `update-manifest` Ed25519 验签均已核验，见 §7）** · **建立日期**：2026-12-28 · **正式发布**：2026-12-27T18:01:48Z
+> **版本目标**：`v0.4.0`（MINOR 功能版本；封版提交 `4af29c1a4da5daeee2a0747b49a7ee0697c32f2f`，annotated tag 对象 `e098a3ea8d0405e4d50f799b5ca11c65e8927086`；release-prep 起始 HEAD `553e61dfa86c036c4d11cb08d739ffc2cbbd48a7`）。
+> **结论摘要**：T-1..T-5 实现提交已落盘；T-6 Windows 全量本地门禁 Exit 0（84 groups / 755 passed / 0 failed / 3 ignored）；T-7 独立只读红队终审 **PASS / Zero P0/P1**；Windows CUA Pass 1（8 PASS / 2 FAIL / 2 BLOCKED）发现 D-01 / D-02 / D-03 / O-2，修复提交 `02d3f5f` 后 3/3 定向复测 PASS（二进制 SHA-256 `ECBD521F6FC0C4C8045C15CB892E7CAC598579DFC31F5080099DE9F8DEB252FE`）；WSL2 `ubuntu_dev` K1/K2/K3 核心复验与 X11 功能冒烟 PASS（Linux 单行 `cfg` 修复 `553e61d`；84 groups / 758 passed / 0 failed / 3 ignored；WSLg 受限项标 BLOCKED）；release-prep 升版至 `0.4.0`、双语发布说明、文档同步与 Windows 打包门禁见 §3；GitHub Release run `52146602561` 全绿并发布 `v0.4.0`，官方资产与 `update-manifest`（`stable = 0.4.0`，Ed25519 验签通过）已核验；初始 CI run `52146598155` 的 Windows/Linux 通过，`License & Advisory Gate` 命中 `RUSTSEC-2026-0724`（`zbus 5.19.0` / `6.6.0`），已在 `main` 升级 `zbus 6.6.0 → 6.9.0`（`0ca5560`），并对剩余 `zbus 5.19.0` 按用户批准的 Option A 做有期限合规豁免（`BL-082`，§7）。
 
 ---
 
@@ -31,7 +31,7 @@
 - `Cargo.toml` `[workspace.package] version = "0.4.0"`；`Cargo.lock` 仅 6 个 workspace crate（`rv-app` / `rv-codec-host` / `rv-core` / `rv-image` / `rv-render` / `rv-ui`）版本行 `0.3.2` → `0.4.0`，零第三方依赖新增/移除/升级。
 - `installer/windows/rookieview.iss` `#define AppVersion "0.4.0"`。
 - 新增双语发布说明 [release-notes/v0.4.0.json](../../release-notes/v0.4.0.json)（`version=0.4.0`，`published_at=2026-12-28T00:00:00Z`；`en`/`zh-CN` 各 7 added / 2 changed / 4 fixed）；`crates/rv-app/src/host_adapters.rs` 内嵌路径切换为 `release-notes/v0.4.0.json` 且单测断言版本 `0.4.0`；`scripts/release/test_generate_latest_json.py` 仓库版本一致性断言由 `0.3.2` 更新至 `0.4.0`。
-- `CHANGELOG.md` 新增 `## [0.4.0] - 2026-12-28`；`README.md` / `README.zh-CN.md` 更新版本徽章、阶段、v0.4.0 能力摘要、精简 Roadmap 表与安装/便携/Linux 说明；`docs/project/backlog.md` 将 `BL-030` 移至 Closed 并更新 `BL-036` 状态；`docs/project/roadmap.md` `v0.4.0` 行状态改为 `待发版（release-prep 已就绪 @ feat/v0.4.0）`；`AGENTS.md`、`docs/index.md`、`docs/project/README.md`、`docs/project/plans/index.md`、`docs/project/ui-spec.md` 与计划 Active Checkpoint 同步至 `acceptance-v0.4.0.md` / release-prep 完成状态。全部文档明确标注**未合并、未 push、未 tag、未发布**。
+- `CHANGELOG.md` 新增 `## [0.4.0] - 2026-12-28`；`README.md` / `README.zh-CN.md` 更新版本徽章、阶段、v0.4.0 能力摘要、精简 Roadmap 表与安装/便携/Linux 说明；`docs/project/backlog.md` 将 `BL-030` 移至 Closed 并更新 `BL-036` 状态；`docs/project/roadmap.md` `v0.4.0` 行状态改为 `待发版（release-prep 已就绪 @ feat/v0.4.0）`；`AGENTS.md`、`docs/index.md`、`docs/project/README.md`、`docs/project/plans/index.md`、`docs/project/ui-spec.md` 与计划 Active Checkpoint 同步至 `acceptance-v0.4.0.md` / release-prep 完成状态。全部文档当时标注**未合并、未 push、未 tag、未发布**（release-prep 收口时状态；正式发布后的最终状态见 §7 与本次 docs(release) 提交）。
 
 ---
 
@@ -79,7 +79,7 @@
 | `Cargo.lock` 审计 | `git diff -- Cargo.lock` | **PASS**：仅 6 行版本 `0.3.2` → `0.4.0`（6 insertions / 6 deletions），无第三方条目新增/移除/升级 |
 | `dist/` 入库检查 | `git check-ignore -v dist` / `git status --short` | `dist/` 命中 `.gitignore:6:dist/`，未入库；提交前仅未跟踪 `.agent-teams/` |
 
-**打包与提交红线**：未执行 `git push`、未创建/推送 tag、未发布 GitHub Release、未合并 `main`；未新增或升级任何第三方 crate（`Cargo.lock` 仅 6 个 `rv-*` 版本行）；全部发布说明/文档明确标注 `v0.4.0` 处于 release-prep 完成、等待用户放行的未发布状态。
+**打包与提交红线**：未执行 `git push`、未创建/推送 tag、未发布 GitHub Release、未合并 `main`；未新增或升级任何第三方 crate（`Cargo.lock` 仅 6 个 `rv-*` 版本行）；全部发布说明/文档明确标注 `v0.4.0` 处于 release-prep 完成、等待用户放行的未发布状态。（以上为 release-prep 提交时的历史状态；正式发布与发布后修复见 §7。）
 
 
 ---
@@ -92,8 +92,8 @@
 | Windows CUA-13 性能基线 / `v010-smoke.ps1` / `s3-acceptance.ps1` | **未执行** | 不在本轮 Pass 1/定向复测范围；既有 T-03 启动波动 `BL-005` / `BL-058` / `BL-069` 未重新基线化 |
 | 50MP 捕获内存峰值 / 响应性 | **未实测** | CUA-10 仅测 24MP：基线 WorkingSet 417.9 MiB、复制/另存后 WorkingSet 543.1–543.4 MiB、PeakWorkingSet64 733.6 MiB、Responding=True、无 OOM；50MP 最坏峰值（`BL-078` 估算）未实测，CUA-13 性能基线未跑 |
 | WSLg Portal 保存对话框、指针注入与 `wl-copy` GUI 路径 | **BLOCKED** | 系统无 `xdg-desktop-portal` / WSLg 无鼠标注入；已在 §2.3 如实记录；对应功能由 Windows CUA 与 Linux API/CLI 路径覆盖 |
-| GitHub Actions CI / Release、`update-manifest`、官方资产签名 | **未执行** | 未 push、未创建 tag、未触发工作流、未发布 Release；本次仅本地构建与打包 |
-| merge `feat/v0.4.0` → `main`、push、tag、GitHub Release | **未执行 / 等待用户放行** | 红线：release-prep 完成即停；`main` 保持 `e1f5f06` 未动 |
+| GitHub Actions CI / Release、`update-manifest`、官方资产签名 | **已执行（§7）** | Release run `52146602561` **success** 并发布 5 项官方资产（本地复算 SHA-256 与 `SHA256SUMS.txt` / GitHub digest 一致）；`update-manifest` `channels.json`（`stable = 0.4.0`）与 `.sig` 通过生产公钥 Ed25519 真实验签；初始 CI run `52146598155` 的 Windows/Linux 通过，`License & Advisory Gate` 因 `RUSTSEC-2026-0724` 失败，已修复 `zbus 6.6.0 → 6.9.0`（`0ca5560`）并以 `BL-082` 临时豁免剩余 `zbus 5.19.0` |
+| merge `feat/v0.4.0` → `main`、push、tag、GitHub Release | **已完成（§7）** | `main` 封版提交 `4af29c1`（merge），annotated tag `v0.4.0`（对象 `e098a3e`），GitHub Release 发布于 2026-12-27T18:01:48Z；发布后未移动/未删除 tag |
 | `BL-078` / `BL-079` / `BL-080` / `BL-081` | **Open（Post-v0.4.0）** | 捕获 UI 线程与 50MP 峰值、重命名边角加固、窄窗顶/底栏响应式裁切、X11 偶发屏外落位；均登记于 [backlog.md](./backlog.md) |
 | `BL-036` Stage 2（`rv_shell.dll` COM / `IExplorerCommand` / `IThumbnailProvider`） | **Open（`v0.9.0`）** | v0.4.0 经典右键幻灯片增量已完成并记录于 `BL-036`；COM 仍按方案 A 归 `v0.9.0` |
 | `.psb` / `.clip` 解码、HEIC/HEIF 内置解码 | **不在本版** | 与 v0.3.x 相同，继续按 On-Demand 池与 Windows WIC 探测提示处理 |
@@ -116,8 +116,8 @@
 - [x] 独立红队终审 PASS / Zero P0/P1（T-7）。
 - [x] `dist/RookieView-v0.4.0-win-x64.zip`、`dist/RookieView-v0.4.0-win-x64-setup.exe`、`dist/SHA256SUMS.txt` 已生成并复算 SHA-256（见 §3；`dist/` 已 gitignore，不入库）。
 - [ ] 真实宿主安装/卸载/注册表 harness、CUA-11 注册表部分与 CUA-12 — **延后**，未宣称通过。
-- [ ] GitHub Actions CI / Release 与官方发布资产 — **未执行**（未 push/tag/发布）。
-- [ ] merge 到 `main` / push / annotated tag / GitHub Release — **未执行，等待用户明确放行**。
+- [x] GitHub Actions CI / Release 与官方发布资产 — Release run `52146602561` success；初始 CI run `52146598155` 的 Windows/Linux 通过，License & Advisory Gate 命中 `RUSTSEC-2026-0724` 后已修复（`0ca5560` + `BL-082` 豁免）；官方资产 SHA-256 与 `update-manifest` Ed25519 验签见 §7。
+- [x] merge 到 `main` / push / annotated tag / GitHub Release — 已完成（`4af29c1` / tag `v0.4.0` 对象 `e098a3e` / Release `v0.4.0` 已发布）。
 
 ---
 
@@ -128,3 +128,39 @@
 - **Windows CUA Pass 1（2026-12-27 @ `ea56556`）**：8 PASS / 2 FAIL / 2 BLOCKED；D-01/D-02/D-03/O-2 登记；修复 `02d3f5f`；定向复测 3/3 PASS（@ `02d3f5f`，二进制 `ecbd521f…252fe`）。
 - **WSL2 `ubuntu_dev`（2026-12-28，基线 `02d3f5f`）**：K1/K2/K3 核心与 `L-CLIP-01` / `L-RENAME-01` / `L-EDITOR-01` / `L-SLIDESHOW-01` / `L-CLI-01` PASS（部分项按 WSLg 限制标 BLOCKED）；自修 `fix/linux-v040` @ `d1b4dcd5…` 1 行，集成 `553e61d`；`L-SAVE-01` / `L-MENU-01` BLOCKED；`BL-081` 登记。
 - **release-prep（2026-12-28，本提交）**：版本元信息、双语发布说明、CHANGELOG/双语 README/backlog/roadmap/AGENTS/计划与索引、本验收归档、最终 local-check/打包/单测/断链门禁（结果见 §3）；未执行 merge/push/tag/Release。
+- **正式发布（2026-12-28，`main`）**：merge `4af29c1`；annotated tag `v0.4.0`（对象 `e098a3e`）；Release run `52146602561` 全绿并发布 5 项官方资产；`update-manifest` `stable = 0.4.0` 经生产公钥 Ed25519 验签通过；发布后 `0ca5560` 升级 `zbus 6.6.0 → 6.9.0`，剩余 `zbus 5.19.0` 经用户批准临时豁免并登记 `BL-082`（§7）。
+
+---
+
+## 7. GitHub Actions CI / Release、正式发布与验签核验（2026-12-27/28）
+
+- **发布标识**：
+  - `main` 封版提交：`4af29c1a4da5daeee2a0747b49a7ee0697c32f2f`（`merge: integrate v0.4.0 feature branch for release`；含 release-prep `cd152bb`、CUA 修复 `02d3f5f`、Linux clippy 单行修复 `553e61d`）。
+  - annotated tag `v0.4.0` 对象：`e098a3ea8d0405e4d50f799b5ca11c65e8927086`（指向封版提交 `4af29c1`；全流程未移动、未删除）。
+- **初始 CI 流水线（`main @ 4af29c1`，run [`52146598155`](https://github.com/CodingRookie98/RookieView/actions/runs/52146598155)）**：**failure**（2026-12-27T17:40:23Z 创建，18:07:13Z 结束）
+  - `Windows x64`（`161247584572`，26m47s）：success
+  - `Linux x64`（`161247584265`，9m08s）：success
+  - `License & Advisory Gate`（`161247584606`，16s）：**failure** — `cargo deny --locked check` 报 `RUSTSEC-2026-0724`（“A message with an unknown header field can cut a program off from D-Bus”，2026-12-27 发布，patched `>=6.9.0`，CVSS 5.5 MEDIUM），同时命中 `zbus 5.19.0` 与 `zbus 6.6.0`；其后的 `cargo audit` 因前一步失败未执行。
+- **发布后合规修复（`main`）**：
+  - `0ca5560`（`fix(deps): update zbus to 6.9.0 for RUSTSEC-2026-0724`）：`cargo update -p zbus@6.6.0` → `zbus` / `zbus_macros` `6.6.0 → 6.9.0`、新增 `zoter 0.3.0`（MIT）；`Cargo.lock` 28 insertions / 17 deletions（另含 resolver 对 `errno` / `rustix` / `rustls-platform-verifier` / `tempfile` / `winapi-util` 宽范围 `windows-sys` 与 `tempfile` `getrandom` 的既有版本归并；无新增 copyleft、无新增 `tokio`）。本地 MSVC `vcvars64` + NASM 2.16.03 下 `cargo fmt --all -- --check` Exit 0、`cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` Exit 0、`cargo test -p rv-app --locked` Exit 0（全部 test binary ok，195 passed / 0 failed）。
+  - `zbus 5.19.0` 仍存在：由最新且精确锁定的 `gpui_platform_linux 0.3.0`（`gpui_platform = "=0.3.0"`）→ `ashpd 0.13.13`（zbus `^5.13`，0.13.x 最新）与 `accesskit_unix 0.22.1`（zbus `^5.5`，兼容线最新；全局最新 0.24.2 超出 gpui `^0.22`）→ `atspi 0.29.0`（zbus `^5.5`）引入；`cargo update -p zbus@5.19.0` lock 0 packages（5.x 无上游修复），Windows 不链接 `zbus`。
+  - 经用户批准 Option A：`deny.toml` `[advisories] ignore` 临时忽略 `RUSTSEC-2026-0724`（附理由注释），`.github/workflows/ci.yml` 的 `cargo audit` 改为 `cargo audit --ignore RUSTSEC-2026-0724`，`docs/project/backlog.md` 新增 `BL-082` 追踪上游 `gpui_platform_linux` 迁移至 `zbus >= 6.9.0` 后移除豁免。本地 `cargo deny --locked check` → **Exit 0**（`advisories ok, bans ok, licenses ok, sources ok`）；`cargo audit --ignore RUSTSEC-2026-0724` → **Exit 0**（5 个未维护 warning 按默认策略允许）。
+  - 合规豁免与文档提交推送 `main` 后触发的新 CI run 验证 `Windows x64` / `Linux x64` / `License & Advisory Gate` 三 job（run ID 与结论见交付回报）。
+- **Release 流水线（tag `v0.4.0` @ `4af29c1`，run [`52146602561`](https://github.com/CodingRookie98/RookieView/actions/runs/52146602561)）**：**success**（2026-12-27T17:40:25Z → 18:01:53Z）
+  - `Windows x64 release artifacts`（`161247597507`，21m07s）：success
+  - `Linux x64 release tarball`（`161247598004`，10m45s）：success
+  - `Publish GitHub release and rolling update manifest`（`161255737569`，12s）：success
+- **GitHub Release [`v0.4.0`](https://github.com/CodingRookie98/RookieView/releases/tag/v0.4.0)**（`publishedAt = 2026-12-27T18:01:48Z`，`isDraft = false`，`isPrerelease = false`）：
+
+| 资产文件 | 精确字节数 | 本地独立复算 SHA-256（与 `SHA256SUMS.txt` / GitHub digest 一致） |
+| :--- | :---: | :--- |
+| `RookieView-v0.4.0-win-x64-setup.exe` | 13,264,710 | `3018df7e103cb2f1728af1b68d99050ac348a183f3c60ab8ae98bda6f09a5067` |
+| `RookieView-v0.4.0-win-x64.zip` | 17,367,399 | `593f222ca46dfbffae23ee3918d4549b375c5009b8e674d50dbddf725151683c` |
+| `RookieView-v0.4.0-linux-x64.tar.gz` | 21,816,629 | `393cd7fc9e2c3ae4a3e71ae1d1ab9f829e29882d60a3ddddc5fe4d0900951a21` |
+| `LibRaw-0.22.3.tar.gz` | 612,705 | `7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c` |
+| `SHA256SUMS.txt` | 386 | `f802e56b061a2535ab3fe1376f90264af714e4debf0ad75c23e509782f4a2a1b` |
+
+- **滚动更新清单 [`update-manifest`](https://github.com/CodingRookie98/RookieView/releases/tag/update-manifest)**（API `updated_at = 2026-12-27T18:01:51Z`）：
+  - `channels.json`（14,076 B，SHA-256 `a4c2009e2f3b39aa8589d6325a9846f3372f72ac8346130db11ad58f22c3d260`）：`schema_version = 2`，`channels` 仅 `stable`，`stable.version = "0.4.0"`，`published_at = 2026-12-27T18:01:49Z`；Windows installer / portable 与 Linux tarball 的 URL、精确字节数与 SHA-256 全部匹配 `v0.4.0` Release。
+  - `channels.json.sig`（89 B，SHA-256 `ef35744edd83b981a814f78a5e98b6a7e79fe420dc4e58d33137282a7891ffe0`）：Base64 解码为 64 B Ed25519 签名（签名本身 SHA-256 `627b55a51956465a383c16b01a789be3b1495698bdb3184380e554928707dd3b`）。
+  - **Ed25519 验签（真实密码学验证，非长度检查）**：生产公钥取自 `crates/rv-core/src/update.rs` 的 `UPDATE_SIGNING_PUBLIC_KEY_B64 = "fWo0IMuKQCYcGpcfGgIRSOiCPOqe9Xbmhsk2/zUV0SM="`（与 `crates/rv-app/src/updater/signing.rs` 编译期引用及单测断言的 32 B raw key 一致）；对 GitHub 下载的 `channels.json` 精确字节与 `.sig` Base64 解码后的 64 B 签名，Python `cryptography 51.0.1` 的 `Ed25519PublicKey.from_public_bytes(raw).verify(sig, msg)` → **通过**；同一数据经 Node.js v26.15.0 内置 OpenSSL `crypto.verify(null, msg, spkiKey, sig)` 独立复验 → **VALID**；以 `signing.rs` 内置 OpenSSL 互操作向量自测通过；负对照（篡改 `channels.json` 末字节、篡改签名末字节）均被 **拒绝**（`InvalidSignature` / `false`）。验证后已删除全部 `%TEMP%` 验证文件。

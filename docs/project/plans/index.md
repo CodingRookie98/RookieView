@@ -2,10 +2,11 @@
 
 ## 当前与排队计划
 
-- [2026-12-27 RookieView v0.4.0 实施计划（RELEASE-PREP COMPLETE — HOLDING BEFORE MERGE/PUSH/TAG：T-1..T-8、Windows CUA Pass 1 + 3/3 定向复测、WSL2 `ubuntu_dev` K1/K2/K3 核心与 release-prep 完成；未合并/未 push/未 tag）](./2026-12-27-v0.4.0-plan.md)
-- 后续排期按 2026-12-27 方案 A 的 [roadmap.md](../roadmap.md)；以下为已发布/历史归档
+- 后续排期按 2026-12-27 方案 A 的 [roadmap.md](../roadmap.md)（下一功能阶段 `v0.5.0`）；以下为已发布/历史归档
 
 ## 已发布 / 历史归档（只读）
+
+- [2026-12-27 RookieView v0.4.0 实施计划（RELEASED — v0.4.0 已正式发布，`main` @ `4af29c1` / annotated tag `v0.4.0`：T-1..T-8、Windows CUA Pass 1 + 3/3 定向复测、WSL2 `ubuntu_dev` K1/K2/K3 核心与 release-prep；Release run `52146602561` 全绿）](./2026-12-27-v0.4.0-plan.md)
 
 - [2026-12-25 RookieView v0.3.0（方案 A）实施计划（RELEASED，tag `v0.3.0` @ `a354477`：Wave 0 架构收敛 + 线性浮点渲染/ICC 色彩管理 + Image/Zoom 面板 + 截断 JPEG 治理）](./2026-12-25-v0.3.0-plan.md)
 - [2026-12-25 RookieView v0.2.3 实施计划（RELEASED，tag `v0.2.3` @ `e7e9d98`：主包分发 LibRaw 进程隔离 + 日志日轮转/诊断包 + 结构化错误本地化）](./2026-12-25-v0.2.3-plan.md)
