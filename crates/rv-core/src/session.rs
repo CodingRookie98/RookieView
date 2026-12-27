@@ -5,6 +5,7 @@
 #[path = "session_aux.rs"]
 mod session_aux;
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -17,6 +18,7 @@ use crate::navigation::NavOutcome;
 use crate::ports::DateTakenProvider;
 use crate::reading::{BookmarkEntry, OsdHint, ReadingMode, SortOrder};
 use crate::settings::{AppConfig, NavBoundaryPolicy, normalize_photo_folders};
+use crate::slideshow::SlideshowAdvance;
 pub use crate::snapshot::{
     AnimationState, ChromeSnapshot, DocumentSnapshot, EffectsSnapshot, LoadState, OverlayState,
     PageSlot, PlaybackSnapshot, SlideshowState, UpdateSnapshot, ViewSnapshot,
@@ -66,6 +68,7 @@ struct SessionAux {
 #[derive(Debug, Clone)]
 pub struct ViewerSession {
     source_files: Option<Vec<PathBuf>>,
+    memory_label: Option<String>,
     list: Option<DocumentList>,
     state: LoadState,
     secondary_state: LoadState,
@@ -80,8 +83,15 @@ pub struct ViewerSession {
     reading_mode: ReadingMode,
     sort_order: SortOrder,
     date_taken_provider: Option<Arc<dyn DateTakenProvider>>,
+    slideshow_seed: u64,
     chrome: ChromeFlags,
     aux: SessionAux,
+}
+
+fn initial_slideshow_seed() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0x9E37_79B9_7F4A_7C15, |duration| duration.as_nanos() as u64)
 }
 
 impl Default for ViewerSession {
@@ -95,6 +105,7 @@ impl ViewerSession {
     pub fn empty() -> Self {
         Self {
             source_files: None,
+            memory_label: None,
             list: None,
             state: LoadState::Empty,
             secondary_state: LoadState::Empty,
@@ -112,6 +123,7 @@ impl ViewerSession {
             reading_mode: ReadingMode::default(),
             sort_order: SortOrder::default(),
             date_taken_provider: None,
+            slideshow_seed: initial_slideshow_seed(),
             chrome: ChromeFlags::default(),
             aux: SessionAux::default(),
         }
@@ -202,6 +214,18 @@ impl ViewerSession {
     /// Borrow the current bookmark entries.
     pub fn bookmarks(&self) -> &[BookmarkEntry] {
         &self.aux.bookmarks
+    }
+
+    /// Inject the base seed used to derive deterministic slideshow shuffle decks.
+    pub fn set_slideshow_seed(&mut self, seed: u64) {
+        self.slideshow_seed = seed;
+    }
+
+    /// Builder variant of [`Self::set_slideshow_seed`].
+    #[must_use]
+    pub fn with_slideshow_seed(mut self, seed: u64) -> Self {
+        self.set_slideshow_seed(seed);
+        self
     }
 
     /// Clear the current OSD hint.
@@ -367,6 +391,11 @@ impl ViewerSession {
             Command::SlideshowStart { .. } | Command::SlideshowStop | Command::SlideshowTick => {
                 self.dispatch_slideshow(cmd)
             }
+            Command::SetSlideshowRepeat(_)
+            | Command::SetSlideshowShuffle(_)
+            | Command::SetSlideshowTransition(_) => self.dispatch_slideshow_settings(cmd),
+            Command::SetExternalEditorPath(path) => self.set_external_editor_path(path),
+            Command::OpenMemoryImage { image, label } => self.open_memory_image(image, label),
             Command::ToggleExifOverlay => self.toggle_exif_overlay(),
             Command::DeleteCurrent { permanent_override } => crate::delete::plan_delete_effect(
                 self.current_path().as_deref(),
@@ -648,7 +677,9 @@ impl ViewerSession {
             stretch_small: self.viewport.stretch_small(),
             position: list.and_then(DocumentList::position),
             document: DocumentSnapshot {
-                file_name: list.and_then(|l| l.primary_file_name(self.reading_mode)),
+                file_name: list
+                    .and_then(|l| l.primary_file_name(self.reading_mode))
+                    .or_else(|| self.memory_label.as_deref().map(Cow::Borrowed)),
                 folder_name: list.and_then(DocumentList::folder_name),
                 current_path: list.and_then(|l| l.primary_path(self.reading_mode)),
                 files: list.map_or(&[], DocumentList::files),

@@ -4,8 +4,8 @@
 use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb, rgba};
 use rv_core::{
-    ColorManagementMode, Command, LoadState, OsdHint, ReadingMode, UpdateChannel, UpdateState,
-    ViewSnapshot,
+    ColorManagementMode, Command, LoadState, OsdHint, ReadingMode, SlideshowTransition,
+    UpdateChannel, UpdateState, ViewSnapshot,
 };
 
 use super::{action_button, top_chrome_height};
@@ -471,5 +471,16 @@ pub fn format_osd_hint(hint: &OsdHint, tr: &Translator) -> String {
         },
         OsdHint::FixZoomLevelChanged(true) => tr.t("osd-fix-zoom-on"),
         OsdHint::FixZoomLevelChanged(false) => tr.t("osd-fix-zoom-off"),
+        // Temporary v0.4.0 T-1 compile bridge; T-4 replaces these with localized Fluent strings.
+        OsdHint::SlideshowRepeatChanged(true) => "Slideshow repeat: on".to_owned(),
+        OsdHint::SlideshowRepeatChanged(false) => "Slideshow repeat: off".to_owned(),
+        OsdHint::SlideshowShuffleChanged(true) => "Slideshow shuffle: on".to_owned(),
+        OsdHint::SlideshowShuffleChanged(false) => "Slideshow shuffle: off".to_owned(),
+        OsdHint::SlideshowTransitionChanged(transition) => match transition {
+            SlideshowTransition::None => "Slideshow transition: none".to_owned(),
+            SlideshowTransition::Fade => "Slideshow transition: fade".to_owned(),
+            SlideshowTransition::Slide => "Slideshow transition: slide".to_owned(),
+            SlideshowTransition::Flip => "Slideshow transition: flip".to_owned(),
+        },
     }
 }

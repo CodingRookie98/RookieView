@@ -2,8 +2,8 @@
 //! Unified command and side-effect vocabulary for [`crate::ViewerSession`].
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use crate::LoadId;
 use crate::color::{ColorManagementMode, ToneMapOperator};
 use crate::effects::{ImageAdjustments, ImageFilterKind};
 use crate::grouping::GroupingPreference;
@@ -12,7 +12,9 @@ use crate::settings::{
     DeleteMode, EscAction, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
     ThemePreference,
 };
+use crate::slideshow::SlideshowTransition;
 use crate::update::{UpdateChannel, UpdateMode};
+use crate::{DecodedImage, LoadId};
 
 /// User or system intent dispatched into [`crate::ViewerSession`].
 #[derive(Debug, Clone, PartialEq)]
@@ -131,6 +133,19 @@ pub enum Command {
     SlideshowStop,
     /// Advance slideshow by one tick when active.
     SlideshowTick,
+    /// Set and persist whether slideshow loops back to the first slide after the last slide.
+    SetSlideshowRepeat(bool),
+    /// Set and persist whether slideshow visits slides in deterministic shuffled order.
+    SetSlideshowShuffle(bool),
+    /// Set and persist the visual transition effect applied between slideshow slides.
+    SetSlideshowTransition(SlideshowTransition),
+    /// Set and persist the external editor executable path (`None` clears it).
+    SetExternalEditorPath(Option<PathBuf>),
+    /// Display an in-memory decoded image with no backing file (for example clipboard paste).
+    OpenMemoryImage {
+        image: Arc<DecodedImage>,
+        label: String,
+    },
     /// Toggle the EXIF metadata overlay.
     ToggleExifOverlay,
     /// Open the context menu overlay at `(x, y)`.

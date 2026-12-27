@@ -63,6 +63,7 @@ fn slideshow_badge_text_formatting() {
         active: false,
         interval_secs: 3,
         generation: 0,
+        ..SlideshowState::default()
     };
     assert_eq!(format_slideshow_badge_text(&inactive), None);
 
@@ -70,6 +71,7 @@ fn slideshow_badge_text_formatting() {
         active: true,
         interval_secs: 5,
         generation: 4,
+        ..SlideshowState::default()
     };
     assert_eq!(
         format_slideshow_badge_text(&active),
@@ -80,6 +82,7 @@ fn slideshow_badge_text_formatting() {
         active: true,
         interval_secs: 0,
         generation: 5,
+        ..SlideshowState::default()
     };
     assert_eq!(
         format_slideshow_badge_text(&out_of_range),
@@ -319,6 +322,7 @@ fn localized_mode_and_dialog_formatters_switch_en_and_zh_without_bidi_isolates()
         active: true,
         interval_secs: 4,
         generation: 1,
+        ..SlideshowState::default()
     };
     let badge_zh = format_slideshow_badge_text_localized(&ss, &zh).expect("active badge");
     assert_eq!(badge_zh, "幻灯片：4 秒");

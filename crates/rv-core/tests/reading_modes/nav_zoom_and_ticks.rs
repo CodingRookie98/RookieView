@@ -141,7 +141,10 @@ fn slideshow_and_animation_ticks_stop_cleanly_on_navigation() {
     let ss_effects = session.dispatch(Command::SlideshowStart { interval_secs: 25 });
     assert_eq!(
         ss_effects,
-        vec![Effect::ScheduleSlideshowTick { interval_ms: 9000 }]
+        vec![
+            Effect::ScheduleSlideshowTick { interval_ms: 9000 },
+            Effect::PersistConfig,
+        ]
     );
     assert!(session.snapshot().playback.slideshow.active);
     assert_eq!(session.snapshot().playback.slideshow.interval_secs, 9);
@@ -259,7 +262,10 @@ fn animation_frame_stepping_slideshow_boundary_and_chrome_toggles_work() {
     let start = session.dispatch(Command::SlideshowStart { interval_secs: 0 });
     assert_eq!(
         start,
-        vec![Effect::ScheduleSlideshowTick { interval_ms: 1000 }]
+        vec![
+            Effect::ScheduleSlideshowTick { interval_ms: 1000 },
+            Effect::PersistConfig,
+        ]
     );
     assert_eq!(session.snapshot().playback.slideshow.interval_secs, 1);
 

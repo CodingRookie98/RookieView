@@ -9,9 +9,10 @@ use std::path::PathBuf;
 use rv_app::persistence::ConfigStore;
 use rv_app::platform::resolve_app_paths;
 use rv_core::{
-    AppConfig, BookmarkEntry, ColorManagementMode, DeleteMode, EscAction, GroupingPreference,
-    ImageFilterKind, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
-    ThemePreference, ToneMapOperator, UpdateChannel, UpdateMode,
+    AppConfig, BookmarkEntry, ColorManagementMode, Command, DEFAULT_SLIDESHOW_INTERVAL_SECS,
+    DeleteMode, EscAction, GroupingPreference, ImageFilterKind, InputProfile, LanguagePreference,
+    NavBoundaryPolicy, ResampleFilterKind, SlideshowTransition, ThemePreference, ToneMapOperator,
+    UpdateChannel, UpdateMode, ViewerSession,
 };
 
 use super::support::TempTestDir;
@@ -533,5 +534,109 @@ fn legacy_v023_config_loads_losslessly_preserves_unknown_keys_and_never_writes_a
     let saved_again: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
     assert_eq!(saved_again["future_color_profile"]["engine"], "next");
     assert_eq!(saved_again["unknown_numeric_key"], 42);
+    Ok(())
+}
+
+#[test]
+fn v040_slideshow_and_external_editor_config_roundtrip_with_legacy_defaults()
+-> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("v040_config_roundtrip")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    fs::write(
+        &config_path,
+        r##"{
+            "update_mode": "check_only",
+            "future_v040_flag": {"keep": true, "items": ["a", "b"]}
+        }"##,
+    )?;
+    let store = ConfigStore::new(paths.clone());
+    let legacy = store.load_config();
+    assert!(
+        !paths.config_dir.join("config.json.bak").exists(),
+        "legacy config without v0.4.0 fields must not be treated as corrupt"
+    );
+    assert_eq!(
+        legacy.slideshow_interval_secs,
+        DEFAULT_SLIDESHOW_INTERVAL_SECS
+    );
+    assert_eq!(legacy.slideshow_interval_secs, 3);
+    assert!(!legacy.slideshow_repeat);
+    assert!(!legacy.slideshow_shuffle);
+    assert_eq!(legacy.slideshow_transition, SlideshowTransition::None);
+    assert_eq!(legacy.external_editor_path, None);
+
+    for transition in [
+        SlideshowTransition::None,
+        SlideshowTransition::Fade,
+        SlideshowTransition::Slide,
+        SlideshowTransition::Flip,
+    ] {
+        let custom = AppConfig {
+            slideshow_interval_secs: 7,
+            slideshow_repeat: true,
+            slideshow_shuffle: true,
+            slideshow_transition: transition,
+            external_editor_path: Some(PathBuf::from(r"C:\Tools\Editor\editor.exe")),
+            ..AppConfig::default()
+        };
+        store.save_config(&custom)?;
+        assert_eq!(store.load_config(), custom);
+        let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+        assert_eq!(saved["slideshow_interval_secs"], 7);
+        assert_eq!(saved["slideshow_repeat"], true);
+        assert_eq!(saved["slideshow_shuffle"], true);
+        let expected_transition = match transition {
+            SlideshowTransition::None => "none",
+            SlideshowTransition::Fade => "fade",
+            SlideshowTransition::Slide => "slide",
+            SlideshowTransition::Flip => "flip",
+        };
+        assert_eq!(saved["slideshow_transition"], expected_transition);
+        assert_eq!(saved["external_editor_path"], r"C:\Tools\Editor\editor.exe");
+        assert_eq!(saved["future_v040_flag"]["keep"], true);
+        assert_eq!(saved["future_v040_flag"]["items"][1], "b");
+    }
+
+    let cleared = AppConfig {
+        external_editor_path: None,
+        slideshow_transition: SlideshowTransition::Fade,
+        ..AppConfig::default()
+    };
+    store.save_config(&cleared)?;
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved["external_editor_path"], serde_json::Value::Null);
+    assert_eq!(saved["slideshow_interval_secs"], 3);
+    assert_eq!(saved["slideshow_repeat"], false);
+    assert_eq!(saved["slideshow_shuffle"], false);
+    assert_eq!(saved["slideshow_transition"], "fade");
+    assert_eq!(saved["future_v040_flag"]["keep"], true);
+    assert_eq!(store.load_config(), cleared);
+
+    // Session commands feed the persisted projection for every new v0.4.0 field.
+    let mut session = ViewerSession::with_config(AppConfig::default());
+    let _ = session.dispatch(Command::SetSlideshowRepeat(true));
+    let _ = session.dispatch(Command::SetSlideshowShuffle(true));
+    let _ = session.dispatch(Command::SetSlideshowTransition(SlideshowTransition::Slide));
+    let _ = session.dispatch(Command::SetExternalEditorPath(Some(PathBuf::from(
+        "C:/Apps/Viewer/editor.exe",
+    ))));
+    let _ = session.dispatch(Command::SlideshowStart { interval_secs: 5 });
+    let persisted = session.config_for_persistence();
+    store.save_config(&persisted)?;
+    let loaded = store.load_config();
+    assert_eq!(loaded, persisted);
+    assert_eq!(loaded.slideshow_interval_secs, 5);
+    assert!(loaded.slideshow_repeat);
+    assert!(loaded.slideshow_shuffle);
+    assert_eq!(loaded.slideshow_transition, SlideshowTransition::Slide);
+    assert_eq!(
+        loaded.external_editor_path,
+        Some(PathBuf::from("C:/Apps/Viewer/editor.exe"))
+    );
+    let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+    assert_eq!(saved["slideshow_transition"], "slide");
+    assert_eq!(saved["future_v040_flag"]["keep"], true);
     Ok(())
 }

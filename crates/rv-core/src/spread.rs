@@ -164,6 +164,32 @@ impl DocumentList {
         };
         self.jump(target_idx)
     }
+
+    /// Jump to the canonical first page of spread group `group_idx` under `mode`.
+    ///
+    /// Returns the selected path on success, or `None` when the list is empty or the group
+    /// index is out of range (leaving the current selection unchanged).
+    pub fn jump_spread_group(&mut self, group_idx: usize, mode: ReadingMode) -> Option<&Path> {
+        let len = self.files.len();
+        if len == 0 || group_idx >= self.spread_group_count(mode) {
+            return None;
+        }
+        let cover_separate = matches!(
+            mode,
+            ReadingMode::DualLtr {
+                cover_separate: true
+            } | ReadingMode::DualRtl {
+                cover_separate: true
+            }
+        );
+        let target_idx = match mode {
+            ReadingMode::Single => group_idx,
+            ReadingMode::DualLtr { .. } | ReadingMode::DualRtl { .. } => {
+                spread_group_start(group_idx, cover_separate)
+            }
+        };
+        self.jump(target_idx)
+    }
 }
 
 fn spread_group_start(group_idx: usize, cover_separate: bool) -> usize {

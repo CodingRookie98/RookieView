@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::color::ColorManagementMode;
 use crate::navigation::natural_cmp;
 use crate::ports::DateTakenProvider;
+use crate::slideshow::SlideshowTransition;
 
 /// Page layout mode for single or spread viewing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -66,6 +67,12 @@ pub enum OsdHint {
     ColorManagementModeChanged(ColorManagementMode),
     /// Whether `Ctrl+K` page-change zoom-level locking is now enabled.
     FixZoomLevelChanged(bool),
+    /// Whether slideshow repeat is now enabled.
+    SlideshowRepeatChanged(bool),
+    /// Whether slideshow shuffle is now enabled.
+    SlideshowShuffleChanged(bool),
+    /// Active slideshow transition effect after a panel or shortcut change.
+    SlideshowTransitionChanged(SlideshowTransition),
 }
 
 /// User-saved bookmark entry pointing to an image file.

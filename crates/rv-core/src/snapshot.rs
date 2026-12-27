@@ -9,6 +9,7 @@ use crate::effects::{ImageAdjustments, ZoomLockState};
 use crate::metadata::ImageMetadata;
 use crate::reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
 use crate::settings::AppConfig;
+use crate::slideshow::SlideshowTransition;
 use crate::update::UpdateState;
 use crate::{DecodedImage, ImageError, ImageTransform, LoadId, ViewportState};
 
@@ -50,8 +51,8 @@ pub struct AnimationState {
     pub generation: u64,
 }
 
-/// Slideshow timer state inside [`crate::ViewerSession`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Slideshow timer and playback-option state inside [`crate::ViewerSession`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SlideshowState {
     /// Whether slideshow auto-advance is currently active.
     pub active: bool,
@@ -59,6 +60,18 @@ pub struct SlideshowState {
     pub interval_secs: u8,
     /// Monotonic generation token invalidated whenever slideshow stops or navigates.
     pub generation: u64,
+    /// Whether the slideshow loops back to the first slide after the last slide.
+    pub repeat: bool,
+    /// Whether slides advance in deterministic shuffled order instead of document order.
+    pub shuffle: bool,
+    /// Visual page transition effect used between slides.
+    pub transition: SlideshowTransition,
+    /// Deterministic Fisher-Yates permutation of slide positions for the current shuffle cycle.
+    pub shuffle_deck: Vec<usize>,
+    /// Index into [`Self::shuffle_deck`] for the currently displayed slide when shuffling.
+    pub shuffle_cursor: usize,
+    /// Seed used to build [`Self::shuffle_deck`]; advanced deterministically on each reshuffle.
+    pub shuffle_seed: u64,
 }
 
 /// Loading lifecycle of an image slot inside a [`crate::ViewerSession`].
