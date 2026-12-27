@@ -1,6 +1,6 @@
 # RookieView UI 布局与交互规格（ui-spec）
 
-> **状态**：§1 UI-1 `READY`（2026-12-17）｜ §2 UI-2 `READY`（2026-12-17）｜ §3–§4 待采集（`UI-3`/`UI-4`）｜ §5 `v0.2.0` 洁净室增补规格 `DRAFT`（2026-12-20，待 `v0.2.0` 实施对齐）
+> **状态**：§1 UI-1 `READY`（2026-12-17）｜ §2 UI-2 `READY`（2026-12-17）｜ §3–§4 待采集（`UI-3`/`UI-4`）｜ §5 `v0.2.0` 洁净室增补规格 `DRAFT`（2026-12-20，待 `v0.2.0` 实施对齐）｜ §7 `v0.4.0` 洁净室增补规格 `DRAFT`（2026-12-27，实现已落盘，待 Windows CUA / WSL2 复验与 release-prep 对齐；见 [v0.4.0 实施计划](./plans/2026-12-27-v0.4.0-plan.md)）
 > **性质**：洁净室规格。只抽象区域划分、控件功能分组、显隐规则、快捷键与状态转换；不复制原版图形资源、图标、品牌名或文案措辞。
 > **来源**：`bandiview-craft/docs/reference/ui-survey/batch-1-core-viewer/`（UI-1 原始黑盒采集，2026-12-17）。本文件为其原创语言提炼；实现人员只读本文件，不读原始采集与截图。
 
@@ -211,3 +211,73 @@
 ### 6.3 `Meta information` 与 EXIF 浮层色彩信息增补
 - `Meta information` 弹窗「图像」分组补充显示：实际像素格式（`RGBA8` / `RGBA16F Linear`）、嵌入色彩配置摘要（如 `Display P3 (ICC)` / `Rec.2020 PQ (cICP)` / `Linear Rec.709 (HDR)` / `sRGB`）、当前生效的 ICC 转换模式、以及（若存在）`MaxCLL` / `MaxFALL` HDR 亮度元数据。
 - 上述增补在 `FileNavigator`（`U3` `uniform_list`）与 4 个懒创建子 `Entity` 弹窗（`U4`）中均遵循独立 `cx.notify()`，操作滑块或打开弹窗不触发无关 Chrome 树重建。
+
+---
+
+## 7. v0.4.0 洁净室增补规格（DRAFT — BL-030 全量 + Ctrl+Alt+S 另存可见图 + BL-036 经典右键增量）
+
+> **来源与状态**：本节基于既有 [§1.3 右键菜单结构](#13-两套控制条的功能分组与顺序)、[§1.4 默认键鼠契约](#14-默认键鼠契约必须实现)、[§2.3 幻灯片放映](#23-幻灯片放映) 与 RookieView v0.4.0 实现范围做原创洁净室提炼（不含原版商业图标、皮肤或文案）。实现已落盘 `feat/v0.4.0` @ `10208ae`（T-1..T-5），T-6 本地门禁与 T-7 独立只读审查已通过；**Windows Tier 2/3 CUA 与 WSL2 Linux 实机复验尚未执行，本节保持 DRAFT，不宣称实机通过**。执行与交接清单见 [v0.4.0 实施计划](./plans/2026-12-27-v0.4.0-plan.md)。
+
+### 7.1 图像区右键菜单与 7 图标快捷栏增量（BL-030）
+- **快捷栏**：保持 7 个无文字图标布局；自 `v0.4.0` 起功能自左至右固定为：`Image` 面板、复制图像、另存可见图、重命名、外部编辑器、在文件管理器中定位、关闭浮层。图标沿用自绘/许可单色图标；复制图像与另存可见图始终可用（内存图也可复制/保存像素）；重命名、外部编辑器、定位仅在磁盘文件可用（内存图上快捷栏对应图标置灰禁用）。
+- **新增菜单行**（置于首组顶部，标签按 `en` / `zh-CN` 本地化）：
+
+| 行 | 英文标签 | 中文标签 | 快捷键 | 可用条件 |
+| :--- | :--- | :--- | :--- | :--- |
+| 复制图像 | Copy image | 复制图像 | Ctrl+C | 始终显示（无图时由错误 Toast 兜底） |
+| 另存可见图… | Save visible image… | 另存可见图… | Ctrl+Alt+S | 始终显示（无图时由错误 Toast 兜底） |
+| 从剪贴板粘贴 | Paste from clipboard | 从剪贴板粘贴 | Ctrl+V | 始终显示 |
+| 重命名… | Rename… | 重命名… | F2 | 仅磁盘文件（内存图隐藏） |
+
+- 既有菜单行（打开、按名称排序、旋转子菜单、图像…、HDR、缩放…、幻灯片…、书签…、EXIF 信息、Meta information…、Hide/Show Chrome、复制路径、定位、外部编辑器、复制到照片文件夹、删除、打开日志文件夹、检查更新、设置、关于、退出）保持原分组与顺序；内存图（无 `current_path`）的磁盘类行（复制路径、定位、外部编辑器、复制到照片文件夹、删除、重命名）隐藏，快捷栏对应图标禁用。
+- 菜单仍按视口边界钳位（至少 4 px 边距）；`v0.4.0` 紧凑布局基准为 284×724 px，原 §1.2 的 468×819 采样值不再作为本版约束。右键双击保持无菜单/无变化。
+- **内存图（Clipboard image）**：由剪贴板图像粘贴产生，仅驻留会话；显示文件名标签（本地化 `Clipboard image` / `剪贴板图像`）、无文件路径；磁盘类操作禁用并以本地化 Toast 说明（重命名/外部编辑器/复制路径等），复制像素与另存可见图仍可用。
+
+### 7.2 剪贴板复制 / 粘贴（Ctrl+C / Ctrl+Shift+C / Ctrl+V）
+- **`Ctrl+C` 复制图像**：对当前主图恢复/取得全分辨率捕获——包含当前变换（旋转/翻转）、滤镜/色彩/HDR 效果与 ICC 色彩管理，应用到原图像素尺寸（不裁剪为窗口视口，也不改变当前视图）。写入系统剪贴板：Windows 同时提供已注册的 `PNG` 格式（保留 alpha）与 32bpp BGRA `CF_DIB`；Linux 经 `wl-copy` 或 `xclip` 的标准输入管道写入（无 shell）。成功 Toast：`Image copied to clipboard` / `图像已复制到剪贴板`；失败 Toast：`Copy image failed: {error}` / `复制图像失败：{error}`。
+- **`Ctrl+Shift+C` 复制路径**：仅磁盘图；复制当前文件路径文本。内存图 → Toast `Clipboard images have no file path to copy` / `剪贴板图像没有可复制的文件路径`。
+- **`Ctrl+V` 粘贴**：对系统剪贴板做一次分类，优先级固定：① 图像字节（按声明容器格式在后台解码）→ 作为内存图打开（`OpenMemoryImage`：显示本地化 `Clipboard image` / `剪贴板图像` 标签、无路径、停止当前幻灯片并清空原文件列表）；② 外部文件/目录路径条目 → 过滤不存在项，仅 1 项则打开该项，多项则按多文件打开；无存在项按不支持处理；③ 单行文本（去掉首尾空白与成对引号后）指向存在的本地路径 → 按该路径打开；多行或不存在 → 不支持；④ 其余 → 不支持。
+- **粘贴反馈（本地化 Toast）**：剪贴板为空 → `Clipboard is empty` / `剪贴板为空`；无可用图像/路径 → `Clipboard does not contain an image or an existing file path` / `剪贴板中没有图像或存在的文件路径`；图像成功 → `Pasted image from clipboard` / `已从剪贴板粘贴图像`；图像解码失败 → `Failed to decode clipboard image: {error}` / `解码剪贴板图像失败：{error}`（保持原视图，不崩溃）。
+
+### 7.3 另存可见图（Ctrl+Alt+S）
+- **捕获范围**：当前窗口可见画面——当前阅读布局（单页/双页首镜头）、缩放/平移后的可见区域、图像变换与已生效的滤镜/色彩/HDR/ICC 色彩管理，以及画布/棋盘格背景；**不包含**菜单、Toast、OSD、徽章等 UI 叠层。GPU surface 捕获与 CPU 回退须产生等价的可见合成（无可用主图时显示 `Failed to save visible image: {error}`）。
+- **保存提示**：打开新路径提示；建议目录为当前图父目录（内存图/无目录时为当前工作目录）；建议文件名为 `{stem}-visible.png`（取当前显示文件名主名，回退 `clipboard`；内存图使用其显示标签主名）。取消或关闭提示不写文件、不弹错误。
+- **格式与原子性**：按用户选择路径的扩展名经 `save_image_rgba8` 落盘，支持 PNG / JPEG / BMP / WebP / TIFF（PNG 保留 alpha）；写盘使用同目录唯一临时文件 `create_new` + 写入/flush/sync + rename 覆盖，失败清理临时文件。成功 Toast：`Saved visible image: {name}` / `已保存可见图：{name}`；编码/写盘失败或提示错误 → `Failed to save visible image: {error}` / `保存可见图失败：{error}`。保存不替换当前文档、不改变当前路径。
+
+### 7.4 重命名（F2）
+- **入口与弹窗**：`F2` 或右键 `Rename…`；仅磁盘图可用，内存图 → Toast `Clipboard images must be saved before they can be renamed` / `剪贴板图像需先保存后才能重命名`。模态框标题 `Rename Image` / `重命名图像`，字段标签 `New file name` / `新文件名`，预填当前文件名并**默认选中主文件名（stem），扩展名保留在选区外**；底部为 `Cancel` / `Rename`（本地化 `dialog-cancel` / `重命名`）。
+- **编辑键**：字符输入与空格、Backspace、Delete、←/→（Shift 扩展选区）、Home/End、Ctrl+A 全选、Ctrl+V 粘贴系统剪贴板纯文本（去除 CR/LF/TAB 控制字符）；不可打印控制字符被忽略。
+- **实时校验（`validate_rename_filename`）**：拒绝空名、`.`/`..`、路径分隔符 `/` 与 `\`、Windows 非法字符集 `< > : " | ? *` 与控制字符、末尾点/空格、Windows 保留设备名 `CON`/`PRN`/`AUX`/`NUL`/`COM1`–`COM9`/`LPT1`–`LPT9`（大小写不敏感，可带扩展名/尾随空格）→ 以本地化错误文案显示；有效且名称已更改时显示 `Enter to rename · Esc to cancel` / `Enter 确认重命名 · Esc 取消`。确认按钮仅在“有效且已更改”时激活（否则呈禁用态）。
+- **提交/取消**：Enter 提交——校验无效时保持弹窗并显示错误，名称未更改时等价取消并关闭；Esc 或取消按钮关闭且不改文件。提交后对话框关闭并在后台执行宿主重命名，结果以 Toast 反馈。
+- **文件语义**：只允许同目录下的裸文件名（路径分隔符被校验拦截）；目标已存在（Windows 同文件仅大小写变更除外）→ 拒绝并显示 `Rename failed: {error}`，绝不覆盖；Windows 目标不存在时用 `MoveFileExW`（不带替换标志）原子落盘，Linux 用 `renameat2(RENAME_NOREPLACE)`（不支持时回退硬链接方案）；Windows 仅大小写改名先直接尝试，失败时经同目录唯一暂存名两步回退并在失败时尝试恢复原名。
+- **成功后状态**：当前路径、会话文档列表、匹配书签同步更新（`apply_rename_result`），配对索引失效并刷新缩略图，标题同步刷新；Toast `Renamed to {name}` / `已重命名为 {name}`。若开启同名分组且存在伴生文件（如 RAW/JPG），**伴生文件不改名**，Toast `Renamed to {name}; companion files kept their original names: {names}` 列出保留原名的伴生文件。失败时仅显示本地化错误 Toast，原状态不变。
+- **已知非阻断延后（见 backlog `BL-079`）**：暂存文件名为可预测的 `.rv-rename-<name>.<pid>.<counter>.tmp`（后续随机化）；保留名校验未覆盖 `CONIN$`/`CONOUT$` 与上标 `COM¹/²/³`（由 OS 拒绝并走本地化错误 Toast）；修改扩展名当前被允许且不弹格式不匹配警告；macOS 大小写不敏感卷不在目标平台。
+
+### 7.5 外部编辑器（Ctrl+E）与 Settings → General
+- **触发**：`Ctrl+E` 或右键 `Open in external editor` / `使用外部编辑器打开`；仅磁盘图可用；内存图 → Toast `Save the clipboard image before opening it in an external editor` / `剪贴板图像需先保存后才能用外部编辑器打开`。未配置编辑器 → Toast `No external editor configured. Choose one in Settings → General.` / `尚未配置外部编辑器，请在“设置 → 通用”中选择可执行文件。`，**不启动任何进程**。
+- **启动契约**：将当前图片路径作为唯一参数，直接 `Command::new(editor).arg(image_path)` 启动（不经过 shell，不做通配/环境变量解析或额外分词；stdin/stdout/stderr 置空；子进程由独立回收线程收割）。编辑器不存在、不是文件、Linux 上不可执行或启动失败 → Toast `External editor failed: {error}` / `外部编辑器启动失败：{error}`。
+- **Settings → General 分区**：标题 `External Editor (Ctrl+E)` / `外部编辑器（Ctrl+E）`；当前路径单行显示（过长尾部省略）或 `Not configured` / `未配置`；按钮 `Choose Editor…` / `选择编辑器…`（单文件选择器，选择后持久化 `external_editor_path`）与 `Clear` / `清除`（置为 `None`）；说明 `Ctrl+E launches this executable directly with the current image path (no shell).` / `按 Ctrl+E 会用所选程序直接打开当前图片路径（不经过命令行解释器）。`。空路径归一化为 `None`；配置持久化并兼容旧版配置。
+
+### 7.6 幻灯片完整面板、快捷键、徽章与 OSD
+- **面板（顶栏 `Slideshow`）**：自上而下为状态行（运行中 `Playing every {N}s` / `Stopped`，中文对应）→ 1–9 秒间隔按钮（当前生效间隔高亮）与 `Stop` 按钮 → `Repeat`、`Shuffle` 复选行 → `Transition` 标签与 `None` / `Fade` / `Slide` / `Flip` 按钮（当前值高亮）。默认值：间隔 **3 秒**、Repeat 关、Shuffle 关、Transition `None`。
+- **交互与持久化**：点击间隔按钮以对应秒数启动/重设幻灯片并持久化 `slideshow_interval_secs`（仅在值变化时写入）；`Stop` 停止；切换 Repeat / Shuffle / Transition 立即生效并持久化 `slideshow_repeat` / `slideshow_shuffle` / `slideshow_transition`，同时弹本地化 OSD：`Slideshow repeat: On/Off`、`Slideshow shuffle: On/Off`、`Slideshow transition: None/Fade/Slide/Flip`（中文对应）。
+- **快捷键**：`Ctrl+1`..`Ctrl+9` 以 1–9 秒间隔启动，`Ctrl+0` 停止（与面板同源命令；保持 §2.3：开始不自动全屏、不隐藏控制栏）。启动/停止 OSD 为 `Slideshow: {N}s` / `Slideshow stopped`（本地化）；OSD 自动消退遵循共享计时协调（BL-073/BL-075）。
+- **推进语义**：顺序模式每次前进 1 个位置（双页按组）；到末位时 Repeat 开 → 回到首位继续，Repeat 关 → 自动停止；仅 1 个位置时 Repeat 开保持计时不重载（`Stay`），Repeat 关停止。Shuffle 使用确定性 Fisher–Yates 牌堆（注入种子），当前页排在首位，每轮每页恰好访问一次且不改文档排序；Repeat 开在牌堆耗尽后以新种子开启下一轮并避免立即重复当前页；Repeat 关在牌堆耗尽后停止。
+- **徽章**：仅活动时显示于右上；基准文本 `Slideshow: {N}s` / `幻灯片：{N} 秒`，启用项以 ` · ` 依次追加 `Repeat`、`Shuffle`、以及非 `None` 的 `Fade`/`Slide`/`Flip` 标签；`None` 不追加；停止后隐藏。
+- **翻页特效**：仅当幻灯片处于活动状态、特效非 `None` 且呈现的主图发生变化时启动（包括活动期间的手动翻页）；时长为 **260ms**，进度采用 cubic ease-in-out。`None` 即时切换；`Fade` 旧层不透明度 1→0、新层 0→1；`Slide` 旧层向左滑出、新层自右侧滑入（水平位移）；`Flip` 绕垂直轴缩放，前半段旧层 1→0、后半段新层 0→1，层以 `ObjectFit::Fill` 铺满目标矩形。
+- **图层生命周期**：旧主图作为独立转场图层保留，在完成、停止、选项切换（含切到 `None`/更换特效）、再次启动、新主图替换或渲染错误时取消并释放，且每个句柄恰好一次 `window.drop_image`；不残留双重图像、不泄漏、不误删当前在屏图像。
+- **非目标**：不新增进度条、暂停按钮或特效方向配置；None/Fade/Slide/Flip 的视觉核对由 Windows CUA 清单（`V040-CUA-07`/`08`）执行。
+
+### 7.7 BL-036 经典 Windows 资源管理器右键菜单增量
+- 仅由安装器 `contextmenu` 任务写入 `HKCU`/`HKA`（便携版不写注册表）；不引入 COM、`rv_shell.dll` 或 `IExplorerCommand`（Stage 2 仍归 `v0.9.0`）。
+- 对全部 47 个受支持的 `SystemFileAssociations\.<ext>\shell\RookieView\shell\` 以及 `Directory\shell\RookieView\shell\` 增加 `slideshow` 子命令：标签 `{cm:StartSlideshowInRookieView}`（en `Start slideshow in RookieView` / zh-CN `用 RookieView 幻灯片播放`），命令 `"{app}\rookieview.exe" --slideshow "%1"`；所有新增键带 `Tasks: contextmenu` 与 `Flags: uninsdeletekey`。既有 `open`（文件）与 `browse`（目录）保持不变。
+- 卸载时上述 `slideshow` 及既有 `open`/`browse` 键完整移除（`scripts/qa/v011-shell-registration.ps1` 校验英文/中文标签、命令与卸载后缺失）。真实安装/卸载/清理验证须在备份既有 HKCU 安装后于隔离环境执行（见计划 §6.2 `V040-CUA-11`/`12`；当前 NOT RUN）。
+
+### 7.8 CLI `--slideshow` 启动契约
+- `rookieview.exe --slideshow [目标]`：使用持久化的 `slideshow_interval_secs`；`--slideshow=<N>`：`N` 为十进制无符号数字并钳制到 `1..=9`（`0` → 1、`>=10` → 9）；空值或非数字进入既有未知参数路径（Exit 2）。
+- 目标可为图片文件或目录（目录按既有打开目录逻辑形成文件列表）；空会话、无受支持图片的目录或不可打开/启动失败的目标不启动幻灯片。
+- 启动幻灯片在根视图挂载后经 `window.defer` 派发 `SlideshowStart`，与顶栏面板/`Ctrl+1..9` 走同一计时器、OSD 与转场通路；显式 `--slideshow=<N>` 的间隔在启动时按既有语义持久化，且遵守 `--profile` 临时覆盖隔离（BL-066/BL-076）。
+
+### 7.9 本地化、反馈与验证边界
+- 新增可见文案（菜单行、弹窗、按钮、Settings、Toast、OSD、徽章）全部使用 Fluent `en` / `zh-CN` 键；错误 Toast 为本地化前缀 + 错误详情；无裸英文硬编码 UI 文案。`en`/`zh-CN` 键集合、占位符与语法由 `i18n_contracts` 门禁约束。
+- **验证边界**：T-1..T-5 实现、T-6 Windows 本地门禁（84 groups / 755 passed / 0 failed / 3 ignored）、T-7 独立只读终审（Zero P0/P1）已完成；Windows Tier 2/3 CUA 与 WSL2 Linux 复验**未执行**（见计划 §6/§7）。已知非阻断延后：捕获 UI 线程与 50MP 内存峰值（`BL-078`）、重命名边角（`BL-079`）、版本号 `0.3.2` 留到 release-prep（计划 §8）。
