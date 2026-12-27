@@ -67,8 +67,9 @@ pub use settings::{
 };
 pub use settings_view::SettingsModalView;
 pub use update::{
-    download_percent_label, format_bytes_human, localized_note_groups, preferred_update_asset,
-    render_update_dialog, render_whats_new_modal,
+    WHATS_NEW_BODY_MAX_HEIGHT, WHATS_NEW_CHROME_RESERVED, WHATS_NEW_VIEWPORT_MARGIN,
+    WhatsNewModalMetrics, download_percent_label, format_bytes_human, localized_note_groups,
+    preferred_update_asset, render_update_dialog, render_whats_new_modal, whats_new_modal_metrics,
 };
 pub use update_view::UpdateModalView;
 
@@ -109,7 +110,9 @@ pub fn render_active_modal(
         )),
         UiModalKind::Settings => views.settings.map(|view| view.clone().into_any_element()),
         UiModalKind::Update => views.update.map(|view| view.clone().into_any_element()),
-        UiModalKind::WhatsNew => Some(update::render_whats_new_modal(ui, view_w, tr, palette, cx)),
+        UiModalKind::WhatsNew => Some(update::render_whats_new_modal(
+            ui, view_w, view_h, tr, palette, cx,
+        )),
         UiModalKind::DeleteConfirm => {
             delete_confirm::render_delete_confirm_modal(snap, ui, view_w, view_h, tr, palette, cx)
         }

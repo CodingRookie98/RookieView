@@ -185,7 +185,9 @@ impl ViewerShell {
             let _ = this.update(cx, |view, cx| match result {
                 Ok(_) => {
                     if !companions.is_empty() {
+                        // A direct hint clear must also cancel the armed auto-dismiss deadline.
                         view.session.clear_osd_hint();
+                        view.sync_osd_dismiss(cx);
                         let msg = view.translator.t_args(
                             "osd-copied-with-companions-skipped",
                             &[
@@ -308,7 +310,9 @@ impl ViewerShell {
                         &[("name", FluentValue::from(folder_name))],
                     )
                 } else {
+                    // A direct hint clear must also cancel the armed auto-dismiss deadline.
                     self.session.clear_osd_hint();
+                    self.sync_osd_dismiss(cx);
                     let names = companion_file_names(&request.companions);
                     self.translator.t_args(
                         "osd-moved-with-companions-skipped",

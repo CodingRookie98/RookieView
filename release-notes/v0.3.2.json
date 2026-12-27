@@ -1,0 +1,26 @@
+{
+  "version": "0.3.2",
+  "published_at": "2026-12-27T00:00:00Z",
+  "en": {
+    "added": [],
+    "changed": [
+      "Bumped the workspace, Windows installer, embedded release notes and release-manifest consistency check from 0.3.1 to 0.3.2. Cargo.lock only updates the version fields of the six workspace crates; third-party dependencies are unchanged."
+    ],
+    "fixed": [
+      "Fixed transient on-screen hints (OSD) bypassing their auto-dismiss timer (BL-075): stopping a slideshow while a new hint is shown now re-arms the generation-guarded dismiss deadline, and clearing an OSD after a skipped copy or move cancels the stale timer. Direct hint writes and clears now stay coordinated with the shared OSD refresh path, so hints neither linger indefinitely nor dismiss newer feedback.",
+      "Fixed New Window re-applying CLI --profile overrides that were already released in Settings (BL-076): explicit input_profile, esc_action and nav_boundary choices are shared across windows with per-field revisions, so later windows inherit the latest effective configuration and remaining masks and an older window's later save of unrelated settings can never republish a superseded choice. Fields never explicitly edited still display their temporary CLI values in new windows and restore the on-disk baseline when other settings are persisted.",
+      "Fixed the What's New dialog overflowing the viewport at high DPI / 150% scaling (BL-077): the dialog is constrained to the window, only the release-notes body scrolls vertically, and the title bar with the bottom action buttons stay visible and clickable."
+    ]
+  },
+  "zh-CN": {
+    "added": [],
+    "changed": [
+      "工作区、Windows 安装器、内嵌更新说明与发布清单一致性校验的版本由 0.3.1 升至 0.3.2。Cargo.lock 仅更新 6 个 workspace 内部 crate 的版本字段，第三方依赖保持不变。"
+    ],
+    "fixed": [
+      "修复短时屏幕提示（OSD）绕过自动消退计时的问题（BL-075）：在显示新提示时停止幻灯片现会重新设置带代际保护的消退截止时间，跳过复制或移动后清除 OSD 也会取消陈旧计时器；直接写入与清除提示现与统一 OSD 刷新路径协调，提示既不会永久停留，也不会误清更新的反馈。",
+      "修复 New Window 重新套用已在设置中解除的 CLI --profile 覆盖的问题（BL-076）：显式选择的 input_profile、esc_action 与 nav_boundary 现按字段修订号跨窗口共享，后续新窗口继承最新有效配置与剩余掩码，较早窗口之后保存无关设置也绝不会把已被取代的旧选择重新发布；从未在设置中显式修改的字段仍在新窗口显示 CLI 临时值，并在持久化其他设置时恢复磁盘基线。",
+      "修复 What's New 弹窗在高 DPI / 150% 缩放下溢出视口的问题（BL-077）：弹窗受窗口尺寸约束，仅版本说明正文区域垂直滚动，标题栏与底部操作按钮保持可见可点击。"
+    ]
+  }
+}

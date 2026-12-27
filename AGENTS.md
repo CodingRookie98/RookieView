@@ -16,7 +16,7 @@
 
 | When your task involves… | Read this document first |
 | :--- | :--- |
-| Current active tasks, Wave DAG, write whitelists & dispatch templates | [docs/project/acceptance-v0.3.1.md](docs/project/acceptance-v0.3.1.md)（`v0.3.1` 缺陷修复版 released @ `ca94ec3`；当前无活跃执行计划，下一功能阶段见 [docs/project/roadmap.md](docs/project/roadmap.md)） |
+| Current active tasks, Wave DAG, write whitelists & dispatch templates | [docs/project/acceptance-v0.3.2.md](docs/project/acceptance-v0.3.2.md)（`v0.3.2` 维护补丁：`BL-075` / `BL-076` / `BL-077` 已封版发布；下一功能阶段为 `v0.4.0` 日常文件操作/剪贴板/幻灯片，方案 A 排期以 [docs/project/roadmap.md](docs/project/roadmap.md) 为唯一真相源） |
 | Build commands, WSL2 (`ubuntu_dev`) guardrails, GPUI 0.3.0 APIs, 3-Tries breaker | [docs/project/engineering-playbook.md](docs/project/engineering-playbook.md) |
 | Deciding Partial vs Full acceptance (`Tier 0–3`) or Linux trigger timing | [docs/project/verification-policy.md](docs/project/verification-policy.md) |
 | Parallel multi-agent execution & Git worktree isolation | [docs/project/agent-team-playbook.md](docs/project/agent-team-playbook.md) |

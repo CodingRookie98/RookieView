@@ -33,6 +33,9 @@ enum DeletePostAction {
 
 struct DeleteFollowUp {
     notify: bool,
+    /// A delete-path `SlideshowStop` wrote a fresh `SlideshowStopped` OSD hint that must refresh
+    /// the shared auto-dismiss deadline.
+    refresh_osd: bool,
     post: Option<DeletePostAction>,
 }
 
@@ -58,6 +61,7 @@ impl DeleteRuntime<'_> {
         match plan {
             DeletePlan::Ignore => DeleteFollowUp {
                 notify: false,
+                refresh_osd: false,
                 post: None,
             },
             DeletePlan::Open(dialog) => self.present_delete_dialog(dialog),
@@ -96,23 +100,31 @@ impl DeleteRuntime<'_> {
 
     /// Stop any active slideshow timer so the displayed image and list cannot advance while the
     /// confirmation dialog is open or a delete attempt is in progress.
-    fn stop_slideshow_for_delete(&mut self) {
+    ///
+    /// Returns `true` when an active slideshow was stopped: `Command::SlideshowStop` then writes
+    /// the `SlideshowStopped` OSD hint directly, so the shell must refresh the shared auto-dismiss
+    /// deadline instead of leaving that fresh hint untracked or on an older timer.
+    fn stop_slideshow_for_delete(&mut self) -> bool {
+        let was_active = self.session.snapshot().playback.slideshow.active;
         let _ = self.session.dispatch(Command::SlideshowStop);
         self.media_jobs.slideshow_tick_task = None;
+        was_active
     }
 
     fn present_delete_dialog(&mut self, dialog: DeleteDialog) -> DeleteFollowUp {
         if !open_delete_dialog(self.ui_state, dialog) {
             return DeleteFollowUp {
                 notify: false,
+                refresh_osd: false,
                 post: None,
             };
         }
-        self.stop_slideshow_for_delete();
+        let refresh_osd = self.stop_slideshow_for_delete();
         self.ui_state.active_top_panel = None;
         let _ = self.session.dispatch(Command::CloseOverlays);
         DeleteFollowUp {
             notify: true,
+            refresh_osd,
             post: None,
         }
     }
@@ -127,7 +139,7 @@ impl DeleteRuntime<'_> {
             linked_companions,
         } = target;
 
-        self.prepare_for_delete(&path);
+        let refresh_osd = self.prepare_for_delete(&path);
 
         let outcome =
             classify_delete_result(path.clone(), mode, self.host.delete_file(&path, mode));
@@ -155,6 +167,7 @@ impl DeleteRuntime<'_> {
                 });
                 DeleteFollowUp {
                     notify: true,
+                    refresh_osd,
                     post: Some(DeletePostAction::Success(DeleteSuccessFollowUp {
                         source_dir,
                         ordered_files,
@@ -180,11 +193,13 @@ impl DeleteRuntime<'_> {
                     );
                     DeleteFollowUp {
                         notify: true,
+                        refresh_osd,
                         post: Some(DeletePostAction::Toast(msg)),
                     }
                 } else {
                     DeleteFollowUp {
                         notify: true,
+                        refresh_osd,
                         post: None,
                     }
                 }
@@ -196,6 +211,7 @@ impl DeleteRuntime<'_> {
                 );
                 DeleteFollowUp {
                     notify: true,
+                    refresh_osd,
                     post: Some(DeletePostAction::Toast(msg)),
                 }
             }
@@ -203,8 +219,8 @@ impl DeleteRuntime<'_> {
     }
 
     /// Stop timers and release presenter/prefetch references before deletion.
-    fn prepare_for_delete(&mut self, path: &Path) {
-        self.stop_slideshow_for_delete();
+    fn prepare_for_delete(&mut self, path: &Path) -> bool {
+        let refresh_osd = self.stop_slideshow_for_delete();
         self.media_jobs.active_animation = None;
         self.media_jobs.active_anim_probe_task = None;
         self.media_jobs.anim_tick_task = None;
@@ -222,6 +238,7 @@ impl DeleteRuntime<'_> {
             let _ = pool.take_if_ready(path);
         }
         self.media_jobs.prefetched = None;
+        refresh_osd
     }
 }
 
@@ -245,6 +262,11 @@ impl ViewerShell {
         window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
+        // The delete runtime dispatches `SlideshowStop` directly into the session; refresh the
+        // shared OSD deadline here when that wrote a fresh hint so it cannot stay untracked.
+        if follow_up.refresh_osd {
+            self.refresh_osd_dismiss(cx);
+        }
         if follow_up.notify {
             cx.notify();
         }
@@ -323,14 +345,17 @@ mod tests {
     use gpui::{App, Task, Window};
     use rv_core::{
         AppConfig, BookmarkEntry, Command, DeleteFileError, DeleteMode, DocumentList,
-        GroupingPreference, ViewerSession,
+        GroupingPreference, OsdHint, ViewerSession,
     };
 
     use super::{DeletePostAction, DeleteRuntime};
     use crate::dialogs::group_labels::PairedIndex;
     use crate::i18n::Translator;
     use crate::shell::{HostPlatform, MediaJobTracker, MoveFileFailure, RenderCoordinator};
-    use crate::ui_actions::{ShellUiState, UiModalKind};
+    use crate::ui_actions::{
+        OsdDismissTransition, ShellUiState, UiModalKind, arm_osd_dismiss, observe_osd_hint,
+        take_osd_dismiss_deadline,
+    };
 
     struct RecordingDeleteHost {
         deleted: Mutex<Vec<(PathBuf, DeleteMode)>>,
@@ -454,6 +479,14 @@ mod tests {
         };
 
         assert!(follow_up.notify);
+        assert!(
+            follow_up.refresh_osd,
+            "stopping an active slideshow writes a fresh SlideshowStopped hint and must refresh its OSD deadline"
+        );
+        assert_eq!(
+            session.snapshot().osd_hint,
+            Some(&OsdHint::SlideshowStopped)
+        );
         assert!(follow_up.post.is_none());
         assert_eq!(ui_state.active_modal, UiModalKind::DeleteConfirm);
         assert!(
@@ -501,6 +534,14 @@ mod tests {
             };
 
             assert!(follow_up.notify);
+            assert!(
+                follow_up.refresh_osd,
+                "the direct delete path (fail={fail_delete}) must refresh the OSD deadline for the fresh SlideshowStopped hint"
+            );
+            assert_eq!(
+                session.snapshot().osd_hint,
+                Some(&OsdHint::SlideshowStopped)
+            );
             assert_eq!(ui_state.active_modal, UiModalKind::None);
             assert!(
                 !session.snapshot().playback.slideshow.active,
@@ -520,6 +561,110 @@ mod tests {
                 assert!(matches!(follow_up.post, Some(DeletePostAction::Success(_))));
             }
         }
+    }
+
+    #[test]
+    fn delete_with_inactive_slideshow_does_not_request_an_osd_refresh() {
+        for confirm_delete_to_trash in [true, false] {
+            let mut session = ViewerSession::with_config(AppConfig {
+                confirm_delete_to_trash,
+                ..AppConfig::default()
+            });
+            let files = vec![
+                std::path::PathBuf::from("album/a.png"),
+                std::path::PathBuf::from("album/b.png"),
+            ];
+            let _ = session.with_open_list(DocumentList::from_paths(files, Some(0)));
+            let _ = session.dispatch(Command::SlideshowStart { interval_secs: 2 });
+            let _ = session.dispatch(Command::SlideshowStop);
+            assert!(!session.snapshot().playback.slideshow.active);
+            assert_eq!(
+                session.snapshot().osd_hint,
+                Some(&OsdHint::SlideshowStopped),
+                "the earlier SlideshowStop hint stays live while the slideshow is inactive"
+            );
+
+            let mut ui_state = ShellUiState::default();
+            let mut media_jobs = MediaJobTracker::default();
+            let mut render = RenderCoordinator::new(None);
+            let host: Arc<dyn HostPlatform> = Arc::new(RecordingDeleteHost::new(false));
+            let translator = Translator::new("en");
+            let follow_up = {
+                let mut runtime = DeleteRuntime {
+                    session: &mut session,
+                    ui_state: &mut ui_state,
+                    media_jobs: &mut media_jobs,
+                    render: &mut render,
+                    prefetch_pool: &None,
+                    host: &host,
+                    translator: &translator,
+                    debug_log: false,
+                };
+                runtime.handle_delete_effect(
+                    std::path::PathBuf::from("album/a.png"),
+                    DeleteMode::RecycleBin,
+                )
+            };
+
+            assert!(
+                !follow_up.refresh_osd,
+                "an inactive slideshow stop writes no new hint (confirm={confirm_delete_to_trash}), so it must not extend the OSD deadline"
+            );
+            assert_eq!(
+                session.snapshot().osd_hint,
+                Some(&OsdHint::SlideshowStopped),
+                "the existing hint is left untouched when stopping an inactive slideshow"
+            );
+        }
+    }
+
+    #[test]
+    fn delete_osd_refresh_and_companion_clear_keep_timer_generations_in_sync() {
+        // Delete path: stopping an active slideshow writes a fresh SlideshowStopped hint and
+        // refreshes the deadline, so the pre-delete generation cannot clear the new hint early.
+        let mut generation = 0_u64;
+        let mut armed = false;
+        let pre_delete = arm_osd_dismiss(&mut generation, &mut armed);
+        let after_slideshow_stop = arm_osd_dismiss(&mut generation, &mut armed);
+        assert_ne!(pre_delete, after_slideshow_stop);
+        assert!(
+            !take_osd_dismiss_deadline(&mut generation, &mut armed, pre_delete),
+            "the pre-delete deadline must not clear the fresh SlideshowStopped hint"
+        );
+        assert!(armed, "the refreshed deadline stays armed until it fires");
+        assert!(take_osd_dismiss_deadline(
+            &mut generation,
+            &mut armed,
+            after_slideshow_stop
+        ));
+
+        // Companion-skip path: clearing the hint reconciles immediately. The pending timer is
+        // cancelled, so it can neither stay armed nor clear a hint shown later.
+        let before_clear = arm_osd_dismiss(&mut generation, &mut armed);
+        assert_eq!(
+            observe_osd_hint(&mut generation, &mut armed, false),
+            OsdDismissTransition::Cancel
+        );
+        assert!(!armed);
+        assert!(!take_osd_dismiss_deadline(
+            &mut generation,
+            &mut armed,
+            before_clear
+        ));
+        let OsdDismissTransition::Arm(new_hint_generation) =
+            observe_osd_hint(&mut generation, &mut armed, true)
+        else {
+            panic!("a hint shown after the companion-skip clear must arm a new timer");
+        };
+        assert!(
+            !take_osd_dismiss_deadline(&mut generation, &mut armed, before_clear),
+            "the cancelled companion-skip timer must not clear the newer hint"
+        );
+        assert!(take_osd_dismiss_deadline(
+            &mut generation,
+            &mut armed,
+            new_hint_generation
+        ));
     }
 
     #[test]

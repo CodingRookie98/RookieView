@@ -72,6 +72,49 @@ pub fn download_percent_label(downloaded: u64, total: u64) -> String {
     format!("{percent}%")
 }
 
+/// Gap kept between the What's New card and the viewport edges.
+pub const WHATS_NEW_VIEWPORT_MARGIN: f32 = 24.0;
+/// Vertical space reserved for the pinned card chrome: padding, border, title bar, subtitle,
+/// footer buttons, and the flex gaps between them. Only the notes body may yield height.
+pub const WHATS_NEW_CHROME_RESERVED: f32 = 168.0;
+/// Preferred ceiling for the scrolling notes body on tall viewports.
+pub const WHATS_NEW_BODY_MAX_HEIGHT: f32 = 420.0;
+
+/// Viewport-derived geometry for the What's New card.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WhatsNewModalMetrics {
+    /// Card width.
+    pub width: f32,
+    /// Maximum card height, always inside the viewport minus the outer margin.
+    pub max_card_height: f32,
+    /// Maximum height of the scrolling notes body; the title bar and footer never scroll.
+    pub max_body_height: f32,
+}
+
+/// Size the What's New card and its scrolling notes body from the logical viewport.
+///
+/// Only the notes body yields height, so long release-note lists stay reachable at 150% DPI or
+/// in short windows while the title bar and footer buttons remain inside the viewport.
+pub fn whats_new_modal_metrics(view_w: f32, view_h: f32) -> WhatsNewModalMetrics {
+    let width = if view_w.is_finite() {
+        (view_w - 32.0).clamp(360.0, 520.0)
+    } else {
+        520.0
+    };
+    let max_card_height = if view_h.is_finite() {
+        (view_h - WHATS_NEW_VIEWPORT_MARGIN).max(0.0)
+    } else {
+        WHATS_NEW_CHROME_RESERVED + WHATS_NEW_BODY_MAX_HEIGHT
+    };
+    let max_body_height =
+        (max_card_height - WHATS_NEW_CHROME_RESERVED).clamp(0.0, WHATS_NEW_BODY_MAX_HEIGHT);
+    WhatsNewModalMetrics {
+        width,
+        max_card_height,
+        max_body_height,
+    }
+}
+
 fn render_notes_block(notes: &UpdateNotes, tr: &Translator, palette: &ThemePalette) -> AnyElement {
     let localized = notes.localized(tr.locale());
     let mut block = div().flex().flex_col().gap_1();
@@ -93,6 +136,25 @@ fn render_notes_block(notes: &UpdateNotes, tr: &Translator, palette: &ThemePalet
         }
     }
     block.into_any_element()
+}
+
+/// Render the What's New notes list as the only vertically scrolling part of the modal.
+fn render_whats_new_notes_body(
+    notes: &UpdateNotes,
+    max_body_height: f32,
+    tr: &Translator,
+    palette: &ThemePalette,
+) -> AnyElement {
+    div()
+        .id("rv-whats-new-notes")
+        .flex()
+        .flex_col()
+        .min_h_0()
+        .max_h(px(max_body_height))
+        .overflow_y_scroll()
+        .pr_1()
+        .child(render_notes_block(notes, tr, palette))
+        .into_any_element()
 }
 
 fn progress_bar(downloaded: u64, total: u64, palette: &ThemePalette) -> AnyElement {
@@ -412,65 +474,68 @@ fn dialog_notes_or_fallback(
 pub fn render_whats_new_modal<C: DialogActionHost>(
     ui: &ShellUiState,
     view_w: f32,
+    view_h: f32,
     tr: &Translator,
     palette: &ThemePalette,
     cx: &mut Context<C>,
 ) -> AnyElement {
     let actions = DialogActions::from_context(cx);
-    render_whats_new_view(ui, view_w, tr, palette, &actions)
+    render_whats_new_view(ui, view_w, view_h, tr, palette, &actions)
 }
 
 fn render_whats_new_view<C: DialogActionHost>(
     ui: &ShellUiState,
     view_w: f32,
+    view_h: f32,
     tr: &Translator,
     palette: &ThemePalette,
     actions: &DialogActions<C>,
 ) -> AnyElement {
-    let modal_w = (view_w - 32.0).clamp(360.0, 520.0);
+    let metrics = whats_new_modal_metrics(view_w, view_h);
     let notes = ui.whats_new_notes.clone();
-    let mut content = div().flex().flex_col().gap_2();
-    if let Some(notes) = &notes {
-        content = content
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(palette.text_secondary))
-                    .child(tr.t_args(
-                        "whats-new-subtitle",
-                        &[("version", FluentValue::from(notes.version.as_str()))],
-                    )),
-            )
-            .child(render_notes_block(notes, tr, palette));
-    } else {
-        content = content.child(
-            div()
-                .text_xs()
-                .text_color(rgb(palette.text_muted))
-                .child(tr.t("update-notes-unavailable")),
-        );
-    }
+    let subtitle = notes.as_ref().map(|notes| {
+        div()
+            .flex_shrink_0()
+            .text_xs()
+            .text_color(rgb(palette.text_secondary))
+            .child(tr.t_args(
+                "whats-new-subtitle",
+                &[("version", FluentValue::from(notes.version.as_str()))],
+            ))
+            .into_any_element()
+    });
+    let body = match &notes {
+        Some(notes) => render_whats_new_notes_body(notes, metrics.max_body_height, tr, palette),
+        None => div()
+            .text_xs()
+            .text_color(rgb(palette.text_muted))
+            .child(tr.t("update-notes-unavailable"))
+            .into_any_element(),
+    };
     let changelog_url = format!("{APP_REPO_URL}/blob/main/CHANGELOG.md");
-    content = content.child(action_row(vec![
-        text_button(
-            "rv-whats-new-ack",
-            tr.t("whats-new-got-it"),
-            ButtonVariant::Active,
-            ButtonLayout::Roomy,
-            palette,
-            UiAction::DismissWhatsNew,
-            actions,
-        ),
-        text_button(
-            "rv-whats-new-changelog",
-            tr.t("whats-new-full-changelog"),
-            ButtonVariant::Default,
-            ButtonLayout::Roomy,
-            palette,
-            UiAction::OpenReleaseUrl(changelog_url),
-            actions,
-        ),
-    ]));
+    let footer = div()
+        .flex_shrink_0()
+        .child(action_row(vec![
+            text_button(
+                "rv-whats-new-ack",
+                tr.t("whats-new-got-it"),
+                ButtonVariant::Active,
+                ButtonLayout::Roomy,
+                palette,
+                UiAction::DismissWhatsNew,
+                actions,
+            ),
+            text_button(
+                "rv-whats-new-changelog",
+                tr.t("whats-new-full-changelog"),
+                ButtonVariant::Default,
+                ButtonLayout::Roomy,
+                palette,
+                UiAction::OpenReleaseUrl(changelog_url),
+                actions,
+            ),
+        ]))
+        .into_any_element();
     let title = notes
         .as_ref()
         .map(|n| {
@@ -480,7 +545,9 @@ fn render_whats_new_view<C: DialogActionHost>(
             )
         })
         .unwrap_or_else(|| tr.t("whats-new-title-generic"));
-    let card = card("rv-whats-new-modal", modal_w, palette)
+    let card = card("rv-whats-new-modal", metrics.width, palette)
+        .max_h(px(metrics.max_card_height))
+        .overflow_hidden()
         .child(modal_frame::title_bar(
             title,
             Some(close_button(
@@ -491,6 +558,8 @@ fn render_whats_new_view<C: DialogActionHost>(
                 actions,
             )),
         ))
-        .child(content);
+        .children(subtitle)
+        .child(body)
+        .child(footer);
     backdrop("rv-whats-new-backdrop", palette, actions, card)
 }

@@ -2,6 +2,7 @@
 //! Session decode/viewport/dispatch helpers extracted from `session.rs`.
 
 use super::*;
+use crate::cli_overrides::SharedCliOverrides;
 
 impl ViewerSession {
     pub(super) fn alloc_load_id(&mut self) -> LoadId {
@@ -570,6 +571,24 @@ impl ViewerSession {
         self.cli_overrides = Some(CliConfigOverrides::from_baseline(baseline));
     }
 
+    /// Attach this session to the process-wide CLI `--profile` override tracker.
+    ///
+    /// The session starts with the tracker's remaining mask. Explicit Settings choices made
+    /// in another window therefore stay released for this session, while fields that were
+    /// never edited keep their temporary CLI values and remain shielded from persistence.
+    pub fn with_shared_cli_profile_overrides(mut self, shared: &SharedCliOverrides) -> Self {
+        self.set_shared_cli_profile_overrides(shared);
+        self
+    }
+
+    /// Record (or replace) this session's override state from the shared tracker.
+    ///
+    /// Calling this again resets this session to the tracker's current remaining mask and
+    /// forgets earlier explicit choices made in this session.
+    pub fn set_shared_cli_profile_overrides(&mut self, shared: &SharedCliOverrides) {
+        self.cli_overrides = Some(shared.session_overrides());
+    }
+
     /// Stop shielding any field from persistence and forget the CLI profile baseline.
     pub fn clear_cli_profile_overrides(&mut self) {
         self.cli_overrides = None;
@@ -594,7 +613,7 @@ impl ViewerSession {
     pub fn config_for_persistence(&self) -> AppConfig {
         let mut persisted = self.config.clone();
         if let Some(overrides) = &self.cli_overrides {
-            overrides.restore_masked_baseline(&mut persisted);
+            overrides.resolve_persisted_profile_values(&mut persisted);
         }
         persisted
     }

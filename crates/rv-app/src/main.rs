@@ -28,7 +28,7 @@ use host_adapters::{
     embedded_release_notes, media_pipeline_ports,
 };
 use rv_app::logging::{init_logging, install_panic_hook, redact_path_for_log};
-use rv_app::persistence::{ConfigStore, record_last_seen_version};
+use rv_app::persistence::{ConfigStore, SharedWindowConfig, record_last_seen_version};
 use rv_app::platform::paths::resolve_app_paths;
 #[cfg(not(all(debug_assertions, feature = "test-update-override")))]
 use rv_app::updater::{UpdateChecker, UreqTransport};
@@ -37,6 +37,7 @@ use rv_app::updater_runtime::{
     SingleInstanceHandle, acquire_single_instance, apply_update as apply_update_runtime,
     restart_app as restart_app_runtime, start_update_download as start_download_runtime,
 };
+use rv_core::cli_overrides::SharedCliOverrides;
 use rv_core::ports::{AnimationOpener, MetadataExtractor};
 use rv_core::{
     AppConfig, BookmarkEntry, ColorManagementMode, DecodedImage, DocumentList, Effect,
@@ -86,7 +87,7 @@ fn build_session_for_path(
     target_path: Option<&Path>,
     cfg: &AppConfig,
     debug_log: bool,
-    cli_profile_baseline: Option<&AppConfig>,
+    cli_profile_overrides: Option<&SharedCliOverrides>,
 ) -> (ViewerSession, Vec<Effect>) {
     let (mut session, effects) = match target_path {
         None => (ViewerSession::with_config(cfg.clone()), Vec::new()),
@@ -110,8 +111,8 @@ fn build_session_for_path(
             }
         },
     };
-    if let Some(baseline) = cli_profile_baseline {
-        session = session.with_cli_profile_overrides(baseline);
+    if let Some(shared) = cli_profile_overrides {
+        session = session.with_shared_cli_profile_overrides(shared);
     }
     session.set_date_taken_provider(Arc::new(ExifDateTakenProvider));
     (session, effects)
@@ -220,8 +221,7 @@ fn build_thumbnail_color_source(
 }
 
 struct AppRuntime {
-    config: AppConfig,
-    cli_profile_baseline: Option<AppConfig>,
+    shared_config: Arc<SharedWindowConfig>,
     store: Arc<ConfigStore>,
     decoder: Arc<dyn ImageDecoder>,
     prefetch_pool: Arc<dyn NeighborPrefetcher>,
@@ -252,21 +252,22 @@ fn open_viewer_window(
     let bounds = Bounds::centered(None, size(px(1200.0), px(800.0)), cx);
     let bookmarks = runtime.store.load_bookmarks();
     timing.mark("after_bookmarks_load");
+    let window_config = runtime.shared_config.snapshot();
     let (mut session, effects, prefetched) = match initial_state {
         Some(triple) => triple,
         None => {
             let (sess, eff) = build_session_for_path(
                 target_path.as_deref(),
-                &runtime.config,
+                &window_config.config,
                 runtime.debug_log,
-                runtime.cli_profile_baseline.as_ref(),
+                window_config.cli_profile_overrides.as_ref(),
             );
             (sess, eff, None)
         }
     };
     session.set_bookmarks(bookmarks.clone());
 
-    let gpu_budget_bytes = usize::try_from(runtime.config.gpu_tile_budget_mib)
+    let gpu_budget_bytes = usize::try_from(window_config.config.gpu_tile_budget_mib)
         .unwrap_or(256)
         .saturating_mul(1024 * 1024);
     let surface_poller = make_surface_poller(Arc::clone(&runtime.gpu_cell), gpu_budget_bytes);
@@ -329,7 +330,7 @@ fn open_viewer_window(
         telemetry: Rc::clone(&timing) as Rc<dyn ShellTelemetry>,
         version: env!("CARGO_PKG_VERSION"),
         prefetched,
-        app_config: runtime.config.clone(),
+        app_config: window_config.config.clone(),
         bookmarks,
         surface_poller: Some(surface_poller),
         whats_new: WhatsNewConfig {
@@ -340,7 +341,7 @@ fn open_viewer_window(
         on_first_frame: Some(on_first_frame),
     };
 
-    let fallback_baseline = runtime.cli_profile_baseline.clone();
+    let fallback_snapshot = window_config;
     let mut config_slot = Some((shell_config, session, effects));
     cx.open_window(
         WindowOptions {
@@ -356,9 +357,9 @@ fn open_viewer_window(
         },
         move |window, cx| {
             let (cfg, sess, eff) = config_slot.take().unwrap_or_else(|| {
-                let mut fallback = ViewerSession::empty();
-                if let Some(baseline) = fallback_baseline.as_ref() {
-                    fallback = fallback.with_cli_profile_overrides(baseline);
+                let mut fallback = ViewerSession::with_config(fallback_snapshot.config.clone());
+                if let Some(shared) = fallback_snapshot.cli_profile_overrides.as_ref() {
+                    fallback = fallback.with_shared_cli_profile_overrides(shared);
                 }
                 fallback.set_date_taken_provider(Arc::new(ExifDateTakenProvider));
                 (
@@ -468,6 +469,16 @@ fn main() {
     if seen_marker_needed {
         cfg.last_seen_version = Some(current_version.to_owned());
     }
+    // `--profile=classic|default` is shared by every window: the tracker keeps the
+    // on-disk baseline and remaining masks so New Window inherits explicit Settings
+    // choices instead of re-applying overrides that were already released.
+    let shared_cli_overrides = cli_profile_baseline
+        .as_ref()
+        .map(|baseline| SharedCliOverrides::new(baseline, &cfg));
+    let shared_config = Arc::new(SharedWindowConfig::new(
+        cfg.clone(),
+        shared_cli_overrides.clone(),
+    ));
     let live_config: Arc<std::sync::Mutex<AppConfig>> =
         Arc::new(std::sync::Mutex::new(cfg.clone()));
     let mark_seen_callback: Option<Arc<dyn Fn() + Send + Sync>> = if seen_marker_needed {
@@ -501,7 +512,7 @@ fn main() {
         cli.target_path.as_deref(),
         &cfg,
         effective_debug,
-        cli_profile_baseline.as_ref(),
+        shared_cli_overrides.as_ref(),
     );
     timing.mark("after_session_build");
     let prefetched = spawn_initial_prefetch(&initial_effects, &decoder);
@@ -563,8 +574,11 @@ fn main() {
 
     let store_for_config = Arc::clone(&store);
     let live_for_persist = Arc::clone(&live_config);
+    let shared_for_persist = Arc::clone(&shared_config);
     let persist_config: ConfigPersister = Arc::new(move |next_cfg: &AppConfig| {
-        if let Err(err) = store_for_config.save_config_and_sync_live(next_cfg, &live_for_persist) {
+        if let Err(err) =
+            shared_for_persist.persist_config(&store_for_config, next_cfg, &live_for_persist)
+        {
             log::warn!("failed to save config: {err}");
         }
     });
@@ -587,7 +601,7 @@ fn main() {
     } else {
         (None, None)
     };
-    let cfg_for_bg = cfg.clone();
+    let cfg_for_bg = cfg;
     let update_service = Arc::new(AppUpdateService::new(UpdateServiceDeps {
         check_updates: update_checker,
         start_download: start_update_download,
@@ -645,8 +659,7 @@ fn main() {
         });
 
     let runtime = Arc::new(AppRuntime {
-        config: cfg,
-        cli_profile_baseline,
+        shared_config,
         store,
         decoder,
         prefetch_pool,
@@ -760,6 +773,10 @@ mod cli_profile_persistence_tests {
         }
     }
 
+    fn shared_overrides(baseline: &AppConfig, effective: &AppConfig) -> SharedCliOverrides {
+        SharedCliOverrides::new(baseline, effective)
+    }
+
     #[test]
     fn cli_profile_baseline_is_captured_only_when_a_profile_override_is_active() {
         let baseline = disk_baseline();
@@ -778,7 +795,8 @@ mod cli_profile_persistence_tests {
     fn cli_profile_override_attaches_pre_override_baseline_to_startup_sessions() {
         let baseline = disk_baseline();
         let effective = apply_profile_override(baseline.clone(), Some(ProfileOverride::Classic));
-        let (session, _effects) = build_session_for_path(None, &effective, false, Some(&baseline));
+        let shared = shared_overrides(&baseline, &effective);
+        let (session, _effects) = build_session_for_path(None, &effective, false, Some(&shared));
         assert!(session.has_cli_profile_overrides());
         assert_eq!(session.config(), &effective);
         assert_eq!(session.config_for_persistence(), baseline);
@@ -788,11 +806,12 @@ mod cli_profile_persistence_tests {
     fn cli_profile_override_attaches_baseline_on_startup_error_path() {
         let baseline = disk_baseline();
         let effective = apply_profile_override(baseline.clone(), Some(ProfileOverride::Default));
+        let shared = shared_overrides(&baseline, &effective);
         let missing = std::env::temp_dir()
             .join(format!("rv-bl066-missing-startup-{}", std::process::id()))
             .join("image.png");
         let (session, _effects) =
-            build_session_for_path(Some(&missing), &effective, false, Some(&baseline));
+            build_session_for_path(Some(&missing), &effective, false, Some(&shared));
         assert_eq!(session.config(), &effective);
         assert_eq!(session.config_for_persistence(), baseline);
         assert_eq!(session.config().esc_action, EscAction::ExitApp);
@@ -815,8 +834,9 @@ mod cli_profile_persistence_tests {
     fn explicit_settings_and_theme_saves_survive_the_attached_baseline() {
         let baseline = disk_baseline();
         let effective = apply_profile_override(baseline.clone(), Some(ProfileOverride::Classic));
+        let shared = shared_overrides(&baseline, &effective);
         let (mut session, _effects) =
-            build_session_for_path(None, &effective, false, Some(&baseline));
+            build_session_for_path(None, &effective, false, Some(&shared));
         session.dispatch(Command::SetTheme(ThemePreference::Dark));
         // Choosing the value that equals the CLI override still counts as an explicit choice.
         session.dispatch(Command::SetInputProfile(InputProfile::ClassicZoom));
@@ -826,5 +846,59 @@ mod cli_profile_persistence_tests {
         assert_eq!(persisted.esc_action, baseline.esc_action);
         assert_eq!(persisted.nav_boundary, baseline.nav_boundary);
         assert!(session.has_cli_profile_overrides());
+    }
+
+    #[test]
+    fn new_window_inherits_explicit_profile_choice_and_remaining_cli_masks() {
+        let baseline = disk_baseline();
+        let effective = apply_profile_override(baseline.clone(), Some(ProfileOverride::Classic));
+        let shared_config = Arc::new(SharedWindowConfig::new(
+            effective.clone(),
+            Some(shared_overrides(&baseline, &effective)),
+        ));
+        let first_snapshot = shared_config.snapshot();
+        let (mut first, _effects) = build_session_for_path(
+            None,
+            &first_snapshot.config,
+            false,
+            first_snapshot.cli_profile_overrides.as_ref(),
+        );
+        first.dispatch(Command::SetInputProfile(InputProfile::BandiViewDefault));
+        shared_config.record_persisted(&first.config_for_persistence());
+
+        let second_snapshot = shared_config.snapshot();
+        let (mut second, _effects) = build_session_for_path(
+            None,
+            &second_snapshot.config,
+            false,
+            second_snapshot.cli_profile_overrides.as_ref(),
+        );
+        assert_eq!(
+            second.config().input_profile,
+            InputProfile::BandiViewDefault
+        );
+        assert_eq!(second.config().esc_action, EscAction::ExitFullscreenOnly);
+        assert_eq!(second.config().nav_boundary, NavBoundaryPolicy::Wrap);
+        assert!(second.has_cli_profile_overrides());
+
+        second.dispatch(Command::SetTheme(ThemePreference::Dark));
+        let persisted = second.config_for_persistence();
+        assert_eq!(persisted.input_profile, InputProfile::BandiViewDefault);
+        assert_eq!(persisted.esc_action, baseline.esc_action);
+        assert_eq!(persisted.nav_boundary, baseline.nav_boundary);
+        assert_eq!(persisted.theme, ThemePreference::Dark);
+        shared_config.record_persisted(&persisted);
+
+        let third_snapshot = shared_config.snapshot();
+        assert_eq!(
+            third_snapshot.config.input_profile,
+            InputProfile::BandiViewDefault
+        );
+        assert_eq!(
+            third_snapshot.config.esc_action,
+            EscAction::ExitFullscreenOnly
+        );
+        assert_eq!(third_snapshot.config.nav_boundary, NavBoundaryPolicy::Wrap);
+        assert_eq!(third_snapshot.config.theme, ThemePreference::Dark);
     }
 }

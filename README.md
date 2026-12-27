@@ -13,11 +13,11 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.3.0-blue" alt="Version v0.3.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.3.2-blue" alt="Version v0.3.2" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
-  <img src="https://img.shields.io/badge/Linux-Paused%20(Experimental)-orange" alt="Linux Paused" />
+  <img src="https://img.shields.io/badge/Linux-Experimental%20(Wayland%2FX11%20verified%20on%20WSL2)-orange" alt="Linux Experimental (Wayland/X11 verified on WSL2)" />
 </p>
 
 ---
@@ -25,7 +25,7 @@
 **RookieView** is an open-source local image viewer focused on fast startup, sharp GPU-accelerated rendering, keyboard-first workflows, and zero telemetry. Its long-term clean-room feature baseline targets **BandiView v8.06 Professional** (`Build 35311`, see [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)).
 
 - **Author**: `CodingRookie98` · **Repository**: [https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **Stage**: `v0.3.0` (Windows x64 feature release; evolves through `0.x.0` until `1.0.0` stability)
+- **Stage**: `v0.3.2` (Windows x64 maintenance patch; the `0.x` line evolves through independent MINOR feature releases until `1.0.0` stability)
 
 ---
 
@@ -57,17 +57,27 @@
 
 | Platform | Status | Notes |
 | :--- | :---: | :--- |
-| **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User installer, portable zip, CLI companion, 19 built-in formats + 19 camera RAW extensions (`rv-codec-host` + `LibRaw 0.22.3`), shell registration, and the `v0.3.0` linear RGBA16F color/HDR pipeline with Image/Zoom panels verified on Windows x64 |
-| **Linux (`x86_64`)** | **Paused / Experimental** | Official Linux desktop support remains paused (`BL-024`); XDG developer scripts are retained. Core/image/render crates stay cross-platform (non-Windows monitor ICC safely falls back to sRGB), while `v0.3.0` visual acceptance targets Windows x64 |
+| **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User/Per-Machine installers, portable zip, CLI companion, 19 built-in formats + 19 camera RAW extensions (`rv-codec-host` + `LibRaw 0.22.3`), and shell registration. Verified through `v0.3.2` on Windows x64: `v0.3.0`'s linear RGBA16F color/HDR pipeline with Image/Zoom panels plus the `v0.3.1`/`v0.3.2` maintenance fixes (`BL-070`–`BL-077`) |
+| **Linux (`x86_64`)** | **Experimental (Wayland/X11 verified on WSL2)** | `v0.3.1` enables the Wayland + X11 window backends and was verified on WSL2 for real Wayland/X11 windows and XDG install/uninstall (`BL-071` / `BL-072` / `BL-074`; tracked by `BL-024`). Linux remains experimental and evolves with CI/WSL2; full GA is planned for `v0.10.0` after `.deb`/AppImage packaging and full K3 acceptance. Core/image/render crates stay cross-platform (non-Windows monitor ICC safely falls back to sRGB); full GUI visual acceptance is not yet complete |
 | **macOS** | **Not yet supported** | No test hardware yet; core crates (`rv-core` / `rv-image`) remain pure Rust and platform-free |
 
 ---
 
-## Implemented Features (`v0.3.0`)
+## Implemented Features (`v0.3.2`)
+
+### v0.3.2 Maintenance Fixes (2026-12-27)
+
+- **OSD auto-dismiss coordination (`BL-075`)**: stopping an active slideshow from the delete dialog or direct delete path now re-arms the shared generation-guarded OSD dismiss deadline via `refresh_osd_dismiss`; clearing the hint after skipped copy/move companions cancels the stale timer via `sync_osd_dismiss`.
+- **Multi-window CLI `--profile` inheritance (`BL-076`)**: explicit `input_profile` / `esc_action` / `nav_boundary` choices are shared across windows through `SharedCliOverrides` (with per-field monotonic revisions) and `SharedWindowConfig`, so New Window inherits the latest effective configuration and remaining masks and a later unrelated save from an older window cannot republish a superseded choice; unedited fields keep showing temporary CLI values and restore the on-disk baseline on persistence.
+- **What's New viewport scrolling (`BL-077`)**: the dialog is constrained to the viewport height at high DPI; only the notes body scrolls vertically while the title bar and bottom action buttons stay visible.
+
+### v0.3.1 Maintenance Fixes (2026-12-26)
+
+- **Stability & Linux**: restored real Linux desktop windows with Wayland/X11 backends (`BL-071`); fixed lazy-dialog re-entrancy panics (`BL-070`), transient OSD hints never auto-dismissing (`BL-073`), CLI `--profile` overrides leaking into `config.json` (`BL-066`), and stale empty `mimeinfo.cache` left by Linux uninstall (`BL-074`); aligned the XDG cache contract (`BL-072`) and perf-gate comment (`BL-069`).
 
 ### Image Decoding & Browsing
 - **19 built-in image formats + 19 camera RAW extensions**: the original 10 formats — PNG, JPEG (`.jpg` / `.jpeg`), BMP, WebP, GIF, TIFF, ICO, TGA, QOI, and PNM (via `image 0.25.10`) — nine pure-Rust decoders added in `v0.2.0` (**Radiance HDR**, **OpenEXR**, **DDS**, **JPEG XL**, **PSD**, **SVG**, **JPEG 2000**, **PCX**, and **AVIF**), plus **19 camera RAW extensions** (`.dng`, `.cr2`, `.cr3`, `.nef`, `.nrw`, `.arw`, `.srf`, `.sr2`, `.orf`, `.rw2`, `.raf`, `.pef`, `.srw`, `.3fr`, `.erf`, `.kdc`, `.dcr`, `.mrw`, `.x3f`) decoded out-of-process by the sandboxed `rv-codec-host` binary via bundled replaceable `LibRaw 0.22.3` (`LGPL-2.1-only`, lazy-started only for RAW files, 128 MiB file cap, embedded-thumbnail fast path). Every path validates magic bytes, enforces pre-decode dimension/pixel/memory limits, and contains panics/crashes; automatic **EXIF orientation** correction and structured bilingual (`en` / `zh-CN`) errors apply across formats.
-- **Format limits & honest boundaries**: AVIF accepts only a single reduced still-picture sequence header with strict size-delimited OBU framing; JPEG XL applies conservative working-set limits to all encodings, including Modular/lossless (VarDCT 32 B/px, Modular 24 B/px, 32 B/px fallback), plus decoded output-buffer headroom. **HEIC/HEIF** pixels are not decoded in-process and no HEVC soft decoder is bundled — on Windows a WIC runtime probe reports whether the Microsoft HEIF Decoder extension is installed and returns a readable hint. `.psb` and `.clip` are not decoded in `v0.3.0`.
+- **Format limits & honest boundaries**: AVIF accepts only a single reduced still-picture sequence header with strict size-delimited OBU framing; JPEG XL applies conservative working-set limits to all encodings, including Modular/lossless (VarDCT 32 B/px, Modular 24 B/px, 32 B/px fallback), plus decoded output-buffer headroom. **HEIC/HEIF** pixels are not decoded in-process and no HEVC soft decoder is bundled — on Windows a WIC runtime probe reports whether the Microsoft HEIF Decoder extension is installed and returns a readable hint. `.psb` and `.clip` are not decoded in `v0.3.2`.
 - **Fast directory browsing**: Single-level directory scanning with natural filename sorting, `Left`/`Right`, `Home`/`End`, `PageUp`/`PageDown`, native `Ctrl+O` file dialog, and drag-and-drop opening.
 - **Instant File Navigator (`Enter`) with thumbnail filmstrip**: List/Grid view toggle, sorting by Name, Date, Size, or Type, and quick jump, plus a bounded top filmstrip backed by an isolated 64 MiB `ThumbnailPool` (160x120 fitted thumbnails, click-to-select synchronization, file-stamp cache invalidation on hot replacement). In `v0.3.0`, `gpui::uniform_list` virtual scrolling keeps large directories bounded to the visible rows and their expanded window while closures capture only a weak child entity.
 - **Meta Information dialog**: read-only categorized modal opened from the EXIF overlay's third document button or the context menu; lists file, image, capture/EXIF, and copyright/notes fields (bit depth, pixel format, color space, orientation, lens, exposure program, metering, flash, white balance, artist, copyright, GPS when present) and offers one-click **Copy All**. In `v0.3.0` the Image group reports the actual decoded pixel format (`RGBA8` / `RGBA16F Linear`), color-space/ICC summary (such as `Display P3 (ICC)`, `Rec.2020 PQ (cICP)`, `Linear Rec.709 (HDR)` or `sRGB`), active ICC mode, and `MaxCLL` / `MaxFALL` HDR light levels when present.
@@ -81,7 +91,7 @@
 
 - **Linear RGBA16F GPU pipeline**: HDR (Radiance HDR, OpenEXR), 10-bit HDR AVIF, high-bit-depth/float JPEG XL and cICP HDR PNG sources decode to linear `Rgba16F` pixels (`PixelBuffer::{Rgba8, Rgba16F}` + `ColorInfo`). The WGSL pipeline renders linear light with exact sRGB EOTF/OETF, unclipped Bicubic/Lanczos3 highlights, Soften/Soften+Sharpen filters, Invert, Normal/Grayscale/Sepia, linear brightness/contrast/saturation/gamma, Exposure EV and BT.2408/Reinhard/Clip HDR→SDR tone mapping, with an identity SDR fast path. Embedded ICC and cICP/cLLI/mDCV metadata is extracted from PNG, JPEG, WebP, TIFF, GIF, JPEG XL and AVIF.
 - **ICC color management `Off` / `sRGB` / `Monitor`**: moxcms 0.8.2 transforms with a 4 MiB profile cap, panic-isolated parsing and fail-closed sRGB fallback for missing, oversized or corrupt profiles. Windows discovers the active monitor ICC profile through `GetICMProfileW` and reports availability in diagnostics with strictly redacted paths; non-Windows safely degrades to sRGB. Thumbnails and prefetch preserve `Rgba16F`, GPU surfaces upload it without 8-bit downsampling, and Monitor mode converts thumbnails to the display profile.
-- **Image & Zoom panels, shortcuts and sessions**: the **Image** panel keeps Fit/Reading/Resample/Transform/Theme and adds persisted Filter (None/Soften/Soften+Sharpen), session-only Color Effects & Adjustments (Invert, Normal/Grayscale/Sepia, Brightness/Contrast/Saturation/Gamma step controls with clickable tracks, Reset Adjustments and a non-default indicator dot on the Image button), persisted ICC Mode, HDR→SDR Tone Map and Exposure EV; **Zoom** adds −1%/+1% fine steps, 25/50/100/150/200/400% presets, Fit/FitWidth/FitHeight and Fix zoom level (`Ctrl+K`) / Fix scroll position. `Ctrl+Shift+I` cycles ICC mode with a localized OSD; `Ctrl+K` toggles Fix zoom level with a localized OSD. `AppConfig` persists `image_filter`, `color_management_mode` and `tone_map_operator`, while visual adjustments and zoom/scroll locks remain session-only and are never written to `config.json`. `v0.3.0` outputs through the linear pipeline to SDR surfaces; native HDR10 display output and the HDR Settings panel are deferred to `v0.3.1`.
+- **Image & Zoom panels, shortcuts and sessions**: the **Image** panel keeps Fit/Reading/Resample/Transform/Theme and adds persisted Filter (None/Soften/Soften+Sharpen), session-only Color Effects & Adjustments (Invert, Normal/Grayscale/Sepia, Brightness/Contrast/Saturation/Gamma step controls with clickable tracks, Reset Adjustments and a non-default indicator dot on the Image button), persisted ICC Mode, HDR→SDR Tone Map and Exposure EV; **Zoom** adds −1%/+1% fine steps, 25/50/100/150/200/400% presets, Fit/FitWidth/FitHeight and Fix zoom level (`Ctrl+K`) / Fix scroll position. `Ctrl+Shift+I` cycles ICC mode with a localized OSD; `Ctrl+K` toggles Fix zoom level with a localized OSD. `AppConfig` persists `image_filter`, `color_management_mode` and `tone_map_operator`, while visual adjustments and zoom/scroll locks remain session-only and are never written to `config.json`. `v0.3.0` outputs through the linear pipeline to SDR surfaces; native HDR10 display output and the `HDR Settings` panel were not included in `v0.3.1` (which shipped as a defect-fix maintenance release) and, under the 2026-12-27 Option A replan, are scheduled for `v0.5.0` ([roadmap](docs/project/roadmap.md)).
 - **Truncated JPEG guard (BL-065)**: JPEG decoding validates complete iMCU rows; partially truncated frames with at least one complete row decode with a warning, complete frames missing EOI are accepted, and zero-row or malformed truncated streams return structured decode errors instead of mis-rendered images.
 
 ### Reading Modes, Interaction & Rendering
@@ -115,16 +125,21 @@
 
 ## Roadmap (Planned Features)
 
-`v0.3.0` delivers the linear RGBA16F color/HDR pipeline (moxcms 0.8.2 ICC/cICP, SDR tone mapping), Image/Zoom panels with shortcuts and MetaInfo color fields, the BL-065 truncated JPEG guard, and architecture/UI lifecycle convergence (virtualized navigator, lazy modal entities, modular shell). The following capabilities are **not yet implemented** (see [docs/project/roadmap.md](docs/project/roadmap.md)):
+`v0.3.2` (2026-12-27) delivers the maintenance fixes for `BL-075` / `BL-076` / `BL-077` and adopts the Option A SemVer schedule (PATCH strictly for fixes; each feature milestone gets an independent MINOR). The authoritative schedule lives in [docs/project/roadmap.md](docs/project/roadmap.md):
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
-| **`v0.3.1`** | Native HDR10 & HDR Settings | Native HDR10 (PQ) display output, per-display HDR capability/settings panel, and HDR-specific controls deferred under Option A |
-| **`v0.4.0`** | Archives & Webtoon | Direct archive viewing (ZIP/CBZ/7Z/RAR… + nested/passwords), Webtoon vertical scroll + floating Minimap, archive/folder sort options, optional archive associations |
-| **`v0.5.0`** | File Ops & Slideshow Polish | In-app context-menu quick icons, clipboard copy/paste, rename, reveal in Explorer, external editor (`Ctrl+E`), Slideshow intervals (`Ctrl+1~9`)/repeat/random/transitions |
-| **`v0.6.0`** | Batch Converter & CLI | Standalone `Image Conversion` dialog (queue, rotate/resize, checkerboard live preview & estimated size) + CLI batch pipeline & Explorer menu action |
-| **`v0.7.0`** | Deep Shell Integration & Print | Windows Shell thumbnails (`IThumbnailProvider`), Win11 top-level `IExplorerCommand` + MSIX sparse package, wallpaper, `Print` preview dialog; evaluate resuming Linux desktop packaging & `K3` acceptance |
-| **`v0.8.0` – `v1.0.0`** | Settings Center, RC & Parity | 11–12 tab `Configuration` dialog (Association/Context Menu toggles, single instance, snap window, boundary actions, custom hotkeys), fuzzing gates, and `v1.0.0` stability |
+| **`v0.3.2`** (PATCH, released 2026-12-27) | Maintenance patch | `BL-075` OSD timer coordination, `BL-076` multi-window CLI `--profile` inheritance, `BL-077` What's New viewport scrolling |
+| **`v0.4.0`** (MINOR) | File operations, clipboard & slideshow | `BL-030` in full + `Ctrl+Alt+S` save current visible image as + `BL-036` classic context-menu increment |
+| **`v0.5.0`** (MINOR) | Native HDR10/PQ output & color closure | `BL-028` ③ `NativeHdrPresenter` + `HDR Settings` panel + transparent-background toggle + independent R/G/B channels + Ultra HDR Gain Map evaluation + `BL-067` / `BL-068` |
+| **`v0.6.0`** (MINOR) | Archive viewing & advanced sorting | ZIP/CBZ/7Z/TAR direct viewing + encryption/nesting + `BL-029` ② + `BL-035` increment; RAR licensing/isolation strategy to be decided in a dedicated review after `v0.3.2` |
+| **`v0.7.0`** (MINOR) | Webtoon & reading/window enhancements | `BL-029` ① + dual-page cover page `Shift+S` + stretch small images + window border/size controls + bookmark manager `F3` + folder sync watching + AI Prompt/animation info |
+| **`v0.8.0`** (MINOR) | Batch image converter & CLI pipeline | `BL-031` + `BL-036` increment |
+| **`v0.9.0`** (MINOR) | Deep Windows Shell integration, wallpaper & print | `BL-036` Stage 2 + `BL-032` |
+| **`v0.10.0`** (MINOR) | Full Settings center, Linux desktop GA & RC hardening | `BL-033` / `BL-035` / `BL-036` + Linux formalization `BL-004` / `BL-024` / `BL-025` + `BL-009` / `BL-042` / `BL-058` / `BL-005` / `BL-069` |
+| **`v1.0.0`** (MAJOR) | BandiView v8.06 parity stable GA | Full BandiView `v8.06` feature-equivalence stable release after RC freezes the public contract |
+
+**On-Demand / Post-1.0 pool** (outside the committed `v0.4.0`–`v1.0.0` schedule): `BL-001`, `BL-003`, cross-platform independent HEIC decoding, full `.clip`/`.psb` parsing, and the macOS port. See [docs/project/roadmap.md](docs/project/roadmap.md) for details.
 
 ---
 
@@ -132,13 +147,13 @@
 
 - **Requirements**: Windows 10 / Windows 11 (`x86_64`) with **Microsoft Visual C++ 2015–2022 Redistributable (x64)** (`VCRUNTIME140.dll`); setup detects missing runtime and guides you to Microsoft's official download page.
   - *Why dynamic CRT (`/MD`)?* Most Windows PCs already have it installed, and keeping `/MD` avoids cross-DLL heap conflicts with the MSVC runtime toolchain and any future out-of-process native plugin companion binaries.
-- **Installer** (`RookieView-v0.3.0-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall, and upgrades previous installations in place with config preserved. **Shell integration** tasks (enabled by default) add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate for 20 formats (47 extension aliases, including 19 camera RAW extensions); existing default associations are never taken over. The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
-- **Portable** (`RookieView-v0.3.0-win-x64.zip`): Unzip anywhere; ships with `portable.flag`, `rookieview-updater.exe`, `rv-codec-host.exe`, and `raw_r.dll` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries. (Note: `v0.2.2` portable users need a one-time manual download to `v0.2.3` or later; `v0.2.3+` portable copies—including `v0.3.0`—update seamlessly in-app because no new executable binaries were added.)
+- **Installer** (`RookieView-v0.3.2-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall, and upgrades previous installations in place with config preserved. **Shell integration** tasks (enabled by default) add the classic `RookieView >` cascading context menu and register RookieView as an `Open with` / Default Apps candidate for 20 formats (47 extension aliases, including 19 camera RAW extensions); existing default associations are never taken over. The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
+- **Portable** (`RookieView-v0.3.2-win-x64.zip`): Unzip anywhere; ships with `portable.flag`, `rookieview-updater.exe`, `rv-codec-host.exe`, and `raw_r.dll` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries. (Note: `v0.2.2` portable users need a one-time manual download to `v0.2.3` or later; `v0.2.3+` portable copies—including `v0.3.2`—update seamlessly in-app because no new executable binaries were added.)
 - **Scripted version check**: Use `rookieview-cli.exe --version`.
 
 Full directory layout, log redaction rules, and uninstall behavior: [docs/guides/installation-and-data.md](docs/guides/installation-and-data.md).
 
-> **Linux users**: Official Linux support is paused in `v0.2.0`. The repository still retains `installer/linux/install-user.sh` for developers who want to compile from source experimentally.
+> **Linux users**: Linux is **Experimental** (`v0.3.1` verified real Wayland/X11 windows and XDG install/uninstall on WSL2; `v0.3.2` verified full WSL2 build & workspace test suite). The `v0.3.2` experimental tarball is `RookieView-v0.3.2-linux-x64.tar.gz`; `installer/linux/install-user.sh` remains available for XDG user installs and source builds. Full Linux desktop GA (`.deb/AppImage` packaging plus full K3 acceptance) is planned for `v0.10.0`; until then Linux is not yet generally available and full GUI visual acceptance is not complete.
 
 ---
 
