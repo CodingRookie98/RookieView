@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.3.2-blue" alt="Version v0.3.2" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.4.0-blue" alt="Version v0.4.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** 旨在提供一个启动快、渲染锐利、键盘优先、零遥测的开源本地看图器，长期功能基线对标 **BandiView v8.06 Professional**（`Build 35311`，详见 [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)）。
 
 - **作者**：`CodingRookie98` · **官方仓库**：[https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **项目阶段**：`v0.3.2`（Windows x64 维护补丁；遵循 SemVer 的 `0.x` 通过各独立 MINOR 功能版本持续演进，成熟后发布 `1.0.0`）
+- **项目阶段**：`v0.4.0`（Windows x64 功能版本 —— release-prep 已在 `feat/v0.4.0` 就绪，尚未合并/打 tag；遵循 SemVer 的 `0.x` 通过各独立 MINOR 功能版本持续演进，成熟后发布 `1.0.0`）
 
 ---
 
@@ -57,13 +57,22 @@
 
 | 平台 | 状态 | 说明 |
 | :--- | :---: | :--- |
-| **Windows 10 / 11 (`x86_64`)** | **主力支持** | 提供 Per-User 默认 / Per-Machine 安装版、绿色便携版、CLI 伴随程序、19 种内置格式 + 19 种相机 RAW 格式（`rv-codec-host` + `LibRaw 0.22.3`）与 Shell 关联。已在 Windows x64 验证至 `v0.3.2`：`v0.3.0` 线性 RGBA16F 色彩/HDR 管线与 Image/Zoom 面板，以及 `v0.3.1`/`v0.3.2` 维护修复（`BL-070`–`BL-077`） |
+| **Windows 10 / 11 (`x86_64`)** | **主力支持** | 提供 Per-User 默认 / Per-Machine 安装版、绿色便携版、CLI 伴随程序、19 种内置格式 + 19 种相机 RAW 格式（`rv-codec-host` + `LibRaw 0.22.3`）与 Shell 关联。已在 Windows x64 验证至 `v0.3.2`（`v0.3.0` 线性 RGBA16F 色彩/HDR 管线与 Image/Zoom 面板，以及 `v0.3.1`/`v0.3.2` 维护修复 `BL-070`–`BL-077`）。`v0.4.0` release-prep 验证覆盖全量本地门禁、Tier 2 CUA Pass 1 + 定向复测与 WSL2 K1/K2/核心 K3；真实宿主 HKCU 安装/卸载与安装器/注册表 harness 仍延后 |
 | **Linux (`x86_64`)** | **实验性（WSL2 已验证 Wayland/X11）** | `v0.3.1` 启用 Wayland + X11 窗口后端，已在 WSL2 验证 Wayland/X11 真窗口与 XDG 用户级安装/卸载（`BL-071` / `BL-072` / `BL-074`；跟踪项 `BL-024`）。Linux 保持实验性并随 CI/WSL2 持续演进，计划在 `v0.10.0` 完成 `.deb`/AppImage 分发与全量 K3 验收后正式 GA。核心/图像/渲染 crate 保持跨平台（非 Windows 显示器 ICC 安全回退 sRGB）；全量 GUI 视觉验收尚未完成 |
 | **macOS** | **暂未支持** | 暂无实测设备，仅保持核心模块（`rv-core` / `rv-image`）纯 Rust 零平台污染 |
 
 ---
 
-## 已实现功能（`v0.3.2`）
+## 已实现功能（`v0.4.0`）
+
+### v0.4.0 日常文件操作、剪贴板与幻灯片（2026-12-28）
+
+- **升级版右键菜单与日常文件操作（`BL-030`）**：图像右键菜单顶部新增 7 图标快捷栏（图像、复制、另存、重命名、外部编辑器、在资源管理器中定位、关闭），并新增「复制图像」（`Ctrl+C`）、「另存可见图…」（`Ctrl+Alt+S`）、「从剪贴板粘贴」（`Ctrl+V`）与「重命名…」（`F2`）行；磁盘专属操作在剪贴板内存图上禁用，菜单在窄视口内自动钳位。
+- **剪贴板复制/粘贴**：`Ctrl+C` 同时写入 `PNG` 与 `CF_DIB`，并对透明/半透明图像保留直通 alpha（预发布 400×300 alpha 复测中 0/120,000 像素差异）；`Ctrl+Shift+C` 复制当前文件路径；`Ctrl+V` 可将外部图像粘贴为内存图（本地化窗口标题 `Clipboard image` / `剪贴板图像`），也可打开粘贴的单个/多个文件路径，对空剪贴板、普通文本与损坏数据给出本地化提示。
+- **另存可见图（`Ctrl+Alt+S`）**：将当前可见视口（布局、缩放平移、滤镜、色彩、HDR 色调映射、背景；不含菜单/OSD）原子写入为 PNG、JPEG、BMP、WebP 或 TIFF，使用同目录临时文件；默认文件名 `{stem}-visible.png`。
+- **重命名弹窗（`F2`）**：默认选中主文件名，实时校验输入（非法字符、保留设备名、末尾点/空格、未更改名称与已存在目标），绝不覆盖已有文件，Windows 上支持仅大小写改名，并提示保持原名的伴随文件。
+- **外部编辑器（`Ctrl+E`）**：在**设置 → 通用**中选择或清除外部编辑器；直接以图像路径为唯一参数启动该可执行文件（不经 shell），未配置、内存图与路径不存在/不可执行时给出本地化提示。
+- **完整幻灯片面板、`--slideshow` CLI 与经典右键菜单增量（`BL-030`、`BL-036` Stage 1）**：1–9 秒间隔按钮、停止、重复、随机与翻页特效（无 / 淡入 / 滑动 / 翻转）持久化到配置；`Ctrl+1..9` / `Ctrl+0`；260 毫秒 Fade/Slide/Flip 转场与取消时安全释放；徽章/OSD 相互错开；`rookieview --slideshow[=<N>]` 启动；安装器经典 `RookieView >` 菜单为全部 47 个扩展别名与 `Directory` 增加本地化「用 RookieView 幻灯片播放」入口（卸载移除，应用与便携版不写注册表）。已在发布前通过 WSL2 与 Windows Tier 2 CUA（含 3 项定向复测）验证。
 
 ### v0.3.2 维护修复（2026-12-27）
 
@@ -77,7 +86,7 @@
 
 ### 图像解码与浏览
 - **19 种内置图像格式 + 19 种相机 RAW 格式**：原有 10 种格式 —— PNG、JPEG（`.jpg` / `.jpeg`）、BMP、WebP、GIF、TIFF、ICO、TGA、QOI、PNM（基于 `image 0.25.10`）—— 加上 `v0.2.0` 新增的 9 个纯 Rust 解码器（**Radiance HDR**、**OpenEXR**、**DDS**、**JPEG XL**、**PSD**、**SVG**、**JPEG 2000**、**PCX**、**AVIF**），以及 `v0.2.3` 主包随附可替换 `LibRaw 0.22.3`（`LGPL-2.1-only`）与独立隔离沙箱 `rv-codec-host` 支持的 **19 种主流相机 RAW 格式**（`.dng`、`.cr2`、`.cr3`、`.nef`、`.nrw`、`.arw`、`.srf`、`.sr2`、`.orf`、`.rw2`、`.raf`、`.pef`、`.srw`、`.3fr`、`.erf`、`.kdc`、`.dcr`、`.mrw`、`.x3f`；按需懒启动、128 MiB 单文件上限、优先内嵌缩略图快速路径）。每条解码路径均做魔数校验、解码前尺寸/像素/内存限额与崩溃/panic 隔离；全格式具备自动 **EXIF 方向**修正以及全量结构化双语（`en` / `zh-CN`）错误本地化提示。
-- **格式边界（如实披露）**：AVIF 仅接受严格 size-delimited OBU framing 的单序列头 reduced 静帧；JPEG XL 对所有编码（含 Modular/lossless）统一适用保守工作集上限（VarDCT 32 B/px、Modular 24 B/px，回退 32 B/px）及解码输出缓冲余量。**HEIC/HEIF** 暂不在进程内解码像素，也不内置 HEVC 软解 —— Windows 上通过 WIC 运行时探测检测系统是否安装 Microsoft HEIF 解码扩展，并返回清晰可读的提示。`v0.3.2` 不解码 `.psb` 与 `.clip`。
+- **格式边界（如实披露）**：AVIF 仅接受严格 size-delimited OBU framing 的单序列头 reduced 静帧；JPEG XL 对所有编码（含 Modular/lossless）统一适用保守工作集上限（VarDCT 32 B/px、Modular 24 B/px，回退 32 B/px）及解码输出缓冲余量。**HEIC/HEIF** 暂不在进程内解码像素，也不内置 HEVC 软解 —— Windows 上通过 WIC 运行时探测检测系统是否安装 Microsoft HEIF 解码扩展，并返回清晰可读的提示。`v0.4.0` 不解码 `.psb` 与 `.clip`。
 - **高速同目录浏览**：单层目录扫描与自然文件名排序，支持 `Left`/`Right`、`Home`/`End`、`PageUp`/`PageDown`、`Ctrl+O` 原生文件对话框与拖拽打开。
 - **即时文件导航器（`Enter`）与顶部缩略图胶片条**：支持列表/网格双视图切换，按名称/日期/大小/类型排序与快速跳转；由独立 64 MiB `ThumbnailPool` 驱动的有界顶部胶片条（160×120 等比缩略图、点击同步选中、文件热替换后按文件戳自动失效缓存）。`v0.3.0` 起列表与网格均采用 `gpui::uniform_list` 虚拟滚动，仅渲染可视行及其缓冲窗口，渲染闭包仅持有弱引用子实体。
 - **元数据信息弹窗**：只读分类模态框，可从 EXIF 浮层第 3 个文档按钮或右键菜单打开；按文件、图像、拍摄/EXIF、版权与备注列出字段（位深、像素格式、色彩空间、方向、镜头、曝光程序、测光、闪光灯、白平衡、作者、版权、GPS 等），支持一键**复制全部**。`v0.3.0` 在「图像」分组新增实际解码像素格式（`RGBA8` / `RGBA16F Linear`）、色彩空间/ICC 摘要（如 `Display P3 (ICC)`、`Rec.2020 PQ (cICP)`、`Linear Rec.709 (HDR)` 或 `sRGB`）、当前 ICC 模式，以及存在时的 `MaxCLL` / `MaxFALL` HDR 亮度信息。
@@ -117,7 +126,7 @@
 - **隐私优先本地诊断与更新**：纯本地运行、零遥测；默认日志路径脱敏（`<redacted>.<ext>`），支持按日 + 5 MiB 双维度轮转且保留 14 份（`rookieview.log`）与崩溃报告（`crash-*.log`，`--debug-log` 仅放开 `rv_*` 目标），并在**设置 → 诊断**提供一键导出脱敏诊断包（`.zip`）；HTTPS 双频道（`Stable` / `Preview`）更新提示（带 24h 冷却与跳过版本）。
 - **Ed25519 签名应用内更新（Windows）**：对 `channels.json.sig` 进行 Fail-Closed 验签、逐跳 HTTPS 域名白名单校验、精确大小与 SHA-256 校验、流式进度与取消；`UpdateMode` 四档自动化（默认 `CheckOnly`，失败按 1h → 6h → 24h 退避），安装版静默更新（`/CURRENTUSER` / `/ALLUSERS`），便携版通过 `rookieview-updater.exe` 执行白名单 rename-swap 并支持自动回滚（`v0.2.2 → v0.2.3` 便携版因白名单新增 `rv-codec-host.exe` 与 `raw_r.dll` 需从 Releases 页手动覆盖升级一次）；Per-Machine 安装的退出自动应用自动降级为提示，不弹出 UAC。
 - **双语 What's New**：编译期内嵌离线 `release-notes/vX.Y.Z.json` 中英双语亮点，在更新弹窗与升级后首次启动展示一次（空屏 / `--post-update` 启动弹出窗口，带图片参数启动仅显示非阻塞顶部提示条；全新安装不弹出）。
-- **Windows Shell 集成（安装器任务）**：为文件与文件夹提供经典 `RookieView >` 级联右键菜单，并把 RookieView 注册为全部 19 种内置格式及 19 种相机 RAW 格式（20 个 ProgID、47 个扩展名别名，含 `RookieView.Image.raw`）的 `Open with` / 默认应用候选——**不改变现有默认应用**，卸载完整清理，便携版不写注册表。`.psb`、`.clip` 与 HEIC/HEIF 不注册。
+- **Windows Shell 集成（安装器任务）**：为文件与文件夹提供经典 `RookieView >` 级联右键菜单（v0.4.0 为全部 47 个扩展别名与 `Directory` 增加本地化「用 RookieView 幻灯片播放」入口），并把 RookieView 注册为全部 19 种内置格式及 19 种相机 RAW 格式（20 个 ProgID、47 个扩展名别名，含 `RookieView.Image.raw`）的 `Open with` / 默认应用候选——**不改变现有默认应用**，卸载完整清理，便携版不写注册表。`.psb`、`.clip` 与 HEIC/HEIF 不注册。
 
 > 完整版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -125,12 +134,12 @@
 
 ## 规划中功能（Roadmap）
 
-`v0.3.2`（2026-12-27 发布）交付 `BL-075` / `BL-076` / `BL-077` 维护修复并正式落地**方案 A** SemVer 排期规矩（PATCH 严禁预排新功能，每个功能分期各占独立 MINOR）。权威排期见 [docs/project/roadmap.md](docs/project/roadmap.md)：
+`v0.4.0`（2026-12-28）交付日常文件操作、剪贴板复制/粘贴、另存可见图、F2 重命名弹窗、可配置外部编辑器、完整幻灯片面板与转场、`--slideshow` CLI 与经典右键菜单幻灯片增量；release-prep 已在 `feat/v0.4.0` 完成，**尚未合并、push、打 tag 或发布**。`v0.3.2`（2026-12-27）交付 `BL-075` / `BL-076` / `BL-077` 维护修复。**方案 A** SemVer 排期规矩（PATCH 严禁预排新功能，每个功能分期各占独立 MINOR）以 [docs/project/roadmap.md](docs/project/roadmap.md) 为权威：
 
 | 计划版本 | 主题 | 规划范围 |
 | :--- | :--- | :--- |
 | **`v0.3.2`**（PATCH，2026-12-27 已发布） | 维护补丁 | `BL-075` OSD 计时协调、`BL-076` 多窗口 CLI `--profile` 继承、`BL-077` What's New 视口滚动 |
-| **`v0.4.0`**（MINOR） | 日常文件操作、剪贴板与幻灯片完整版 | `BL-030` 全量 + `Ctrl+Alt+S` 另存当前可见图 + `BL-036` 经典右键增量 |
+| **`v0.4.0`**（MINOR，release-prep 已在 `feat/v0.4.0` 就绪；尚未发布） | 日常文件操作、剪贴板与幻灯片完整版 | 已实现：`BL-030` 全量（7 图标右键菜单、图像/路径剪贴板、F2 重命名、定位、`Ctrl+E` 外部编辑器、完整 1–9 秒 / 停止 / 重复 / 随机 / 无·淡入·滑动·翻转 幻灯片）+ `Ctrl+Alt+S` 另存可见图 + `BL-036` 经典右键增量 + `--slideshow` CLI |
 | **`v0.5.0`**（MINOR） | 原生 HDR10/PQ 上屏与色彩闭环 | `BL-028` ③ `NativeHdrPresenter` + `HDR Settings` + 透明通道背景切换 + R/G/B 独立通道 + Ultra HDR Gain Map 评估 + `BL-067` / `BL-068` |
 | **`v0.6.0`**（MINOR） | 压缩包直看与高级排序 | 内置纯 Rust 宽松许可 ZIP/CBZ/7Z/CB7/TAR（含加密/嵌套）+ 可选探测用户本机 `7-Zip`/`WinRAR` 只读管道支持 RAR/CBR（零非自由库随包）+ `BL-029` ② + `BL-035` 增量 |
 | **`v0.7.0`**（MINOR） | Webtoon 漫画模式与阅读/窗口增强 | `BL-029` ① + 双页封面页 `Shift+S` + 拉伸小图 + 窗口边框/尺寸控制 + 书签管理器 `F3` + 文件夹同步监听 + AI Prompt/动画信息 |
@@ -147,13 +156,13 @@
 
 - **运行环境**：Windows 10 / Windows 11（64 位 `x86_64`），需要 **Microsoft Visual C++ 2015–2022 Redistributable (x64)**（`VCRUNTIME140.dll`）；未安装时，安装向导会主动检测并引导下载。
   - *为何暂不静态链接 CRT（`/MT`）*：绝大多数 Windows PC 已预装该运行库；保持 `/MD` 避免与 MSVC 运行库工具链及未来进程外原生插件伴随程序产生跨 DLL 堆冲突。
-- **安装向导**（`RookieView-v0.3.2-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据，并可原地升级旧版且保留配置。**Shell 集成** 任务（默认启用）会添加经典 `RookieView >` 级联右键菜单，并把 RookieView 注册为 20 类格式（47 个扩展名别名，含 19 种相机 RAW）的 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
-- **绿色便携版**（`RookieView-v0.3.2-win-x64.zip`）：解压即用，内置 `portable.flag`、`rookieview-updater.exe`、`rv-codec-host.exe` 与 `raw_r.dll`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。（注：`v0.2.2` 便携版需从 Releases 页手动覆盖升级至 `v0.2.3` 或更高版本；`v0.2.3+`（含 `v0.3.2`）因未新增可执行文件，支持应用内无缝更新。）
+- **安装向导**（`RookieView-v0.4.0-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据，并可原地升级旧版且保留配置。**Shell 集成** 任务（默认启用）会添加经典 `RookieView >` 级联右键菜单（含全部别名与文件夹的「用 RookieView 幻灯片播放」），并把 RookieView 注册为 20 类格式（47 个扩展名别名，含 19 种相机 RAW）的 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
+- **绿色便携版**（`RookieView-v0.4.0-win-x64.zip`）：解压即用，内置 `portable.flag`、`rookieview-updater.exe`、`rv-codec-host.exe` 与 `raw_r.dll`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。（注：`v0.2.2` 便携版需从 Releases 页手动覆盖升级至 `v0.2.3` 或更高版本；`v0.2.3+`（含 `v0.4.0`）因未新增可执行文件，支持应用内无缝更新。）
 - **脚本查询版本**：请调用控制台伴随程序 `rookieview-cli.exe --version`。
 
 完整目录布局、日志脱敏规则与卸载说明见：[安装、目录布局与卸载指南](docs/guides/installation-and-data.md)。
 
-> **Linux 用户说明**：Linux 为**实验性**支持（`v0.3.1` 已在 WSL2 验证 Wayland/X11 真窗口与 XDG 安装/卸载；`v0.3.2` 已完成 WSL2 全量构建与测试复验）。`v0.3.2` 实验性压缩包为 `RookieView-v0.3.2-linux-x64.tar.gz`；仓库内保留 `installer/linux/install-user.sh` 供 XDG 用户级安装与源码体验。Linux 正式 GA（`.deb/AppImage` 分发与全量 K3 验收）计划在 `v0.10.0` 达成，此前尚未正式发行，全量 GUI 视觉验收尚未完成。
+> **Linux 用户说明**：Linux 为**实验性**支持（`v0.3.1` 已在 WSL2 验证 Wayland/X11 真窗口与 XDG 安装/卸载；`v0.3.2` 已完成 WSL2 全量构建与测试复验；`v0.4.0` 在 WSL2 `ubuntu_dev` 通过 K1 全量无头门禁、K2 XDG 安装/卸载与 K3 核心启动/日志脱敏，以及剪贴板/重命名/外部编辑器/幻灯片/CLI 核心冒烟 —— WSLg 受限的 Portal/指针项仍未验证）。发布流水线产物为 `RookieView-v0.4.0-linux-x64.tar.gz`；仓库内保留 `installer/linux/install-user.sh` 供 XDG 用户级安装与源码体验。Linux 正式 GA（`.deb/AppImage` 分发与全量 K3 验收）计划在 `v0.10.0` 达成，此前尚未正式发行，全量 GUI 视觉验收尚未完成。
 
 ---
 

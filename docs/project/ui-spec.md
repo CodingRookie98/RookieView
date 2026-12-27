@@ -271,7 +271,7 @@
 ### 7.7 BL-036 经典 Windows 资源管理器右键菜单增量
 - 仅由安装器 `contextmenu` 任务写入 `HKCU`/`HKA`（便携版不写注册表）；不引入 COM、`rv_shell.dll` 或 `IExplorerCommand`（Stage 2 仍归 `v0.9.0`）。
 - 对全部 47 个受支持的 `SystemFileAssociations\.<ext>\shell\RookieView\shell\` 以及 `Directory\shell\RookieView\shell\` 增加 `slideshow` 子命令：标签 `{cm:StartSlideshowInRookieView}`（en `Start slideshow in RookieView` / zh-CN `用 RookieView 幻灯片播放`），命令 `"{app}\rookieview.exe" --slideshow "%1"`；所有新增键带 `Tasks: contextmenu` 与 `Flags: uninsdeletekey`。既有 `open`（文件）与 `browse`（目录）保持不变。
-- 卸载时上述 `slideshow` 及既有 `open`/`browse` 键完整移除（`scripts/qa/v011-shell-registration.ps1` 校验英文/中文标签、命令与卸载后缺失）。真实安装/卸载/清理验证须在备份既有 HKCU 安装后于隔离环境执行（见计划 §6.2 `V040-CUA-11`/`12`；当前 NOT RUN）。
+- 卸载时上述 `slideshow` 及既有 `open`/`browse` 键完整移除（`scripts/qa/v011-shell-registration.ps1` 校验英文/中文标签、命令与卸载后缺失）。真实安装/卸载/清理验证须在备份既有 HKCU 安装后于隔离环境执行（见计划 §6.2 `V040-CUA-11`/`12`；截至 v0.4.0 release-prep 仍未在本宿主机执行，延后至用户放行后的隔离验证）。
 
 ### 7.8 CLI `--slideshow` 启动契约
 - `rookieview.exe --slideshow [目标]`：使用持久化的 `slideshow_interval_secs`；`--slideshow=<N>`：`N` 为十进制无符号数字并钳制到 `1..=9`（`0` → 1、`>=10` → 9）；空值或非数字进入既有未知参数路径（Exit 2）。
@@ -280,4 +280,4 @@
 
 ### 7.9 本地化、反馈与验证边界
 - 新增可见文案（菜单行、弹窗、按钮、Settings、Toast、OSD、徽章）全部使用 Fluent `en` / `zh-CN` 键；错误 Toast 为本地化前缀 + 错误详情；无裸英文硬编码 UI 文案。`en`/`zh-CN` 键集合、占位符与语法由 `i18n_contracts` 门禁约束。
-- **验证边界**：T-1..T-5 实现、T-6 Windows 本地门禁（84 groups / 755 passed / 0 failed / 3 ignored）、T-7 独立只读终审（Zero P0/P1）已完成；Windows Tier 2/3 CUA 与 WSL2 Linux 复验**未执行**（见计划 §6/§7）。已知非阻断延后：捕获 UI 线程与 50MP 内存峰值（`BL-078`）、重命名边角（`BL-079`）、版本号 `0.3.2` 留到 release-prep（计划 §8）。
+- **验证边界**：T-1..T-5 实现、T-6 Windows 本地门禁（84 groups / 755 passed / 0 failed / 3 ignored）、T-7 独立只读终审（Zero P0/P1）、Windows CUA Pass 1 + `02d3f5f` 修复（D-01 alpha 复制、D-02 徽章/OSD、O-2 内存图标题）+ 3/3 定向复测 PASS、WSL2 `ubuntu_dev` K1/K2/K3 核心 + Linux clippy 单行修复 `553e61d` 与 `0.4.0` release-prep 打包验证均已完成（详见 [acceptance-v0.4.0.md](./acceptance-v0.4.0.md)）。真实宿主 HKCU 安装/卸载与安装器/注册表 harness 延后；WSLg 受限的 Portal/指针/`wl-copy` GUI 项标 BLOCKED（`BL-081` X11 偶发屏外落位）。已知非阻断延后：捕获 UI 线程与 50MP 内存峰值（`BL-078`）、重命名边角（`BL-079`）、窄窗顶/底栏响应式裁切（`BL-080`）。

@@ -39,7 +39,7 @@ pub type LogsDirOpener = Arc<dyn Fn() + Send + Sync>;
 pub type WindowSpawner = Box<dyn Fn(Option<PathBuf>, &mut App) + Send + Sync>;
 
 /// Compile-time embedded release notes so What's New works fully offline.
-pub const EMBEDDED_RELEASE_NOTES_JSON: &str = include_str!("../../../release-notes/v0.3.2.json");
+pub const EMBEDDED_RELEASE_NOTES_JSON: &str = include_str!("../../../release-notes/v0.4.0.json");
 
 #[derive(Debug, Clone, Default, Deserialize)]
 struct LocalizedNotesDto {
@@ -508,7 +508,7 @@ mod tests {
     #[test]
     fn embedded_release_notes_parse_both_locales_and_reject_malformed_payloads() {
         let notes = embedded_release_notes().expect("embedded release notes must parse");
-        assert_eq!(notes.version, "0.3.2");
+        assert_eq!(notes.version, "0.4.0");
         assert!(!notes.en.is_empty());
         assert!(!notes.zh_cn.is_empty());
         assert!(!notes.localized("zh-CN").changed.is_empty());

@@ -5,6 +5,35 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-28
+
+Minor feature release: daily file operations, clipboard image copy/paste with alpha preservation, visible-viewport save, the F2 rename modal, a configurable external editor, the complete slideshow panel with transitions, the `--slideshow` CLI and the classic Windows context-menu slideshow increment. Release-prep status: prepared on `feat/v0.4.0` (2026-12-28); not yet merged to `main`, pushed, tagged or published. Zero third-party dependency changes (`Cargo.lock` only updates the six workspace crate versions).
+
+### Added
+
+- **Daily file operations & upgraded context menu (`BL-030`)**: T-1 (`d387abe`) adds the rv-core contracts (slideshow repeat/shuffle/transition with a deterministic SplitMix64 shuffle deck, memory-image open, rename filename validation, external-editor config and persistence); T-2 (`18db195`) adds rv-image PNG/JPEG/BMP/WebP/TIFF encoding with atomic writes plus Windows/Linux clipboard, rename (no-overwrite) and external-editor host services; T-3 (`0e97bdd`) ships the UI: a 7-icon context-menu quick bar (Image, Copy, Save, Rename, External editor, Reveal, Close), Copy image (`Ctrl+C`), Save visible image… (`Ctrl+Alt+S`), Paste from clipboard (`Ctrl+V`) and Rename… (`F2`) rows, `Ctrl+Shift+C` copy path, `Ctrl+E` external editor, live-validated F2 rename modal with paired-file safety, Settings → General external-editor configuration and localized strings; in-memory clipboard images disable disk-only actions.
+- **Clipboard image copy/paste with alpha**: `Ctrl+C` writes both `PNG` and `CF_DIB` clipboard formats; Windows copies with transparency keep straight alpha (source-exact in the 400×300 alpha fixture, 0/120,000 differing pixels) via the alpha CPU path, `Ctrl+Shift+C` copies the current path, `Ctrl+V` opens clipboard images as in-memory images (localized `Clipboard image` / `剪贴板图像` title, no path) or pasted single/multiple file paths, and empty/plain-text/corrupt clipboard content yields structured localized feedback.
+- **Save visible image (`Ctrl+Alt+S`)**: captures the current visible viewport (single/dual-page layout, zoom/pan, filters, color adjustments, HDR tone mapping and background; no menus/OSD/badges) and writes PNG, JPEG, BMP, WebP or TIFF atomically via a same-directory temp file; the default name is `{stem}-visible.png` and in-memory images use their display label.
+- **Complete slideshow panel & transitions (`BL-030`)**: T-4 (`8b7adbe`) adds 1–9 s interval buttons, Stop, Repeat, Shuffle and Transition (None / Fade / Slide / Flip) persisted through rv-core commands, a richer top-right badge, and 260 ms ease-in-out Fade/Slide/Flip transitions with a cancellation-safe two-layer controller that releases replaced images exactly once (`window.drop_image`); `Ctrl+1..9` start at that interval and `Ctrl+0` stops without auto-fullscreen or hiding chrome.
+- **`--slideshow` CLI & classic context-menu increment (`BL-036` Stage 1)**: T-5 (`10208ae`) adds `--slideshow` (persisted interval) and `--slideshow=<N>` (1–9 s, invalid values keep exit code 2) with images/folders as targets; the Windows installer adds localized `Start slideshow in RookieView` / `用 RookieView 幻灯片播放` entries with `--slideshow "%1"` for all 47 `SystemFileAssociations` aliases and `Directory`, removed on uninstall; the app and portable builds still never write the registry.
+
+### Changed
+
+- **Version metadata**: workspace `Cargo.toml`, Windows installer `AppVersion`, embedded What's New notes (`release-notes/v0.4.0.json`) and the release-manifest consistency check bumped from `0.3.2` to `0.4.0`; `Cargo.lock` only updates the version fields of the six workspace crates (`rv-app`, `rv-codec-host`, `rv-core`, `rv-image`, `rv-render`, `rv-ui`) with zero third-party dependency changes.
+- **Windows clipboard feature flags**: the existing `windows-sys` dependency enables `Win32_System_DataExchange` and `Win32_System_Memory` for clipboard formats; no third-party crate was added, removed or upgraded.
+
+### Fixed
+
+- **Alpha-preserving clipboard copy (pre-release CUA D-01, fixed in `02d3f5f`)**: `Ctrl+C` on transparent/semi-transparent images previously passed through an opaque black-composited capture. Images with transparency now bypass the GPU composite pass and use the straight-alpha CPU capture path, preserving alpha 0/140/255 exactly; opaque images keep the GPU fast path.
+- **Slideshow badge / OSD overlap (pre-release CUA D-02, fixed in `02d3f5f`)**: the persistent slideshow badge is hidden while a top-bar panel is open and transient OSD hints are offset below the badge (13 px gap in English and Simplified Chinese), so the panel title and controls remain unobstructed.
+- **In-memory clipboard image title (pre-release CUA O-2, fixed in `02d3f5f`)**: the window title and custom title bar now show the localized `Clipboard image` / `剪贴板图像` label instead of only the application name.
+- **Linux-only workspace clippy gate (fixed in `553e61d`)**: the Windows-only `rgba_sample` helper in `crates/rv-app/tests/platform_shell_ops.rs` is now `#[cfg(target_os = "windows")]`, so `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` passes on Linux (verified on WSL2 `ubuntu_dev`).
+
+### Known limitations (tracked in `docs/project/backlog.md`)
+
+- Pre-release verification boundaries: real host HKCU install/uninstall and the installer/registry harness were not executed (deferred to protect the existing host installation); WSL2 WSLg blocked the portal-based Save dialog, pointer/menu injection and the `wl-copy` GUI path, while K1, K2, K3 core startup/log redaction and the X11 clipboard core path passed; X11 occasional off-screen placement is tracked as `BL-081`.
+- Post-v0.4.0 hardening items: `BL-078` (capture on the UI thread and 50MP transient memory peak), `BL-079` (case-only rename staging-name hardening and reserved-name edge cases), `BL-080` (narrow-window top/bottom bar responsive clipping and overflow menu). `BL-036` remains Open for the `v0.9.0` Stage 2 COM shell extension.
+
 ## [0.3.2] - 2026-12-27
 
 Maintenance patch: fixes OSD auto-dismiss timer coordination on delete and companion-skip paths (`BL-075`), multi-window CLI `--profile` override inheritance with per-field monotonic revisions (`BL-076`), and What's New dialog viewport scrolling at high DPI (`BL-077`); includes the Option A version-governance and documentation sync. Zero third-party dependency changes (`Cargo.lock` only updates the six workspace crate versions).

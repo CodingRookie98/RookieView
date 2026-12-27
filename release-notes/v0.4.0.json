@@ -1,0 +1,46 @@
+{
+  "version": "0.4.0",
+  "published_at": "2026-12-28T00:00:00Z",
+  "en": {
+    "added": [
+      "Daily file operations and an upgraded image context menu: the right-click menu now opens with a 7-icon quick bar (Image, Copy, Save, Rename, External editor, Reveal in Explorer, Close) and adds Copy image (Ctrl+C), Save visible image… (Ctrl+Alt+S), Paste from clipboard (Ctrl+V) and Rename… (F2) rows. Disk-only actions stay disabled on in-memory clipboard images and the menu clamps inside narrow viewports without truncation.",
+      "Clipboard image support with alpha preservation: Ctrl+C writes both a PNG payload and a CF_DIB payload, preserving straight alpha so transparent and semi-transparent pixels round-trip exactly; Ctrl+Shift+C copies the current file path; Ctrl+V pastes an external clipboard image as an in-memory image (localized “Clipboard image” title, no file path) or opens pasted single/multiple file paths, with localized feedback for empty, plain-text and corrupt clipboard contents.",
+      "Save visible image (Ctrl+Alt+S): saves the current visible viewport — layout, zoom/pan, filters, color adjustments, HDR tone mapping and background, without menus/OSD/badges — to PNG, JPEG, BMP, WebP or TIFF with an atomic write. The default filename is {stem}-visible.png; in-memory images use their localized display label.",
+      "F2 rename modal: pre-selects the main filename while leaving the extension unselected, validates input live (empty names, dots, separators, illegal characters, reserved device names, trailing dots/spaces, unchanged names and existing targets), never overwrites an existing file, supports case-only renames on Windows, and reports paired companion files that keep their original names.",
+      "External editor (Ctrl+E): Settings → General configures an external editor path (Choose Editor… / Clear, persisted immediately). Ctrl+E and the context-menu action launch that executable directly with the current image path as its only argument (no shell), with localized feedback for unconfigured editors, in-memory images and missing/non-executable paths.",
+      "Complete Slideshow panel: 1–9 s interval buttons, Stop, Repeat, Shuffle and Transition (None / Fade / Slide / Flip) options persisted in config; Ctrl+1..9 starts at that interval and Ctrl+0 stops; the top-right badge shows the active options, transitions animate for 260 ms with cancellation-safe image release, and Repeat/Shuffle/Stop semantics work across the last image and single-image sessions.",
+      "“--slideshow” CLI and classic context-menu increment: “rookieview --slideshow” starts with the persisted interval, “--slideshow=<N>” clamps 1–9 s and invalid values keep the existing exit-code-2 path, and targets include images and folders. The Windows installer’s classic “RookieView >” cascading menu now adds localized “Start slideshow in RookieView” entries for all 47 file-type aliases and Directory entries, with clean uninstall and no registry writes from the app or portable builds."
+    ],
+    "changed": [
+      "Bumped the workspace, Windows installer, embedded What’s New notes and release-manifest consistency check from 0.3.2 to 0.4.0. Cargo.lock only updates the version fields of the six workspace crates (rv-app, rv-codec-host, rv-core, rv-image, rv-render, rv-ui); third-party dependencies are unchanged.",
+      "Enabled the existing windows-sys Win32_System_DataExchange and Win32_System_Memory features for the Windows clipboard formats; no third-party crate was added, removed or upgraded."
+    ],
+    "fixed": [
+      "Fixed pre-release alpha loss when copying transparent/semi-transparent images (found in Windows CUA): Ctrl+C now bypasses the opaque composite GPU pass for images with transparency and writes straight-alpha RGBA PNG plus matching CF_DIB alpha, verified pixel-exact against the source (0 of 120,000 pixels differing on the 400×300 alpha fixture).",
+      "Fixed pre-release slideshow overlay overlap: the persistent slideshow badge is hidden while a top-bar panel is open and transient OSD hints are offset below the badge (13 px measured gap in English and Simplified Chinese), keeping the panel title and controls unobstructed.",
+      "Fixed pre-release in-memory clipboard image titles: the window title and custom title bar now show the localized “Clipboard image” / “剪贴板图像” label instead of only the application name.",
+      "Fixed the Linux-only workspace clippy gate: the Windows-only rgba_sample test helper in crates/rv-app/tests/platform_shell_ops.rs is now cfg-gated to Windows, so cargo clippy --workspace --all-targets --all-features --locked -- -D warnings passes on Linux (verified in WSL2 ubuntu_dev)."
+    ]
+  },
+  "zh-CN": {
+    "added": [
+      "日常文件操作与升级版图像右键菜单：右键菜单顶部新增 7 图标快捷栏（图像、复制、另存、重命名、外部编辑器、在资源管理器中定位、关闭），并新增「复制图像（Ctrl+C）」「另存可见图…（Ctrl+Alt+S）」「从剪贴板粘贴（Ctrl+V）」「重命名…（F2）」行；磁盘专属操作在剪贴板内存图上保持禁用，菜单在窄视口内自动钳位、无截断。",
+      "保留透明通道的剪贴板图像支持：Ctrl+C 同时写入 PNG 与 CF_DIB 两种格式并保留直通 alpha，透明与半透明像素可精确往返；Ctrl+Shift+C 复制当前文件路径；Ctrl+V 可将外部剪贴板图像粘贴为内存图（窗口标题显示本地化「剪贴板图像」、无文件路径），也可打开粘贴的单个或多个文件路径，对空剪贴板、普通文本与损坏图像给出本地化提示。",
+      "另存可见图（Ctrl+Alt+S）：将当前可见视口——布局、缩放平移、滤镜、色彩调整、HDR 色调映射与背景，不含菜单/OSD/徽章——原子写入为 PNG、JPEG、BMP、WebP 或 TIFF；默认文件名为 {stem}-visible.png，内存图使用本地化显示标签。",
+      "F2 重命名弹窗：默认选中主文件名并保留扩展名未选中，实时校验输入（空名、点号、路径分隔符、非法字符、保留设备名、末尾点/空格、未更改名称与已存在目标），绝不覆盖已有文件，Windows 上支持仅大小写改名，并提示保持原名的伴随文件。",
+      "外部编辑器（Ctrl+E）：设置 → 通用可配置外部编辑器路径（选择编辑器… / 清除，立即持久化）；Ctrl+E 与右键菜单动作直接以当前图像路径作为唯一参数启动该可执行文件（不经 shell），未配置、内存图与路径不存在/不可执行时均有本地化提示。",
+      "完整幻灯片面板：1–9 秒间隔按钮、停止、重复、随机与翻页特效（无 / 淡入 / 滑动 / 翻转）选项均持久化到配置；Ctrl+1..9 以对应秒数启动、Ctrl+0 停止；右上角徽章显示已启用选项，转场动画时长 260 毫秒且取消时安全释放图像资源，重复/随机/停止语义在末张与单图会话下均正确。",
+      "「--slideshow」命令行与经典右键菜单增量：「rookieview --slideshow」使用持久化间隔启动幻灯片，「--slideshow=<N>」钳制 1–9 秒且非法值沿用既有退出码 2 路径，目标可为图片或文件夹；Windows 安装器的经典「RookieView >」级联右键菜单为全部 47 个文件类型别名与 Directory 新增本地化「用 RookieView 幻灯片播放」入口，卸载可完整清理，应用与便携版不写注册表。"
+    ],
+    "changed": [
+      "工作区、Windows 安装器、内嵌更新说明与发布清单一致性校验的版本由 0.3.2 升至 0.4.0。Cargo.lock 仅更新 6 个 workspace 内部 crate（rv-app、rv-codec-host、rv-core、rv-image、rv-render、rv-ui）的版本字段，第三方依赖保持不变。",
+      "为 Windows 剪贴板格式启用既有 windows-sys 依赖的 Win32_System_DataExchange 与 Win32_System_Memory features；未新增、移除或升级任何第三方 crate。"
+    ],
+    "fixed": [
+      "修复 Windows CUA 预发布阶段发现的透明/半透明图像复制丢失 alpha 问题：带透明度的图像按 Ctrl+C 时不再经过不透明合成 GPU 通道，改为写出直通 alpha 的 RGBA PNG 与匹配的 CF_DIB alpha；400×300 alpha 测试图与源图像素逐一比对为 0/120,000 差异。",
+      "修复预发布阶段发现的幻灯片浮层重叠：打开顶栏面板时隐藏持久幻灯片徽章，瞬时 OSD 下移到徽章下方（中英文实测间隔 13 像素、零重叠），面板标题与控件不再被遮挡。",
+      "修复预发布阶段发现的内存图窗口标题：窗口标题与自绘标题栏现显示本地化的「Clipboard image」/「剪贴板图像」标签，而不再只有应用名。",
+      "修复 Linux 专属 clippy 门禁：crates/rv-app/tests/platform_shell_ops.rs 中仅 Windows 使用的 rgba_sample 测试辅助函数现以 cfg 限定到 Windows，使 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings 在 Linux 下通过（已在 WSL2 ubuntu_dev 验证）。"
+    ]
+  }
+}
