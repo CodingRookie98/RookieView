@@ -1,6 +1,6 @@
 # RookieView v0.4.1 验收记录
 
-> **状态**：RELEASED-CANDIDATE（本地全量门禁 + R1/R2 独立红队终审 + Windows CUA + WSL2 K1/K3 全部通过；正在合并、推送、打 tag `v0.4.1` 并触发 GitHub Release，待 CI/Release 运行完毕后回填最终 Run ID 与发布产物 SHA-256）。
+> **状态**：**RELEASED**（annotated tag `v0.4.1` @ `1a921cd`，CI Run `52299758389` 与 Release Run `52299765638` 全绿，GitHub Release 与滚动 `update-manifest` 已核验发布）。
 > **版本类型**：PATCH（纯缺陷修复 / 安全 / 性能加固，严格对齐 [ADR-0001](./decisions/0001-version-numbering.md) 与 [roadmap.md](./roadmap.md) 方案 A）。
 > **基线与分支**：基于 `main @ adfc33e`（`v0.4.0` 发布收尾提交）切出 `fix/v0.4.1`，代码 HEAD `21ce932`，发布准备提交在本分支完成后合并至 `main` 并打 annotated tag `v0.4.1`。
 
@@ -15,7 +15,8 @@
 | `d5773d7` | **BL-080** 窄窗顶/底栏溢出折叠菜单 | `rv-ui/src/chrome/menubar.rs`（`>= 900px` 不变）与 `hover_bar.rs`（`>= 680px` 不变）新增 `...` 溢出菜单、画布非阻断点击关闭、`Esc`/热键与悬停宽限联动，复用既有双语 FTL 键；新增 `v041_bl080_narrow_chrome.rs` | **PASS** |
 | `378dc60` | **T-7** 行数预算拆分（闭环 `t4`） | `capture.rs`（892→574）拆出 `capture_filter.rs`（336）；`menubar.rs`（730→507）拆出 `menubar_overflow.rs`（241）；`chrome/mod.rs` +1 行；未放宽 `widgets/mod.rs` 或 `v030_t5_meta_i18n.rs` 守卫断言 | **PASS** |
 | `21ce932` | **T-9** R1 红队发现修复（F1–F5 + F6/F10） | F1 溢出菜单层级置于 `render_context_menu` 之前并隐藏打开时的 `slideshow_badge`；F2 回滚失败 `log::error!` + 错误透传滞留暂存路径；F3 `clipboard_copy_gen: Arc<AtomicU64>` 代次守卫；F4 `64 MiB` 行环预算 + `Vec::try_reserve_exact`；F5 `< 290px` 断点与 `MENU_W_HDR=78.0`；F6 `PermissionDenied`/`NotFound` 直传；F10 源图预算前置与 NaN f16 alpha 判透明 | **PASS** |
-| *release-prep* | `v0.4.1` 版本与文档封装 | `Cargo.toml` / `Cargo.lock`（仅 6 个 workspace crate）/ `installer/windows/rookieview.iss` / `release-notes/v0.4.1.json` / `host_adapters.rs` / `test_generate_latest_json.py` / `CHANGELOG.md` / `README*.md` / `docs/**` | *Pending CI* |
+| `0c1a7cd` | `v0.4.1` 版本与文档封装 | `Cargo.toml` / `Cargo.lock`（仅 6 个 workspace crate）/ `installer/windows/rookieview.iss` / `release-notes/v0.4.1.json` / `host_adapters.rs` / `test_generate_latest_json.py` / `CHANGELOG.md` / `README*.md` / `docs/**` | **PASS** |
+| `1a921cd` | Merge & Tag `v0.4.1` | `--no-ff` 合并 `fix/v0.4.1` 至 `main` 并打 annotated tag `v0.4.1` | **RELEASED** |
 
 ---
 
@@ -63,9 +64,19 @@
 
 ---
 
-## 4. CI / Release 运行与发布产物哈希（发布后回填）
+## 4. CI / Release 运行与发布产物哈希
 
-- **Merge Commit / Tag**：*待推送后回填*
-- **GitHub Actions CI / Release Runs**：*待运行完成后回填*
-- **Published Assets SHA-256**：*待 Release 生成后回填*
+- **Merge Commit / Tag**：`main` @ `1a921cd685d42d450721c368617540959e5f9ac3` / annotated tag `v0.4.1`
+- **GitHub Release**：<https://github.com/CodingRookie98/RookieView/releases/tag/v0.4.1>（`publishedAt: 2026-12-28T13:16:18Z`，`isDraft: false`，`isPrerelease: false`）
+- **CI Run**：[`52299758389`](https://github.com/CodingRookie98/RookieView/actions/runs/52299758389) — `Windows x64`: `success`、`Linux x64`: `success`、`License & Advisory Gate`: `success`
+- **Release Run**：[`52299765638`](https://github.com/CodingRookie98/RookieView/actions/runs/52299765638) — `Windows x64 release artifacts`: `success`、`Linux x64 release tarball`: `success`、`Publish GitHub release and rolling update manifest`: `success`
+- **Rolling `update-manifest`**：`channels.json`（`schema_version: 2`，`stable.version: "0.4.1"`，`generated_at: 2026-12-28T13:16:19Z`）已签名发布且哈希与 `SHA256SUMS.txt` 完全一致。
+
+| 发布产物 | 大小 (Bytes) | SHA-256 |
+| :--- | ---: | :--- |
+| `RookieView-v0.4.1-win-x64-setup.exe` | 13,295,639 | `dd5b664854e63a7e0cd3c3f89e4fa3c97bac5606b27a0d6e2eb308b11adf8815` |
+| `RookieView-v0.4.1-win-x64.zip` | 17,406,396 | `7eac3c48aaa605609b5e4756b93ea1e41caf0f3864bcd2141df5334f6d416147` |
+| `RookieView-v0.4.1-linux-x64.tar.gz` | 21,836,178 | `c44e49a94e79847f66c5f4c11575b46ba0c37830e5c25687a191ded4ef836aaf` |
+| `LibRaw-0.22.3.tar.gz` | 612,705 | `7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c` |
+| `SHA256SUMS.txt` | 386 | `148ab0a1086894247aec79ba75831f287035c2752a123bca1779f90255ddf07b` |
 
