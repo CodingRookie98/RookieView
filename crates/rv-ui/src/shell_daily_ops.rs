@@ -14,8 +14,8 @@ use rv_core::FormatKind;
 
 impl ViewerShell {
     pub(super) fn copy_current_image_to_clipboard(&mut self, cx: &mut Context<Self>) {
-        let captured = match self.capture_primary_full_res() {
-            Ok(captured) => captured,
+        let plan = match self.prepare_primary_capture() {
+            Ok(plan) => plan,
             Err(error) => {
                 let msg = self.translator.t_args(
                     "error-copy-image-failed",
@@ -25,11 +25,49 @@ impl ViewerShell {
                 return;
             }
         };
-        let host = Arc::clone(&self.host);
+        let host = Arc::clone(&plan.host);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let gpu_frame_result = if plan.has_gpu_provider {
+                let probe_image = Arc::clone(&plan.primary_image);
+                let has_transparency = cx
+                    .background_executor()
+                    .spawn(async move { capture::decoded_has_transparency(&probe_image) })
+                    .await;
+                if has_transparency {
+                    Ok(None)
+                } else {
+                    let Ok(gpu_result) =
+                        this.update(cx, |view, _cx| view.capture_primary_gpu_surface(&plan))
+                    else {
+                        return;
+                    };
+                    gpu_result
+                }
+            } else {
+                Ok(None)
+            };
+            let gpu_frame = match gpu_frame_result {
+                Ok(frame) => frame,
+                Err(error) => {
+                    let _ = this.update(cx, |view, cx| {
+                        let msg = view.translator.t_args(
+                            "error-copy-image-failed",
+                            &[("error", FluentValue::from(error))],
+                        );
+                        view.show_ui_toast(msg, cx);
+                    });
+                    return;
+                }
+            };
             let result = cx
                 .background_executor()
                 .spawn(async move {
+                    let captured = match gpu_frame {
+                        Some(frame) => {
+                            capture::bgra_frame_to_rgba8(frame).map_err(|err| err.to_string())?
+                        }
+                        None => plan.render_cpu()?,
+                    };
                     host.copy_image_to_clipboard(captured.width, captured.height, &captured.rgba8)
                 })
                 .await;
@@ -124,8 +162,8 @@ impl ViewerShell {
                 capture::suggest_visible_save_name(&snap),
             )
         };
-        let captured = match self.capture_visible_view(window) {
-            Ok(captured) => captured,
+        let source = match self.prepare_visible_capture(window) {
+            Ok(source) => source,
             Err(error) => {
                 let msg = self.translator.t_args(
                     "error-save-visible-failed",
@@ -145,6 +183,7 @@ impl ViewerShell {
                     let result = cx
                         .background_executor()
                         .spawn(async move {
+                            let captured = source.into_rgba8()?;
                             host_for_save.save_image_rgba8(
                                 &target,
                                 captured.width,

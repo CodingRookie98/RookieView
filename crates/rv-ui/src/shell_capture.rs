@@ -3,10 +3,121 @@
 
 use super::*;
 use crate::capture::{
-    CapturedRgba8, bgra_frame_to_rgba8, capture_primary_frame, compose_visible_cpu,
-    render_primary_cpu_rgba8, surface_effects_from_snapshot, visible_geometry,
+    CapturedRgba8, VisibleGeometry, bgra_frame_to_rgba8, capture_primary_gpu_surface_frame,
+    compose_visible_cpu, render_primary_cpu_rgba8, surface_effects_from_snapshot,
+    validate_capture_budget, visible_geometry,
 };
-use rv_core::{ColorInfo, ColorManagementMode, DecodedImage, ReadingMode};
+use crate::presenter::{SurfaceFrame, SurfaceRenderEffects};
+use rv_core::{
+    ColorInfo, ColorManagementMode, DecodedImage, ImageTransform, ReadingMode, ResampleFilterKind,
+};
+
+/// Trigger-time frozen snapshot for full-resolution primary capture (`Ctrl+C`).
+pub(super) struct PrimaryCapturePlan {
+    pub(super) primary_id: LoadId,
+    pub(super) primary_image: Arc<DecodedImage>,
+    pub(super) transform: ImageTransform,
+    pub(super) resample_filter: ResampleFilterKind,
+    pub(super) effects: SurfaceRenderEffects,
+    pub(super) host: Arc<dyn HostPlatform>,
+    pub(super) transformer: PixelTransformFn,
+    pub(super) has_gpu_provider: bool,
+}
+
+impl PrimaryCapturePlan {
+    /// Execute the full-resolution CPU fallback pipeline (effects, color management, transform).
+    pub(super) fn render_cpu(&self) -> Result<CapturedRgba8, String> {
+        let host = Arc::clone(&self.host);
+        let color_manager = move |pixels: &mut [u8],
+                                  color: &ColorInfo,
+                                  mode: ColorManagementMode,
+                                  monitor: Option<&[u8]>| {
+            host.apply_color_management_rgba8(pixels, color, mode, monitor);
+        };
+        render_primary_cpu_rgba8(
+            &self.primary_image,
+            self.transform,
+            &self.effects,
+            &color_manager,
+            self.transformer,
+        )
+        .map_err(|err| err.to_string())
+    }
+}
+
+/// Trigger-time frozen snapshot for CPU fallback visible-view compositing (`Ctrl+Alt+S`).
+pub(super) struct VisibleCpuCapturePlan {
+    primary_image: Arc<DecodedImage>,
+    secondary_image: Option<Arc<DecodedImage>>,
+    transform: ImageTransform,
+    reading_mode: ReadingMode,
+    effects: SurfaceRenderEffects,
+    geometry: VisibleGeometry,
+    canvas_bg: u32,
+    host: Arc<dyn HostPlatform>,
+    transformer: PixelTransformFn,
+}
+
+impl VisibleCpuCapturePlan {
+    fn render_cpu(self) -> Result<CapturedRgba8, String> {
+        let host = Arc::clone(&self.host);
+        let color_manager = move |pixels: &mut [u8],
+                                  color: &ColorInfo,
+                                  mode: ColorManagementMode,
+                                  monitor: Option<&[u8]>| {
+            host.apply_color_management_rgba8(pixels, color, mode, monitor);
+        };
+        let primary = render_primary_cpu_rgba8(
+            &self.primary_image,
+            self.transform,
+            &self.effects,
+            &color_manager,
+            self.transformer,
+        )
+        .map_err(|err| err.to_string())?;
+        let secondary = match (&self.secondary_image, self.reading_mode) {
+            (Some(image), ReadingMode::DualLtr { .. } | ReadingMode::DualRtl { .. }) => Some(
+                render_primary_cpu_rgba8(
+                    image,
+                    self.transform,
+                    &self.effects,
+                    &color_manager,
+                    self.transformer,
+                )
+                .map_err(|err| err.to_string())?,
+            ),
+            _ => None,
+        };
+        compose_visible_cpu(
+            &primary,
+            secondary.as_ref(),
+            self.reading_mode,
+            self.geometry.zoom,
+            self.geometry.pan_x,
+            self.geometry.pan_y,
+            self.geometry.phys_width,
+            self.geometry.phys_height,
+            self.canvas_bg,
+        )
+        .map_err(|err| err.to_string())
+    }
+}
+
+/// Frozen visible-view capture payload ready for background RGBA8 materialization.
+pub(super) enum VisibleCaptureSource {
+    GpuFrame(SurfaceFrame),
+    CpuFallback(Box<VisibleCpuCapturePlan>),
+}
+
+impl VisibleCaptureSource {
+    /// Materialize tightly packed RGBA8 pixels on a background executor thread.
+    pub(super) fn into_rgba8(self) -> Result<CapturedRgba8, String> {
+        match self {
+            Self::GpuFrame(frame) => bgra_frame_to_rgba8(frame).map_err(|err| err.to_string()),
+            Self::CpuFallback(plan) => plan.render_cpu(),
+        }
+    }
+}
 
 impl ViewerShell {
     pub(super) fn capture_active_primary_image(&self) -> Option<(LoadId, Arc<DecodedImage>)> {
@@ -25,8 +136,8 @@ impl ViewerShell {
         Some((*id, primary))
     }
 
-    /// Capture the full-resolution primary image with effects, color management and transform.
-    pub(super) fn capture_primary_full_res(&mut self) -> Result<CapturedRgba8, String> {
+    /// Freeze trigger-time inputs for asynchronous full-resolution primary capture (`Ctrl+C`).
+    pub(super) fn prepare_primary_capture(&self) -> Result<PrimaryCapturePlan, String> {
         let Some((primary_id, primary_image)) = self.capture_active_primary_image() else {
             return Err("no image is displayed".to_owned());
         };
@@ -44,31 +155,46 @@ impl ViewerShell {
                 surface_effects_from_snapshot(&snap, monitor_icc),
             )
         };
-        let host = Arc::clone(&self.host);
-        let color_manager = move |pixels: &mut [u8],
-                                  color: &ColorInfo,
-                                  mode: ColorManagementMode,
-                                  monitor: Option<&[u8]>| {
-            host.apply_color_management_rgba8(pixels, color, mode, monitor);
-        };
-        capture_primary_frame(
+        validate_capture_budget(primary_image.width, primary_image.height)
+            .map_err(|err| err.to_string())?;
+        let (out_w, out_h) = transform.size_after(primary_image.width, primary_image.height);
+        validate_capture_budget(out_w, out_h).map_err(|err| err.to_string())?;
+        Ok(PrimaryCapturePlan {
             primary_id,
-            &primary_image,
+            primary_image,
             transform,
             resample_filter,
-            &effects,
+            effects,
+            host: Arc::clone(&self.host),
+            transformer: self.media.transformer,
+            has_gpu_provider: self.render.presenter.has_provider(),
+        })
+    }
+
+    /// Run the opaque-only GPU surface readback for a frozen primary capture plan.
+    pub(super) fn capture_primary_gpu_surface(
+        &mut self,
+        plan: &PrimaryCapturePlan,
+    ) -> Result<Option<SurfaceFrame>, String> {
+        capture_primary_gpu_surface_frame(
+            plan.primary_id,
+            &plan.primary_image,
+            plan.transform,
+            plan.resample_filter,
+            &plan.effects,
             &mut self.render.presenter,
-            &color_manager,
-            self.media.transformer,
         )
         .map_err(|err| err.to_string())
     }
 
-    /// Capture the current visible viewport (dual-page, zoom/pan, effects, color management).
-    pub(super) fn capture_visible_view(
+    /// Freeze trigger-time inputs for asynchronous visible-view capture (`Ctrl+Alt+S`).
+    ///
+    /// Offloads BGRA->RGBA8 conversion and all CPU fallback rendering/compositing to the
+    /// background executor while preserving the exact viewport snapshot at trigger time.
+    pub(super) fn prepare_visible_capture(
         &mut self,
         window: &Window,
-    ) -> Result<CapturedRgba8, String> {
+    ) -> Result<VisibleCaptureSource, String> {
         let Some((primary_id, primary_image)) = self.capture_active_primary_image() else {
             return Err("no image is displayed".to_owned());
         };
@@ -113,6 +239,8 @@ impl ViewerShell {
                 palette.canvas_bg,
             )
         };
+        validate_capture_budget(geometry.phys_width, geometry.phys_height)
+            .map_err(|err| err.to_string())?;
         if self.render.presenter.has_provider() {
             let secondary = secondary_image
                 .as_ref()
@@ -139,51 +267,33 @@ impl ViewerShell {
                 .presenter
                 .capture_surface_frame(&request, &effects)
             {
-                Ok(frame) => return bgra_frame_to_rgba8(frame).map_err(|err| err.to_string()),
+                Ok(frame) => return Ok(VisibleCaptureSource::GpuFrame(frame)),
                 Err(err) => {
                     log::warn!("GPU visible capture failed, using CPU fallback: {err}");
                 }
             }
         }
-        let host = Arc::clone(&self.host);
-        let color_manager = move |pixels: &mut [u8],
-                                  color: &ColorInfo,
-                                  mode: ColorManagementMode,
-                                  monitor: Option<&[u8]>| {
-            host.apply_color_management_rgba8(pixels, color, mode, monitor);
-        };
-        let primary = render_primary_cpu_rgba8(
-            &primary_image,
-            transform,
-            &effects,
-            &color_manager,
-            self.media.transformer,
-        )
-        .map_err(|err| err.to_string())?;
-        let secondary = match (&secondary_image, reading_mode) {
-            (Some(image), ReadingMode::DualLtr { .. } | ReadingMode::DualRtl { .. }) => Some(
-                render_primary_cpu_rgba8(
-                    image,
-                    transform,
-                    &effects,
-                    &color_manager,
-                    self.media.transformer,
-                )
-                .map_err(|err| err.to_string())?,
-            ),
-            _ => None,
-        };
-        compose_visible_cpu(
-            &primary,
-            secondary.as_ref(),
+        validate_capture_budget(primary_image.width, primary_image.height)
+            .map_err(|err| err.to_string())?;
+        if matches!(
             reading_mode,
-            geometry.zoom,
-            geometry.pan_x,
-            geometry.pan_y,
-            geometry.phys_width,
-            geometry.phys_height,
-            canvas_bg,
-        )
-        .map_err(|err| err.to_string())
+            ReadingMode::DualLtr { .. } | ReadingMode::DualRtl { .. }
+        ) && let Some(image) = &secondary_image
+        {
+            validate_capture_budget(image.width, image.height).map_err(|err| err.to_string())?;
+        }
+        Ok(VisibleCaptureSource::CpuFallback(Box::new(
+            VisibleCpuCapturePlan {
+                primary_image,
+                secondary_image,
+                transform,
+                reading_mode,
+                effects,
+                geometry,
+                canvas_bg,
+                host: Arc::clone(&self.host),
+                transformer: self.media.transformer,
+            },
+        )))
     }
 }
