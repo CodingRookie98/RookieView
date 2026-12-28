@@ -241,6 +241,15 @@ impl ViewerShell {
         };
         validate_capture_budget(geometry.phys_width, geometry.phys_height)
             .map_err(|err| err.to_string())?;
+        validate_capture_budget(primary_image.width, primary_image.height)
+            .map_err(|err| err.to_string())?;
+        if matches!(
+            reading_mode,
+            ReadingMode::DualLtr { .. } | ReadingMode::DualRtl { .. }
+        ) && let Some(image) = &secondary_image
+        {
+            validate_capture_budget(image.width, image.height).map_err(|err| err.to_string())?;
+        }
         if self.render.presenter.has_provider() {
             let secondary = secondary_image
                 .as_ref()
@@ -272,15 +281,6 @@ impl ViewerShell {
                     log::warn!("GPU visible capture failed, using CPU fallback: {err}");
                 }
             }
-        }
-        validate_capture_budget(primary_image.width, primary_image.height)
-            .map_err(|err| err.to_string())?;
-        if matches!(
-            reading_mode,
-            ReadingMode::DualLtr { .. } | ReadingMode::DualRtl { .. }
-        ) && let Some(image) = &secondary_image
-        {
-            validate_capture_budget(image.width, image.height).map_err(|err| err.to_string())?;
         }
         Ok(VisibleCaptureSource::CpuFallback(Box::new(
             VisibleCpuCapturePlan {

@@ -99,9 +99,6 @@ pub fn render_chrome_layers(
         layers.push(titlebar::render_titlebar(snap, params, cx));
         if !snap.chrome.mini_title {
             layers.push(menubar::render_menubar(snap, ui, params, cx));
-            if let Some(ov_layer) = menubar::render_menu_overflow_menu(snap, ui, params, cx) {
-                layers.push(ov_layer);
-            }
         }
     }
     if let Some(panel_layer) = menubar::render_active_top_panel(snap, ui, tr, palette, cx) {
@@ -142,6 +139,12 @@ pub fn render_chrome_layers(
         if let Some(ov_layer) = hover_bar::render_hover_bar_overflow_menu(snap, ui, params, cx) {
             layers.push(ov_layer);
         }
+    }
+    if top_visible
+        && !snap.chrome.mini_title
+        && let Some(ov_layer) = menubar::render_menu_overflow_menu(snap, ui, params, cx)
+    {
+        layers.push(ov_layer);
     }
     if let Some(menu_layer) = context_menu::render_context_menu(snap, ui, params, cx) {
         layers.push(menu_layer);
@@ -469,9 +472,11 @@ pub(crate) fn compose_shell_root(
     if let Some(anim_bar) = crate::modes::render_animation_bar(snap, palette, cx) {
         root = root.child(anim_bar);
     }
-    if let Some(badge) =
-        crate::modes::render_slideshow_badge(snap, ui.active_top_panel.is_some(), params.translator)
-    {
+    if let Some(badge) = crate::modes::render_slideshow_badge(
+        snap,
+        ui.active_top_panel.is_some() || ui.menu_overflow_open,
+        params.translator,
+    ) {
         root = root.child(badge);
     }
     if let Some(modal) = crate::dialogs::render_active_modal(

@@ -305,7 +305,7 @@ pub(super) fn process_pixels(
         exposure,
         tone_map_operator: effects.tone_map_operator,
     };
-    let mut out = vec![0_u8; expected];
+    let mut out = super::try_alloc_zeroed(expected, 0_u8, "capture output")?;
     if effects.image_filter == ImageFilterKind::None {
         match &image.pixels {
             PixelBuffer::Rgba8(bytes) => {

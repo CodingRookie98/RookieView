@@ -417,3 +417,71 @@ fn overflow_menus_wire_triggers_dismissal_grace_and_hygiene() {
     assert!(SHELL_ACTIONS_SRC.lines().count() <= 700);
     assert!(SHELL_RENDER_SRC.lines().count() <= 700);
 }
+
+#[test]
+fn r1_f1_overflow_menu_z_order_and_slideshow_badge_suppression() {
+    let ov_pos = CHROME_MOD_SRC
+        .find("menubar::render_menu_overflow_menu(")
+        .unwrap_or_else(|| panic!("missing render_menu_overflow_menu call"));
+    for lower in [
+        "osd_and_status::render_update_notice(",
+        "osd_and_status::render_whats_new_banner(",
+        "osd_and_status::render_osd_and_toast(",
+        "hover_bar::render_scrubber(",
+        "hover_bar::render_hover_bar(",
+        "hover_bar::render_hover_bar_overflow_menu(",
+    ] {
+        let lower_pos = CHROME_MOD_SRC
+            .find(lower)
+            .unwrap_or_else(|| panic!("missing {lower}"));
+        assert!(
+            ov_pos > lower_pos,
+            "render_menu_overflow_menu must render above {lower}"
+        );
+    }
+    let ctx_pos = CHROME_MOD_SRC
+        .find("context_menu::render_context_menu(")
+        .unwrap_or_else(|| panic!("missing render_context_menu call"));
+    assert!(
+        ov_pos < ctx_pos,
+        "render_menu_overflow_menu must sit right before render_context_menu"
+    );
+    let guard_window = &CHROME_MOD_SRC[ov_pos.saturating_sub(120)..ov_pos];
+    assert!(guard_window.contains("top_visible"));
+    assert!(guard_window.contains("!snap.chrome.mini_title"));
+    let badge_pos = CHROME_MOD_SRC
+        .find("render_slideshow_badge(")
+        .unwrap_or_else(|| panic!("missing render_slideshow_badge call"));
+    let badge_window = &CHROME_MOD_SRC[badge_pos..CHROME_MOD_SRC.len().min(badge_pos + 160)];
+    assert!(
+        badge_window.contains("ui.active_top_panel.is_some() || ui.menu_overflow_open"),
+        "slideshow badge must hide while menu_overflow_open is true"
+    );
+}
+
+#[test]
+fn r1_f5_menubar_fits_window_min_size_240px_and_hdr_width() {
+    for w in [240.0_f32, 279.0, 289.9] {
+        let vis = visible_menu_items(w);
+        assert!(!vis.zoom, "zoom must fold below 290px (at {w}px)");
+        assert!(!vis.pin, "pin must fold below 290px (at {w}px)");
+        assert_eq!(hidden_menu_items(w).len(), ALL_MENU_ITEMS.len());
+        let est = estimated_menubar_width(w);
+        assert_eq!(est, 187.0, "expected folded menubar width at {w}px");
+        assert!(est <= w, "menubar width {est} exceeds {w}px");
+        let (left, top, width) = menu_overflow_position(w, 180.0, ALL_MENU_ITEMS.len());
+        assert!(left >= 0.0 && left + width <= w + 0.01);
+        assert!((0.0..=180.0).contains(&top));
+    }
+    for w in [290.0_f32, 320.0] {
+        let vis = visible_menu_items(w);
+        assert!(vis.zoom && vis.pin, "zoom+pin stay visible at {w}px");
+        assert_eq!(hidden_menu_items(w).len(), 6);
+        let est = estimated_menubar_width(w);
+        assert_eq!(est, 279.0);
+        assert!(est <= w);
+    }
+    // Reflects MENU_W_HDR bumped from 72.0 to 78.0 while staying comfortably inside 560px.
+    assert_eq!(estimated_menubar_width(560.0), 520.0);
+    assert!(estimated_menubar_width(560.0) <= 560.0);
+}

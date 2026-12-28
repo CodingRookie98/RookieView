@@ -7,6 +7,7 @@ use crate::clipboard_flow::{ClipboardPayload, classify_clipboard_item};
 use crate::dialogs::companions_with_fallback;
 use crate::rename_flow::{RenameDialog, RenameKeyOutcome, apply_rename_key};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 use fluent_bundle::FluentValue;
 use gpui::{AsyncApp, KeyDownEvent, PathPromptOptions, WeakEntity};
@@ -14,6 +15,11 @@ use rv_core::FormatKind;
 
 impl ViewerShell {
     pub(super) fn copy_current_image_to_clipboard(&mut self, cx: &mut Context<Self>) {
+        let copy_gen = self
+            .clipboard_copy_gen
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1);
+        let active_copy_gen = Arc::clone(&self.clipboard_copy_gen);
         let plan = match self.prepare_primary_capture() {
             Ok(plan) => plan,
             Err(error) => {
@@ -36,9 +42,14 @@ impl ViewerShell {
                 if has_transparency {
                     Ok(None)
                 } else {
-                    let Ok(gpu_result) =
-                        this.update(cx, |view, _cx| view.capture_primary_gpu_surface(&plan))
-                    else {
+                    // presenter is !Send inside ViewerShell, so GPU readback stays on the UI
+                    // thread; abort before readback if a newer Ctrl+C superseded this task.
+                    let Ok(Some(gpu_result)) = this.update(cx, |view, _cx| {
+                        if view.clipboard_copy_gen.load(Ordering::Acquire) != copy_gen {
+                            return None;
+                        }
+                        Some(view.capture_primary_gpu_surface(&plan))
+                    }) else {
                         return;
                     };
                     gpu_result
@@ -46,10 +57,16 @@ impl ViewerShell {
             } else {
                 Ok(None)
             };
+            if active_copy_gen.load(Ordering::Acquire) != copy_gen {
+                return;
+            }
             let gpu_frame = match gpu_frame_result {
                 Ok(frame) => frame,
                 Err(error) => {
                     let _ = this.update(cx, |view, cx| {
+                        if view.clipboard_copy_gen.load(Ordering::Acquire) != copy_gen {
+                            return;
+                        }
                         let msg = view.translator.t_args(
                             "error-copy-image-failed",
                             &[("error", FluentValue::from(error))],
@@ -59,21 +76,32 @@ impl ViewerShell {
                     return;
                 }
             };
-            let result = cx
+            let result: Result<bool, String> = cx
                 .background_executor()
                 .spawn(async move {
+                    if active_copy_gen.load(Ordering::Acquire) != copy_gen {
+                        return Ok(false);
+                    }
                     let captured = match gpu_frame {
                         Some(frame) => {
                             capture::bgra_frame_to_rgba8(frame).map_err(|err| err.to_string())?
                         }
                         None => plan.render_cpu()?,
                     };
-                    host.copy_image_to_clipboard(captured.width, captured.height, &captured.rgba8)
+                    if active_copy_gen.load(Ordering::Acquire) != copy_gen {
+                        return Ok(false);
+                    }
+                    host.copy_image_to_clipboard(captured.width, captured.height, &captured.rgba8)?;
+                    Ok(true)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                if view.clipboard_copy_gen.load(Ordering::Acquire) != copy_gen {
+                    return;
+                }
                 let msg = match result {
-                    Ok(()) => view.translator.t("clipboard-image-copied-toast"),
+                    Ok(true) => view.translator.t("clipboard-image-copied-toast"),
+                    Ok(false) => return,
                     Err(error) => view.translator.t_args(
                         "error-copy-image-failed",
                         &[("error", FluentValue::from(error))],

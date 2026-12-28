@@ -557,19 +557,41 @@ where
 
     if let Err(err) = rename_op(&staging, target) {
         // Safe no-clobber rollback: restore src only if nothing raced into src.
-        let _ = rename_op(&staging, src);
+        if let Err(rollback_err) = rename_op(&staging, src) {
+            log::error!(
+                "case-only rename failed ({err}) and rollback from staging {} to {} failed ({rollback_err})",
+                staging.display(),
+                src.display()
+            );
+            return Err(RenameFileError::Io {
+                path: staging.clone(),
+                source: std::io::Error::other(format!(
+                    "rename failed ({err}); rollback to {} also failed ({rollback_err}); original file remains at {}",
+                    src.display(),
+                    staging.display()
+                )),
+            });
+        }
         return Err(err);
     }
     Ok(())
 }
 
 fn rename_same_file_case_only(src: &Path, target: &Path) -> Result<(), RenameFileError> {
-    if rename_no_clobber(src, target).is_ok() {
-        return Ok(());
+    match rename_no_clobber(src, target) {
+        Ok(()) => Ok(()),
+        Err(RenameFileError::Io { path, source })
+            if matches!(
+                source.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotFound
+            ) =>
+        {
+            Err(RenameFileError::Io { path, source })
+        }
+        // Fall back to a two-step no-clobber rename through an unpredictable sibling staging
+        // name for filesystems that reject a direct case-only rename of the same file.
+        Err(_) => rename_via_staging_with(src, target, sibling_staging_path, rename_no_clobber),
     }
-    // Fall back to a two-step no-clobber rename through an unpredictable sibling staging
-    // name for filesystems that reject a direct case-only rename of the same file.
-    rename_via_staging_with(src, target, sibling_staging_path, rename_no_clobber)
 }
 
 #[cfg(target_os = "windows")]
@@ -993,8 +1015,19 @@ mod tests {
             },
         );
         assert!(
-            matches!(err_b, Err(RenameFileError::TargetExists(ref p)) if p == &target_b),
-            "expected step-2 TargetExists: {err_b:?}"
+            matches!(err_b, Err(RenameFileError::Io { ref path, .. }) if path == &staging_b),
+            "expected Io reporting stranded staging path on rollback failure: {err_b:?}"
+        );
+        let msg_b = err_b
+            .as_ref()
+            .err()
+            .map_or_else(String::new, ToString::to_string);
+        let staging_str = staging_b.display().to_string();
+        let target_str = target_b.display().to_string();
+        let src_str = src_b.display().to_string();
+        assert!(
+            msg_b.contains(&staging_str) && msg_b.contains(&target_str) && msg_b.contains(&src_str),
+            "rollback error must surface staging, original target error, and src path: {msg_b}"
         );
         assert_eq!(
             fs::read(&src_b).ok().as_deref(),
@@ -1009,6 +1042,48 @@ mod tests {
         assert_eq!(
             fs::read(&target_b).ok().as_deref(),
             Some(b"target-b".as_slice())
+        );
+
+        // Case C: non-TargetExists step-2 + rollback I/O failures preserve both messages and staging.
+        let fake_src = dir_b.path().join("orig.png");
+        let fake_dst = dir_b.path().join("DEST.PNG");
+        let fake_stage = dir_b.path().join(".rv-rename-double-fail.tmp");
+        let mut call_idx = 0usize;
+        let err_c = rename_via_staging_with(
+            &fake_src,
+            &fake_dst,
+            |_| fake_stage.clone(),
+            |from, to| {
+                call_idx += 1;
+                match call_idx {
+                    1 => Ok(()),
+                    2 => Err(RenameFileError::Io {
+                        path: to.to_path_buf(),
+                        source: std::io::Error::new(
+                            std::io::ErrorKind::PermissionDenied,
+                            "step2-denied",
+                        ),
+                    }),
+                    _ => Err(RenameFileError::Io {
+                        path: from.to_path_buf(),
+                        source: std::io::Error::other("rollback-locked"),
+                    }),
+                }
+            },
+        );
+        let msg_c = err_c
+            .as_ref()
+            .err()
+            .map_or_else(String::new, ToString::to_string);
+        assert!(
+            matches!(err_c, Err(RenameFileError::Io { ref path, .. }) if path == &fake_stage),
+            "expected Io with stranded staging path: {err_c:?}"
+        );
+        assert!(
+            msg_c.contains("step2-denied")
+                && msg_c.contains("rollback-locked")
+                && msg_c.contains(&fake_stage.display().to_string()),
+            "missing diagnostic details in double-failure message: {msg_c}"
         );
     }
 }

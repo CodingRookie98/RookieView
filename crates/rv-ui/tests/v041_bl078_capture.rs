@@ -11,10 +11,10 @@ use rv_core::{
     ResampleFilterKind, ToneMapOperator, half_to_f32,
 };
 use rv_ui::capture::{
-    CapturedRgba8, MAX_CAPTURE_PIXELS, MAX_CAPTURE_RGBA8_BYTES, MAX_FILTER_RING_ROWS,
-    bgra_frame_to_rgba8, capture_filter_ring_rows, capture_primary_frame,
+    CapturedRgba8, MAX_CAPTURE_PIXELS, MAX_CAPTURE_RGBA8_BYTES, MAX_FILTER_RING_BYTES,
+    MAX_FILTER_RING_ROWS, bgra_frame_to_rgba8, capture_filter_ring_rows, capture_primary_frame,
     capture_primary_gpu_surface_frame, compose_visible_cpu, process_decoded_to_rgba8,
-    render_primary_cpu_rgba8, validate_capture_budget,
+    render_primary_cpu_rgba8, validate_capture_budget, validate_filter_ring_budget,
 };
 use rv_ui::presenter::{
     GpuiFramePresenter, SurfaceFrame, SurfaceRenderEffects, SurfaceRenderRequest,
@@ -717,5 +717,97 @@ fn async_capture_offload_and_shell_line_budget_contracts() {
     assert!(
         !shell_capture.contains("decoded_has_transparency"),
         "shell_capture.rs must not run decoded_has_transparency synchronously on UI thread"
+    );
+}
+
+#[test]
+fn r1_f3_f4_f10_generation_guard_fallible_ring_budget_and_nan_alpha() {
+    // F3: monotonic clipboard-copy generation guard prevents stale Ctrl+C overwrites/toasts.
+    let shell_src = include_str!("../src/shell.rs");
+    let shell_daily_ops = include_str!("../src/shell_daily_ops.rs");
+    assert!(shell_src.lines().count() <= 700);
+    assert!(shell_src.contains("clipboard_copy_gen: Arc<AtomicU64>"));
+    assert!(shell_daily_ops.contains("fetch_add(1, Ordering::AcqRel)"));
+    let gen_before_gpu = shell_daily_ops
+        .find("view.clipboard_copy_gen.load(Ordering::Acquire) != copy_gen")
+        .expect("generation guard before GPU capture");
+    let gpu_call = shell_daily_ops
+        .find("view.capture_primary_gpu_surface(&plan)")
+        .expect("GPU capture call");
+    assert!(gen_before_gpu < gpu_call);
+    let copy_call = shell_daily_ops
+        .find("host.copy_image_to_clipboard(")
+        .expect("clipboard copy call");
+    assert!(
+        shell_daily_ops[..copy_call]
+            .contains("active_copy_gen.load(Ordering::Acquire) != copy_gen"),
+        "generation guard must precede host.copy_image_to_clipboard"
+    );
+    let toast_call = shell_daily_ops[copy_call..]
+        .find("view.show_ui_toast(msg, cx)")
+        .map(|off| copy_call + off)
+        .expect("clipboard toast call");
+    assert!(
+        shell_daily_ops[copy_call..toast_call]
+            .contains("view.clipboard_copy_gen.load(Ordering::Acquire) != copy_gen"),
+        "generation guard must precede final clipboard toast"
+    );
+
+    // F4: bounded ring byte budget rejects extreme-aspect-ratio panoramas before allocation.
+    assert_eq!(MAX_FILTER_RING_BYTES, 64 * 1024 * 1024);
+    assert_eq!(
+        validate_filter_ring_budget(10_000_000, ImageFilterKind::None).expect("None needs 0 bytes"),
+        0
+    );
+    assert_eq!(
+        validate_filter_ring_budget(10_000, ImageFilterKind::Soften).expect("10k Soften fits"),
+        10_000 * 3 * 16
+    );
+    assert_eq!(
+        validate_filter_ring_budget(10_000, ImageFilterKind::SoftenAndSharpen)
+            .expect("10k SoftenAndSharpen fits"),
+        10_000 * 5 * 16
+    );
+    for (width, filter) in [
+        (10_000_000_u32, ImageFilterKind::Soften),
+        (10_000_000, ImageFilterKind::SoftenAndSharpen),
+        (50_000_000, ImageFilterKind::SoftenAndSharpen),
+        (u32::MAX, ImageFilterKind::SoftenAndSharpen),
+    ] {
+        let err = validate_filter_ring_budget(width, filter)
+            .expect_err("extreme panorama ring must fail");
+        assert!(
+            matches!(err, ImageError::TooLarge(_)),
+            "expected TooLarge for width={width} filter={filter:?}, got {err:?}"
+        );
+    }
+    let capture_src = include_str!("../src/capture.rs");
+    let capture_filter_src = include_str!("../src/capture_filter.rs");
+    assert!(capture_src.contains("try_reserve_exact"));
+    assert!(capture_src.contains("try_alloc_zeroed"));
+    assert!(capture_filter_src.contains("try_alloc_zeroed"));
+    assert!(!capture_src.contains("slots: vec!["));
+    assert!(!capture_src.contains("let mut canvas = vec!["));
+    assert!(!capture_filter_src.contains("let mut out = vec!["));
+
+    // F10: NaN alpha in Rgba16F takes safe CPU straight-alpha path, and source budgets run before GPU.
+    let nan_rgba16f = DecodedImage {
+        width: 1,
+        height: 1,
+        format: FormatKind::Png,
+        color: ColorInfo::default(),
+        pixels: PixelBuffer::Rgba16F(vec![0x3c00, 0x3c00, 0x3c00, 0x7e00]),
+    };
+    assert!(rv_ui::capture::decoded_has_transparency(&nan_rgba16f));
+    let shell_capture = include_str!("../src/shell_capture.rs");
+    let src_budget_pos = shell_capture
+        .find("validate_capture_budget(primary_image.width, primary_image.height)")
+        .expect("primary image budget validation");
+    let gpu_vis_pos = shell_capture
+        .find(".capture_surface_frame(")
+        .expect("GPU visible capture call");
+    assert!(
+        src_budget_pos < gpu_vis_pos,
+        "primary_image budget check must precede capture_surface_frame"
     );
 }

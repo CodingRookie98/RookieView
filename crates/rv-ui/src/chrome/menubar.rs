@@ -48,8 +48,10 @@ pub fn visible_menu_items(view_w: f32) -> MenuVisibility {
         [false, false, false, true, true, true, true, true]
     } else if view_w >= 400.0 {
         [false, false, false, false, false, true, true, true]
-    } else {
+    } else if view_w >= 290.0 {
         [false, false, true, false, false, false, false, true]
+    } else {
+        [false, false, false, false, false, false, false, false]
     };
     MenuVisibility {
         bookmarks,

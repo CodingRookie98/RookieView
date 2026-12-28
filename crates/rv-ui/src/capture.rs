@@ -26,6 +26,55 @@ pub const MAX_CAPTURE_RGBA8_BYTES: usize = 200_000_000;
 /// Maximum number of float rows retained simultaneously by the streaming capture filter.
 pub const MAX_FILTER_RING_ROWS: usize = 5;
 
+/// Maximum byte budget permitted for the rolling float filter ring buffer (64 MiB).
+pub const MAX_FILTER_RING_BYTES: usize = 64 * 1024 * 1024;
+
+pub(crate) fn try_alloc_zeroed<T: Copy>(
+    len: usize,
+    zero: T,
+    label: &str,
+) -> Result<Vec<T>, ImageError> {
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(len).map_err(|err| {
+        ImageError::TooLarge(format!(
+            "failed to allocate {label} ({len} elements): {err}"
+        ))
+    })?;
+    buf.resize(len, zero);
+    Ok(buf)
+}
+
+/// Validate that the rolling filter ring buffer for `width` and `filter` fits [`MAX_FILTER_RING_BYTES`].
+///
+/// # Errors
+///
+/// Returns [`ImageError::TooLarge`] on arithmetic overflow or when the ring exceeds 64 MiB.
+pub fn validate_filter_ring_budget(
+    width: u32,
+    filter: ImageFilterKind,
+) -> Result<usize, ImageError> {
+    let ring_rows = capture_filter_ring_rows(filter);
+    if ring_rows == 0 {
+        return Ok(0);
+    }
+    let elems = (width as usize).checked_mul(ring_rows).ok_or_else(|| {
+        ImageError::TooLarge(format!("capture filter ring overflow for width {width}"))
+    })?;
+    let bytes = elems
+        .checked_mul(std::mem::size_of::<[f32; 4]>())
+        .ok_or_else(|| {
+            ImageError::TooLarge(format!(
+                "capture filter ring byte overflow for width {width}"
+            ))
+        })?;
+    if bytes > MAX_FILTER_RING_BYTES {
+        return Err(ImageError::TooLarge(format!(
+            "capture filter ring {bytes} bytes exceeds budget {MAX_FILTER_RING_BYTES} for width {width}"
+        )));
+    }
+    Ok(bytes)
+}
+
 /// Owned RGBA8 capture frame ready for clipboard export or atomic save.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapturedRgba8 {
@@ -145,11 +194,10 @@ pub fn decoded_has_transparency(image: &DecodedImage) -> bool {
             .0
             .iter()
             .any(|pixel| pixel[3] < u8::MAX),
-        PixelBuffer::Rgba16F(words) => words
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|pixel| half_to_f32(pixel[3]) < 1.0),
+        PixelBuffer::Rgba16F(words) => words.as_chunks::<4>().0.iter().any(|pixel| {
+            let alpha = half_to_f32(pixel[3]);
+            !alpha.is_finite() || alpha < 1.0
+        }),
     }
 }
 
@@ -267,10 +315,22 @@ impl RollingRowRing {
         let len = width.checked_mul(ring_rows).ok_or_else(|| {
             ImageError::TooLarge(format!("capture filter ring overflow for width {width}"))
         })?;
+        let bytes = len
+            .checked_mul(std::mem::size_of::<[f32; 4]>())
+            .ok_or_else(|| {
+                ImageError::TooLarge(format!(
+                    "capture filter ring byte overflow for width {width}"
+                ))
+            })?;
+        if bytes > MAX_FILTER_RING_BYTES {
+            return Err(ImageError::TooLarge(format!(
+                "capture filter ring {bytes} bytes exceeds budget {MAX_FILTER_RING_BYTES} for width {width}"
+            )));
+        }
         Ok(Self {
             width,
             ring_rows,
-            slots: vec![[0.0_f32; 4]; len],
+            slots: try_alloc_zeroed(len, [0.0_f32; 4], "capture filter ring")?,
         })
     }
 
@@ -311,6 +371,7 @@ where
     C: Fn(&mut [u8], &ColorInfo, ColorManagementMode, Option<&[u8]>),
 {
     let expected = validate_capture_budget(image.width, image.height)?;
+    validate_filter_ring_budget(image.width, effects.image_filter)?;
     let identity = effects.image_filter == ImageFilterKind::None
         && effects.adjustments.is_identity()
         && !image.color.is_hdr;
@@ -323,7 +384,14 @@ where
                 bytes.len()
             )));
         }
-        bytes.to_vec()
+        let mut copy = Vec::new();
+        copy.try_reserve_exact(expected).map_err(|err| {
+            ImageError::TooLarge(format!(
+                "failed to allocate capture copy ({expected} bytes): {err}"
+            ))
+        })?;
+        copy.extend_from_slice(bytes);
+        copy
     } else {
         capture_filter::process_pixels(image, effects)?
     };
@@ -503,7 +571,7 @@ pub fn compose_visible_cpu(
         (canvas_bg & 0xff) as u8,
         255,
     ];
-    let mut canvas = vec![0_u8; canvas_len];
+    let mut canvas = try_alloc_zeroed(canvas_len, 0_u8, "visible capture canvas")?;
     for pixel in canvas.as_chunks_mut::<4>().0 {
         pixel.copy_from_slice(&background);
     }

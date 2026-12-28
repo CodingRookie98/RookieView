@@ -33,7 +33,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::time::Instant;
 
 use gpui::{
@@ -171,6 +171,7 @@ pub struct ViewerShell {
     update: UpdateCoordinator,
     pointer: PointerInteraction,
     file_op_generation: u64,
+    pub(super) clipboard_copy_gen: Arc<AtomicU64>,
     file_navigator_modal: Option<Entity<FileNavigatorView>>,
     settings_modal: Option<Entity<SettingsModalView>>,
     meta_info_modal: Option<Entity<MetaInfoModalView>>,
@@ -271,6 +272,7 @@ impl ViewerShell {
             update: UpdateCoordinator::default(),
             pointer: PointerInteraction::default(),
             file_op_generation: 0,
+            clipboard_copy_gen: Arc::new(AtomicU64::new(0)),
             file_navigator_modal: None,
             settings_modal: None,
             meta_info_modal: None,
