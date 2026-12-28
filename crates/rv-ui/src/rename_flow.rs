@@ -232,6 +232,25 @@ impl RenameDialog {
     pub fn can_confirm(&self) -> bool {
         self.is_valid() && !self.is_unchanged()
     }
+
+    /// Whether the current candidate changes the extension relative to the original filename.
+    pub fn extension_changed(&self) -> bool {
+        rename_extension_changed(&self.original_name, &self.new_name())
+    }
+}
+
+/// Return whether `proposed` changes the file extension relative to `original`.
+///
+/// ASCII extension comparison is case-insensitive so case-only renames such as
+/// `photo.jpg` -> `Photo.JPG` do not trigger a spurious format-mismatch warning.
+pub fn rename_extension_changed(original: &str, proposed: &str) -> bool {
+    let orig_ext = Path::new(original).extension().and_then(|ext| ext.to_str());
+    let next_ext = Path::new(proposed).extension().and_then(|ext| ext.to_str());
+    match (orig_ext, next_ext) {
+        (None, None) => false,
+        (Some(a), Some(b)) => !a.eq_ignore_ascii_case(b),
+        _ => true,
+    }
 }
 
 /// Result of routing one key event into an open rename dialog.

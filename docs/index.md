@@ -1,13 +1,13 @@
 # RookieView 文档总入口
 
-> 当前版本：最新已发布 **v0.4.0**（MINOR 功能版本：日常文件操作 / 剪贴板 / 幻灯片完整版，tag `v0.4.0` @ `4af29c1`；见 [验收记录](project/acceptance-v0.4.0.md)）；下一功能阶段 **v0.5.0**（原生 HDR10/PQ 上屏与色彩闭环）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
+> 当前版本：**v0.4.1**（PATCH 维护补丁：`BL-078` / `BL-079` / `BL-080`；见 [验收记录](project/acceptance-v0.4.1.md)，*发版收口中*；上一 MINOR 为 **v0.4.0**，tag `v0.4.0` @ `4af29c1`）；下一功能阶段 **v0.5.0**（原生 HDR10/PQ 上屏与色彩闭环）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
 >
 > **文档许可与适用范围**：本项目原创文档（`docs/guides/`、`docs/project/`、`docs/analysis/` 等）采用 **[CC-BY-4.0](LICENSE-CC-BY-4.0)** 许可；`docs/reference/` 中引用的外部资料、第三方摘要与事实记录保留各自原始权属与许可；`docs/project/evidence/` 中的脚本代码随仓库遵循 `GPL-3.0-only`。
 
 ## 用户与贡献者
 
 - [安装、目录布局与卸载指南](guides/installation-and-data.md)
-- [v0.4.0 验收记录](project/acceptance-v0.4.0.md) · [v0.3.2 验收记录](project/acceptance-v0.3.2.md) · [v0.3.1 验收记录](project/acceptance-v0.3.1.md) · [v0.3.0 验收记录](project/acceptance-v0.3.0.md) · [v0.2.3 验收记录](project/acceptance-v0.2.3.md) · [v0.2.2 验收记录](project/acceptance-v0.2.2.md) · [v0.2.1 验收记录](project/acceptance-v0.2.1.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md)
+- [v0.4.1 验收记录](project/acceptance-v0.4.1.md) · [v0.4.0 验收记录](project/acceptance-v0.4.0.md) · [v0.3.2 验收记录](project/acceptance-v0.3.2.md) · [v0.3.1 验收记录](project/acceptance-v0.3.1.md) · [v0.3.0 验收记录](project/acceptance-v0.3.0.md) · [v0.2.3 验收记录](project/acceptance-v0.2.3.md) · [v0.2.2 验收记录](project/acceptance-v0.2.2.md) · [v0.2.1 验收记录](project/acceptance-v0.2.1.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md)
 - [更新日志](../CHANGELOG.md) · [贡献与反馈指引](../CONTRIBUTING.md) · [安全问题](../SECURITY.md)
 - [项目 README](../README.md) · [简体中文 README](../README.zh-CN.md)
 

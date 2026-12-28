@@ -5,14 +5,75 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rv_core::{
-    ColorEffect, ColorInfo, ColorManagementMode, DecodedImage, ImageAdjustments, ImageError,
-    ImageFilterKind, ImageTransform, PixelBuffer, ReadingMode, ToneMapOperator, TransferFunction,
-    ViewSnapshot, half_to_f32,
+    ColorInfo, ColorManagementMode, DecodedImage, ImageError, ImageFilterKind, ImageTransform,
+    PixelBuffer, ReadingMode, TransferFunction, ViewSnapshot, half_to_f32,
 };
+
+#[path = "capture_filter.rs"]
+mod capture_filter;
 
 use crate::presenter::{SurfaceFrame, SurfaceRenderEffects};
 
 pub use crate::capture_primary::capture_primary_frame;
+pub use crate::capture_primary::capture_primary_gpu_surface_frame;
+
+/// Maximum pixel count permitted for a single capture frame (aligned with `rv-core` 50 MP limit).
+pub const MAX_CAPTURE_PIXELS: u64 = 50_000_000;
+
+/// Maximum tightly packed RGBA8 byte size permitted for a single capture frame (`50_000_000 * 4`).
+pub const MAX_CAPTURE_RGBA8_BYTES: usize = 200_000_000;
+
+/// Maximum number of float rows retained simultaneously by the streaming capture filter.
+pub const MAX_FILTER_RING_ROWS: usize = 5;
+
+/// Maximum byte budget permitted for the rolling float filter ring buffer (64 MiB).
+pub const MAX_FILTER_RING_BYTES: usize = 64 * 1024 * 1024;
+
+pub(crate) fn try_alloc_zeroed<T: Copy>(
+    len: usize,
+    zero: T,
+    label: &str,
+) -> Result<Vec<T>, ImageError> {
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(len).map_err(|err| {
+        ImageError::TooLarge(format!(
+            "failed to allocate {label} ({len} elements): {err}"
+        ))
+    })?;
+    buf.resize(len, zero);
+    Ok(buf)
+}
+
+/// Validate that the rolling filter ring buffer for `width` and `filter` fits [`MAX_FILTER_RING_BYTES`].
+///
+/// # Errors
+///
+/// Returns [`ImageError::TooLarge`] on arithmetic overflow or when the ring exceeds 64 MiB.
+pub fn validate_filter_ring_budget(
+    width: u32,
+    filter: ImageFilterKind,
+) -> Result<usize, ImageError> {
+    let ring_rows = capture_filter_ring_rows(filter);
+    if ring_rows == 0 {
+        return Ok(0);
+    }
+    let elems = (width as usize).checked_mul(ring_rows).ok_or_else(|| {
+        ImageError::TooLarge(format!("capture filter ring overflow for width {width}"))
+    })?;
+    let bytes = elems
+        .checked_mul(std::mem::size_of::<[f32; 4]>())
+        .ok_or_else(|| {
+            ImageError::TooLarge(format!(
+                "capture filter ring byte overflow for width {width}"
+            ))
+        })?;
+    if bytes > MAX_FILTER_RING_BYTES {
+        return Err(ImageError::TooLarge(format!(
+            "capture filter ring {bytes} bytes exceeds budget {MAX_FILTER_RING_BYTES} for width {width}"
+        )));
+    }
+    Ok(bytes)
+}
 
 /// Owned RGBA8 capture frame ready for clipboard export or atomic save.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,14 +92,9 @@ impl CapturedRgba8 {
     /// # Errors
     ///
     /// Returns [`ImageError::Decode`] for zero dimensions or a mismatched buffer length and
-    /// [`ImageError::TooLarge`] when the byte count overflows.
+    /// [`ImageError::TooLarge`] when dimensions exceed the capture memory budget or overflow.
     pub fn from_parts(width: u32, height: u32, rgba8: Vec<u8>) -> Result<Self, ImageError> {
-        if width == 0 || height == 0 {
-            return Err(ImageError::Decode(format!(
-                "invalid capture dimensions: {width}x{height}"
-            )));
-        }
-        let expected = expected_rgba_len(width, height)?;
+        let expected = validate_capture_budget(width, height)?;
         if rgba8.len() != expected {
             return Err(ImageError::Decode(format!(
                 "invalid RGBA8 capture length for {width}x{height}: expected {expected} bytes, got {}",
@@ -78,12 +134,53 @@ pub struct VisibleGeometry {
     pub pan_y: f32,
 }
 
-fn expected_rgba_len(width: u32, height: u32) -> Result<usize, ImageError> {
-    u64::from(width)
+/// Validate non-zero dimensions and enforce the explicit capture memory budget before allocation.
+///
+/// Rejects zero dimensions with [`ImageError::Decode`] and frames exceeding [`MAX_CAPTURE_PIXELS`]
+/// (`50_000_000` pixels) or [`MAX_CAPTURE_RGBA8_BYTES`] (`200_000_000` RGBA8 bytes) with
+/// [`ImageError::TooLarge`].
+///
+/// # Errors
+///
+/// Returns [`ImageError::Decode`] for zero dimensions and [`ImageError::TooLarge`] when the frame
+/// overflows or exceeds the capture budget.
+pub fn validate_capture_budget(width: u32, height: u32) -> Result<usize, ImageError> {
+    if width == 0 || height == 0 {
+        return Err(ImageError::Decode(format!(
+            "invalid capture dimensions: {width}x{height}"
+        )));
+    }
+    let pixels = u64::from(width)
         .checked_mul(u64::from(height))
-        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(|| {
+            ImageError::TooLarge(format!("capture dimensions overflow: {width}x{height}"))
+        })?;
+    if pixels > MAX_CAPTURE_PIXELS {
+        return Err(ImageError::TooLarge(format!(
+            "capture dimensions {width}x{height} = {pixels} pixels exceed the \
+             {MAX_CAPTURE_PIXELS}-pixel limit ({MAX_CAPTURE_RGBA8_BYTES} RGBA8 bytes)"
+        )));
+    }
+    pixels
+        .checked_mul(4)
         .and_then(|bytes| usize::try_from(bytes).ok())
-        .ok_or_else(|| ImageError::TooLarge(format!("RGBA8 dimensions overflow: {width}x{height}")))
+        .filter(|&bytes| bytes <= MAX_CAPTURE_RGBA8_BYTES)
+        .ok_or_else(|| {
+            ImageError::TooLarge(format!(
+                "capture buffer for {width}x{height} exceeds the \
+                 {MAX_CAPTURE_RGBA8_BYTES}-byte capture budget"
+            ))
+        })
+}
+
+/// Number of rolling `[f32; 4]` scratch rows needed for `filter` (`0` for `None`, `3` for
+/// `Soften`, `5` for `SoftenAndSharpen`).
+pub const fn capture_filter_ring_rows(filter: ImageFilterKind) -> usize {
+    match filter {
+        ImageFilterKind::None => 0,
+        ImageFilterKind::Soften => 3,
+        ImageFilterKind::SoftenAndSharpen => 5,
+    }
 }
 
 /// Whether any pixel in `image` has alpha below full opacity.
@@ -97,11 +194,10 @@ pub fn decoded_has_transparency(image: &DecodedImage) -> bool {
             .0
             .iter()
             .any(|pixel| pixel[3] < u8::MAX),
-        PixelBuffer::Rgba16F(words) => words
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .any(|pixel| half_to_f32(pixel[3]) < 1.0),
+        PixelBuffer::Rgba16F(words) => words.as_chunks::<4>().0.iter().any(|pixel| {
+            let alpha = half_to_f32(pixel[3]);
+            !alpha.is_finite() || alpha < 1.0
+        }),
     }
 }
 
@@ -185,10 +281,10 @@ pub fn visible_prompt_directory(snap: &ViewSnapshot<'_>) -> PathBuf {
 /// # Errors
 ///
 /// Returns [`ImageError::Decode`] for zero dimensions or invalid buffer length and
-/// [`ImageError::TooLarge`] on overflow.
+/// [`ImageError::TooLarge`] when dimensions exceed the capture budget or overflow.
 pub fn bgra_frame_to_rgba8(frame: SurfaceFrame) -> Result<CapturedRgba8, ImageError> {
-    let expected = expected_rgba_len(frame.width, frame.height)?;
-    if frame.width == 0 || frame.height == 0 || frame.bgra8.len() != expected {
+    let expected = validate_capture_budget(frame.width, frame.height)?;
+    if frame.bgra8.len() != expected {
         return Err(ImageError::Decode(format!(
             "invalid BGRA8 frame for {}x{}: expected {expected} bytes, got {}",
             frame.width,
@@ -206,227 +302,55 @@ pub fn bgra_frame_to_rgba8(frame: SurfaceFrame) -> Result<CapturedRgba8, ImageEr
     })
 }
 
-fn srgb_to_linear(channel: f32) -> f32 {
-    let x = channel.max(0.0);
-    if x <= 0.04045 {
-        x / 12.92
-    } else {
-        ((x + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-fn srgb_oetf(channel: f32) -> f32 {
-    let x = channel.clamp(0.0, 1.0);
-    if x <= 0.003_130_8 {
-        12.92 * x
-    } else {
-        1.055 * x.powf(1.0 / 2.4) - 0.055
-    }
-}
-
-fn bt2408_channel(channel: f32) -> f32 {
-    let value = channel.max(0.0);
-    if value <= 0.75 {
-        value
-    } else {
-        0.75 + 0.25 * (1.0 - (-(value - 0.75) / 0.75).exp())
-    }
-}
-
-fn tone_map_rgb(rgb: [f32; 3], operator: ToneMapOperator) -> [f32; 3] {
-    match operator {
-        ToneMapOperator::Reinhard => rgb.map(|channel| {
-            let value = channel.max(0.0);
-            value / (1.0 + value)
-        }),
-        ToneMapOperator::Clip => rgb.map(|channel| channel.clamp(0.0, 1.0)),
-        ToneMapOperator::Bt2408 => rgb.map(bt2408_channel),
-    }
-}
-
-fn apply_adjustments(rgb: [f32; 3], adjustments: ImageAdjustments) -> [f32; 3] {
-    let brightness = adjustments.brightness / 100.0;
-    let contrast = adjustments.contrast / 100.0;
-    let saturation = adjustments.saturation / 100.0;
-    let gamma = adjustments.gamma.max(0.2);
-    let mut out = rgb.map(|value| value.max(0.0) + brightness);
-    out = out.map(|value| (value - 0.5) * (1.0 + contrast) + 0.5);
-    let luma = 0.2126 * out[0].max(0.0) + 0.7152 * out[1].max(0.0) + 0.0722 * out[2].max(0.0);
-    let saturation_factor = 1.0 + saturation;
-    out = out.map(|value| luma + (value - luma) * saturation_factor);
-    out = out.map(|value| value.max(0.0).powf(1.0 / gamma));
-    if adjustments.invert {
-        out = out.map(|value| 1.0 - value);
-    }
-    match adjustments.color_effect {
-        ColorEffect::Normal => {}
-        ColorEffect::Grayscale => {
-            let y = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
-            out = [y, y, y];
-        }
-        ColorEffect::Sepia => {
-            let [r, g, b] = out;
-            out = [
-                0.393 * r + 0.769 * g + 0.189 * b,
-                0.349 * r + 0.686 * g + 0.168 * b,
-                0.272 * r + 0.534 * g + 0.131 * b,
-            ];
-        }
-    }
-    out
-}
-
-fn filter_pixels(
-    pixels: &[[f32; 4]],
+/// Bounded rolling row ring buffer (`<= 5` rows) for streaming spatial convolution.
+struct RollingRowRing {
     width: usize,
-    height: usize,
-    filter: ImageFilterKind,
-) -> Vec<[f32; 4]> {
-    if filter == ImageFilterKind::None || width == 0 || height == 0 {
-        return pixels.to_vec();
-    }
-    let max_x = width as i32 - 1;
-    let max_y = height as i32 - 1;
-    let sample = |x: i32, y: i32| -> [f32; 4] {
-        let cx = x.clamp(0, max_x) as usize;
-        let cy = y.clamp(0, max_y) as usize;
-        pixels[cy * width + cx]
-    };
-    let binomial = [1.0_f32, 4.0, 6.0, 4.0, 1.0];
-    let mut out = vec![[0.0_f32; 4]; pixels.len()];
-    for y in 0..height {
-        for x in 0..width {
-            let center = pixels[y * width + x];
-            let mut soft = [0.0_f32; 3];
-            for dy in -1_i32..=1 {
-                for dx in -1_i32..=1 {
-                    let weight = match (dx.abs(), dy.abs()) {
-                        (0, 0) => 4.0,
-                        (1, 0) | (0, 1) => 2.0,
-                        _ => 1.0,
-                    };
-                    let neighbor = sample(x as i32 + dx, y as i32 + dy);
-                    for channel in 0..3 {
-                        soft[channel] += neighbor[channel] * weight;
-                    }
-                }
-            }
-            for channel in &mut soft {
-                *channel = (*channel / 16.0).max(0.0);
-            }
-            if filter == ImageFilterKind::Soften {
-                out[y * width + x] = [soft[0], soft[1], soft[2], center[3]];
-                continue;
-            }
-            let mut wide = [0.0_f32; 3];
-            for dy in -2_i32..=2 {
-                for dx in -2_i32..=2 {
-                    let weight = binomial[(dx + 2) as usize] * binomial[(dy + 2) as usize];
-                    let neighbor = sample(x as i32 + dx, y as i32 + dy);
-                    for channel in 0..3 {
-                        wide[channel] += neighbor[channel] * weight;
-                    }
-                }
-            }
-            let mut sharp = [0.0_f32; 3];
-            for channel in 0..3 {
-                let blurred = (wide[channel] / 256.0).max(0.0);
-                sharp[channel] = (soft[channel] + 0.5 * (soft[channel] - blurred)).max(0.0);
-            }
-            out[y * width + x] = [sharp[0], sharp[1], sharp[2], center[3]];
-        }
-    }
-    out
+    ring_rows: usize,
+    slots: Vec<[f32; 4]>,
 }
 
-fn quantize_channel(value: f32) -> u8 {
-    (value.clamp(0.0, 1.0) * 255.0).round() as u8
-}
+impl RollingRowRing {
+    fn new(width: usize, ring_rows: usize) -> Result<Self, ImageError> {
+        debug_assert!(ring_rows > 0 && ring_rows <= MAX_FILTER_RING_ROWS);
+        let len = width.checked_mul(ring_rows).ok_or_else(|| {
+            ImageError::TooLarge(format!("capture filter ring overflow for width {width}"))
+        })?;
+        let bytes = len
+            .checked_mul(std::mem::size_of::<[f32; 4]>())
+            .ok_or_else(|| {
+                ImageError::TooLarge(format!(
+                    "capture filter ring byte overflow for width {width}"
+                ))
+            })?;
+        if bytes > MAX_FILTER_RING_BYTES {
+            return Err(ImageError::TooLarge(format!(
+                "capture filter ring {bytes} bytes exceeds budget {MAX_FILTER_RING_BYTES} for width {width}"
+            )));
+        }
+        Ok(Self {
+            width,
+            ring_rows,
+            slots: try_alloc_zeroed(len, [0.0_f32; 4], "capture filter ring")?,
+        })
+    }
 
-fn process_pixels(
-    image: &DecodedImage,
-    effects: &SurfaceRenderEffects,
-) -> Result<Vec<u8>, ImageError> {
-    let width = usize::try_from(image.width)
-        .map_err(|_| ImageError::TooLarge(format!("invalid width {}", image.width)))?;
-    let height = usize::try_from(image.height)
-        .map_err(|_| ImageError::TooLarge(format!("invalid height {}", image.height)))?;
-    let expected = expected_rgba_len(image.width, image.height)?;
-    let is_float = match &image.pixels {
-        PixelBuffer::Rgba8(bytes) => {
-            if bytes.len() != expected {
-                return Err(ImageError::Decode(format!(
-                    "invalid RGBA8 buffer length for {}x{}: expected {expected} bytes, got {}",
-                    image.width,
-                    image.height,
-                    bytes.len()
-                )));
-            }
-            false
-        }
-        PixelBuffer::Rgba16F(words) => {
-            if words.len() != expected {
-                return Err(ImageError::Decode(format!(
-                    "invalid RGBA16F buffer length for {}x{}: expected {expected} elements, got {}",
-                    image.width,
-                    image.height,
-                    words.len()
-                )));
-            }
-            true
-        }
-    };
-    let mut pixels: Vec<[f32; 4]> = match &image.pixels {
-        PixelBuffer::Rgba8(bytes) => bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|pixel| {
-                [
-                    f32::from(pixel[0]) / 255.0,
-                    f32::from(pixel[1]) / 255.0,
-                    f32::from(pixel[2]) / 255.0,
-                    f32::from(pixel[3]) / 255.0,
-                ]
-            })
-            .collect(),
-        PixelBuffer::Rgba16F(words) => words
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|pixel| {
-                [
-                    half_to_f32(pixel[0]),
-                    half_to_f32(pixel[1]),
-                    half_to_f32(pixel[2]),
-                    half_to_f32(pixel[3]),
-                ]
-            })
-            .collect(),
-    };
-    if effects.image_filter != ImageFilterKind::None {
-        pixels = filter_pixels(&pixels, width, height, effects.image_filter);
+    fn load_row(&mut self, pixels: &PixelBuffer, src_y: usize) {
+        let slot = src_y % self.ring_rows;
+        let start = slot * self.width;
+        capture_filter::decode_source_row(
+            pixels,
+            src_y,
+            self.width,
+            &mut self.slots[start..start + self.width],
+        );
     }
-    let adjustments = effects.adjustments.clamped();
-    let exposure = 2.0_f32.powf(adjustments.exposure_ev);
-    let mut out = vec![0_u8; expected];
-    for (index, pixel) in pixels.iter().enumerate() {
-        let mut rgb = [pixel[0], pixel[1], pixel[2]];
-        if !is_float {
-            rgb = rgb.map(srgb_to_linear);
-        }
-        rgb = apply_adjustments(rgb, adjustments);
-        rgb = rgb.map(|value| value * exposure);
-        if image.color.is_hdr {
-            rgb = tone_map_rgb(rgb, effects.tone_map_operator);
-        }
-        let offset = index * 4;
-        out[offset] = quantize_channel(srgb_oetf(rgb[0]));
-        out[offset + 1] = quantize_channel(srgb_oetf(rgb[1]));
-        out[offset + 2] = quantize_channel(srgb_oetf(rgb[2]));
-        out[offset + 3] = quantize_channel(pixel[3]);
+
+    #[inline]
+    fn row(&self, src_y: usize) -> &[[f32; 4]] {
+        let slot = src_y % self.ring_rows;
+        let start = slot * self.width;
+        &self.slots[start..start + self.width]
     }
-    Ok(out)
 }
 
 /// Process a decoded image through the CPU fallback effects pipeline and color management.
@@ -446,7 +370,8 @@ pub fn process_decoded_to_rgba8<C>(
 where
     C: Fn(&mut [u8], &ColorInfo, ColorManagementMode, Option<&[u8]>),
 {
-    let expected = expected_rgba_len(image.width, image.height)?;
+    let expected = validate_capture_budget(image.width, image.height)?;
+    validate_filter_ring_budget(image.width, effects.image_filter)?;
     let identity = effects.image_filter == ImageFilterKind::None
         && effects.adjustments.is_identity()
         && !image.color.is_hdr;
@@ -459,9 +384,16 @@ where
                 bytes.len()
             )));
         }
-        bytes.to_vec()
+        let mut copy = Vec::new();
+        copy.try_reserve_exact(expected).map_err(|err| {
+            ImageError::TooLarge(format!(
+                "failed to allocate capture copy ({expected} bytes): {err}"
+            ))
+        })?;
+        copy.extend_from_slice(bytes);
+        copy
     } else {
-        process_pixels(image, effects)?
+        capture_filter::process_pixels(image, effects)?
     };
     let effective_color = if image.as_rgba16f().is_some() {
         ColorInfo {
@@ -586,7 +518,7 @@ fn draw_page(canvas: &mut [u8], canvas_w: usize, canvas_h: usize, placement: &Pa
             for channel in 0..3 {
                 let destination = f32::from(canvas[offset + channel]);
                 let blended = src[channel] * alpha + destination * (1.0 - alpha);
-                canvas[offset + channel] = quantize_channel(blended / 255.0);
+                canvas[offset + channel] = capture_filter::quantize_channel(blended / 255.0);
             }
             canvas[offset + 3] = 255;
         }
@@ -616,15 +548,10 @@ pub fn compose_visible_cpu(
     phys_height: u32,
     canvas_bg: u32,
 ) -> Result<CapturedRgba8, ImageError> {
-    let canvas_len = expected_rgba_len(phys_width, phys_height)?;
-    if phys_width == 0 || phys_height == 0 {
-        return Err(ImageError::Decode(format!(
-            "invalid visible capture dimensions: {phys_width}x{phys_height}"
-        )));
-    }
+    let canvas_len = validate_capture_budget(phys_width, phys_height)?;
     for page in [Some(primary), secondary].into_iter().flatten() {
-        let page_len = expected_rgba_len(page.width, page.height)?;
-        if page.width == 0 || page.height == 0 || page.rgba8.len() != page_len {
+        let page_len = validate_capture_budget(page.width, page.height)?;
+        if page.rgba8.len() != page_len {
             return Err(ImageError::Decode(format!(
                 "invalid page buffer for {}x{}",
                 page.width, page.height
@@ -644,7 +571,7 @@ pub fn compose_visible_cpu(
         (canvas_bg & 0xff) as u8,
         255,
     ];
-    let mut canvas = vec![0_u8; canvas_len];
+    let mut canvas = try_alloc_zeroed(canvas_len, 0_u8, "visible capture canvas")?;
     for pixel in canvas.as_chunks_mut::<4>().0 {
         pixel.copy_from_slice(&background);
     }

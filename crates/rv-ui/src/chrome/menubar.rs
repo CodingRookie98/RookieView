@@ -6,10 +6,16 @@ use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb};
 use rv_core::{Command, OverlayState, SlideshowTransition, SortOrder, ViewSnapshot};
 
+pub(super) use super::menubar_overflow::render_menu_overflow_menu;
+pub use super::menubar_overflow::{
+    MenuOverflowItem, estimated_menubar_width, hidden_menu_items, menu_overflow_position,
+};
 use super::panel_image;
 use super::panel_zoom;
 use super::titlebar::TITLEBAR_HEIGHT;
-use super::{ChromeFrameParams, action_button, icon_action_button};
+use super::{
+    ChromeFrameParams, action_button, icon_action_button, stop_mouse_down, with_active_dot,
+};
 use crate::i18n::Translator;
 use crate::icons::UiIcon;
 use crate::shell::ViewerShell;
@@ -34,61 +40,28 @@ pub struct MenuVisibility {
 
 /// Compute which right-group menubar items remain visible at `view_w` without wrapping.
 pub fn visible_menu_items(view_w: f32) -> MenuVisibility {
-    if view_w >= 900.0 {
-        MenuVisibility {
-            bookmarks: true,
-            group: true,
-            zoom: true,
-            hdr: true,
-            image: true,
-            slideshow: true,
-            copy_to: true,
-            pin: true,
-        }
+    let [bookmarks, group, zoom, hdr, image, slideshow, copy_to, pin] = if view_w >= 900.0 {
+        [true, true, true, true, true, true, true, true]
     } else if view_w >= 720.0 {
-        MenuVisibility {
-            bookmarks: false,
-            group: true,
-            zoom: true,
-            hdr: true,
-            image: true,
-            slideshow: true,
-            copy_to: true,
-            pin: true,
-        }
+        [false, true, true, true, true, true, true, true]
     } else if view_w >= 560.0 {
-        MenuVisibility {
-            bookmarks: false,
-            group: false,
-            zoom: false,
-            hdr: true,
-            image: true,
-            slideshow: true,
-            copy_to: true,
-            pin: true,
-        }
+        [false, false, false, true, true, true, true, true]
     } else if view_w >= 400.0 {
-        MenuVisibility {
-            bookmarks: false,
-            group: false,
-            zoom: false,
-            hdr: false,
-            image: false,
-            slideshow: true,
-            copy_to: true,
-            pin: true,
-        }
+        [false, false, false, false, false, true, true, true]
+    } else if view_w >= 290.0 {
+        [false, false, true, false, false, false, false, true]
     } else {
-        MenuVisibility {
-            bookmarks: false,
-            group: false,
-            zoom: true,
-            hdr: false,
-            image: false,
-            slideshow: false,
-            copy_to: false,
-            pin: true,
-        }
+        [false, false, false, false, false, false, false, false]
+    };
+    MenuVisibility {
+        bookmarks,
+        group,
+        zoom,
+        hdr,
+        image,
+        slideshow,
+        copy_to,
+        pin,
     }
 }
 
@@ -99,6 +72,7 @@ pub(super) fn render_menubar(
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
     let vis = visible_menu_items(params.view_w);
+    let hidden = hidden_menu_items(params.view_w);
     let tr = params.translator;
     let palette = params.palette;
     let file_action = if matches!(snap.chrome.overlay, OverlayState::ContextMenu { .. }) {
@@ -136,27 +110,21 @@ pub(super) fn render_menubar(
         ));
     }
     if vis.zoom {
-        let mut zoom_button = div().relative().flex().items_center().child(action_button(
+        let zoom_btn = action_button(
             "rv-menu-zoom",
             tr.t("menu-zoom"),
             ui.active_top_panel == Some(TopPanelKind::Zoom),
             palette,
             UiAction::ToggleTopPanel(TopPanelKind::Zoom),
             cx,
+        );
+        let show = panel_zoom::zoom_lock_indicator_visible(snap.effects.zoom_lock);
+        right = right.child(with_active_dot(
+            zoom_btn,
+            "rv-menu-zoom-active-dot",
+            show,
+            palette,
         ));
-        if panel_zoom::zoom_lock_indicator_visible(snap.effects.zoom_lock) {
-            zoom_button = zoom_button.child(
-                div()
-                    .id("rv-menu-zoom-active-dot")
-                    .absolute()
-                    .top(px(3.0))
-                    .right(px(3.0))
-                    .size(px(6.0))
-                    .rounded_full()
-                    .bg(rgb(palette.progress_fill_bg)),
-            );
-        }
-        right = right.child(zoom_button);
     }
     if vis.hdr {
         let hdr_label = if ui.hdr_preview_checked {
@@ -174,27 +142,21 @@ pub(super) fn render_menubar(
         ));
     }
     if vis.image {
-        let mut image_button = div().relative().flex().items_center().child(action_button(
+        let image_btn = action_button(
             "rv-menu-image",
             tr.t("menu-image"),
             ui.active_top_panel == Some(TopPanelKind::Image),
             palette,
             UiAction::ToggleTopPanel(TopPanelKind::Image),
             cx,
+        );
+        let show = panel_image::image_adjustments_indicator_visible(snap.effects.adjustments);
+        right = right.child(with_active_dot(
+            image_btn,
+            "rv-menu-image-active-dot",
+            show,
+            palette,
         ));
-        if panel_image::image_adjustments_indicator_visible(snap.effects.adjustments) {
-            image_button = image_button.child(
-                div()
-                    .id("rv-menu-image-active-dot")
-                    .absolute()
-                    .top(px(3.0))
-                    .right(px(3.0))
-                    .size(px(6.0))
-                    .rounded_full()
-                    .bg(rgb(palette.progress_fill_bg)),
-            );
-        }
-        right = right.child(image_button);
     }
     if vis.slideshow {
         right = right.child(action_button(
@@ -226,10 +188,28 @@ pub(super) fn render_menubar(
             cx,
         ));
     }
+    if !hidden.is_empty() {
+        let show = (!vis.zoom && panel_zoom::zoom_lock_indicator_visible(snap.effects.zoom_lock))
+            || (!vis.image
+                && panel_image::image_adjustments_indicator_visible(snap.effects.adjustments))
+            || (!vis.slideshow && snap.playback.slideshow.active);
+        let ov_btn = action_button(
+            "rv-menu-overflow",
+            "...",
+            ui.menu_overflow_open,
+            palette,
+            UiAction::ToggleMenuOverflow,
+            cx,
+        );
+        right = right.child(with_active_dot(
+            ov_btn,
+            "rv-menu-overflow-active-dot",
+            show,
+            palette,
+        ));
+    }
 
-    div()
-        .id("rv-menubar")
-        .occlude()
+    stop_mouse_down(div().id("rv-menubar").occlude())
         .absolute()
         .top(px(TITLEBAR_HEIGHT))
         .left(px(0.0))
@@ -244,9 +224,6 @@ pub(super) fn render_menubar(
         .items_center()
         .justify_between()
         .gap_2()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-        .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
         .child(
             div()
                 .flex_shrink_0()

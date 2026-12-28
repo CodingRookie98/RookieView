@@ -73,6 +73,10 @@ pub struct ShellUiState {
     pub toast_message: Option<String>,
     pub toast_generation: u64,
     pub hdr_preview_checked: bool,
+    /// Whether the responsive top-menubar overflow (`...`) dropdown is open.
+    pub menu_overflow_open: bool,
+    /// Whether the responsive bottom hover-bar overflow (`...`) popover is open.
+    pub hover_bar_overflow_open: bool,
     /// Whether the user is currently dragging the bottom scrubber track.
     pub scrubber_dragging: bool,
     /// Last list index dispatched by the active scrubber drag (de-duplicates jumps).
@@ -110,7 +114,7 @@ impl ShellUiState {
         if !is_fullscreen {
             return true;
         }
-        self.top_zone_hovered || self.active_top_panel.is_some()
+        self.top_zone_hovered || self.active_top_panel.is_some() || self.menu_overflow_open
     }
 
     /// Whether the 130px-zone bottom hover control bar should be visible.
@@ -126,6 +130,7 @@ impl ShellUiState {
             || self.hover_bar_hovered
             || self.hover_bar_grace_active
             || self.scrubber_dragging
+            || self.hover_bar_overflow_open
     }
 }
 
@@ -140,6 +145,12 @@ pub enum UiAction {
     ToggleTopPanel(TopPanelKind),
     /// Close any open top-bar panel.
     CloseTopPanel,
+    /// Toggle the responsive top-menubar overflow (`...`) dropdown.
+    ToggleMenuOverflow,
+    /// Toggle the responsive bottom hover-bar overflow (`...`) popover.
+    ToggleHoverBarOverflow,
+    /// Close any open menubar or hover-bar overflow menu.
+    CloseOverflowMenus,
     /// Open a modal dialog (`FileNavigator` / `About`).
     OpenModal(UiModalKind),
     /// Close the currently active modal dialog.

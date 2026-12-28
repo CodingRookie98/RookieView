@@ -6,6 +6,7 @@ mod context_menu;
 mod exif_overlay;
 mod hover_bar;
 mod menubar;
+mod menubar_overflow;
 mod osd_and_status;
 mod panel_controls;
 mod panel_image;
@@ -14,7 +15,8 @@ mod titlebar;
 
 use fluent_bundle::FluentValue;
 use gpui::{
-    AnyElement, AsyncApp, Context, KeyDownEvent, Stateful, WeakEntity, Window, div, prelude::*, rgb,
+    AnyElement, AsyncApp, Context, KeyDownEvent, MouseButton, Stateful, WeakEntity, Window, div,
+    prelude::*, rgb,
 };
 use rv_core::{Command, LoadState, OverlayState, ViewSnapshot};
 
@@ -30,10 +32,15 @@ pub use context_menu::{
     CONTEXT_MENU_HEIGHT, QuickBarItem, chrome_toggle_label, clamp_menu_position, quick_bar_items,
 };
 pub use hover_bar::{
-    SCRUBBER_BOTTOM_OFFSET, SCRUBBER_HIT_PADDING, SCRUBBER_SIDE_MARGIN, SCRUBBER_TRACK_HEIGHT,
-    scrubber_fill_fraction, scrubber_hit_test, scrubber_index_from_x, scrubber_jump_needed,
+    HOVER_BAR_OVERFLOW_BOTTOM, HoverBarOverflowItem, HoverBarVisibility, SCRUBBER_BOTTOM_OFFSET,
+    SCRUBBER_HIT_PADDING, SCRUBBER_SIDE_MARGIN, SCRUBBER_TRACK_HEIGHT, estimated_hover_bar_width,
+    hidden_hover_bar_items, hover_bar_overflow_position, scrubber_fill_fraction, scrubber_hit_test,
+    scrubber_index_from_x, scrubber_jump_needed, visible_hover_bar_items,
 };
-pub use menubar::{MenuVisibility, visible_menu_items};
+pub use menubar::{
+    MenuOverflowItem, MenuVisibility, estimated_menubar_width, hidden_menu_items,
+    menu_overflow_position, visible_menu_items,
+};
 pub use osd_and_status::{
     OSD_BELOW_BADGE_GAP, OSD_TOP_GAP, UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP,
     format_osd_hint, osd_toast_right_inset, osd_top_offset_px, top_banner_exif_clearance,
@@ -85,6 +92,9 @@ pub fn render_chrome_layers(
     if let Some(exif_layer) = exif_overlay::render_exif_overlay(snap, ui, params, cx) {
         layers.push(exif_layer);
     }
+    if ui.menu_overflow_open || ui.hover_bar_overflow_open {
+        layers.push(render_overflow_dismiss_backdrop(cx));
+    }
     if top_visible {
         layers.push(titlebar::render_titlebar(snap, params, cx));
         if !snap.chrome.mini_title {
@@ -125,13 +135,43 @@ pub fn render_chrome_layers(
         if let Some(scrubber_layer) = hover_bar::render_scrubber(snap, params.view_w, palette) {
             layers.push(scrubber_layer);
         }
-        layers.push(hover_bar::render_hover_bar(snap, tr, palette, cx));
+        layers.push(hover_bar::render_hover_bar(snap, ui, params, cx));
+        if let Some(ov_layer) = hover_bar::render_hover_bar_overflow_menu(snap, ui, params, cx) {
+            layers.push(ov_layer);
+        }
+    }
+    if top_visible
+        && !snap.chrome.mini_title
+        && let Some(ov_layer) = menubar::render_menu_overflow_menu(snap, ui, params, cx)
+    {
+        layers.push(ov_layer);
     }
     if let Some(menu_layer) = context_menu::render_context_menu(snap, ui, params, cx) {
         layers.push(menu_layer);
     }
 
     layers
+}
+
+fn render_overflow_dismiss_backdrop(cx: &mut Context<ViewerShell>) -> AnyElement {
+    div()
+        .id("rv-overflow-backdrop")
+        .absolute()
+        .inset_0()
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                this.handle_ui_action(UiAction::CloseOverflowMenus, window, cx);
+                cx.stop_propagation();
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|this, _, window, cx| {
+                this.handle_ui_action(UiAction::CloseOverflowMenus, window, cx);
+            }),
+        )
+        .into_any_element()
 }
 
 pub(super) fn top_chrome_height(snap: &ViewSnapshot<'_>, top_visible: bool) -> f32 {
@@ -185,6 +225,64 @@ pub(crate) fn icon_action_button(
         action,
         cx,
     )
+}
+
+pub(super) fn stop_mouse_down(el: Stateful<gpui::Div>) -> Stateful<gpui::Div> {
+    el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
+}
+
+pub(super) fn with_active_dot(
+    button: AnyElement,
+    dot_id: &'static str,
+    show_dot: bool,
+    palette: &ThemePalette,
+) -> AnyElement {
+    if !show_dot {
+        return button;
+    }
+    div()
+        .relative()
+        .flex()
+        .items_center()
+        .child(button)
+        .child(
+            div()
+                .id(dot_id)
+                .absolute()
+                .top(gpui::px(3.0))
+                .right(gpui::px(3.0))
+                .size(gpui::px(6.0))
+                .rounded_full()
+                .bg(rgb(palette.progress_fill_bg)),
+        )
+        .into_any_element()
+}
+
+pub(super) fn overflow_button_base(
+    id: &'static str,
+    active: bool,
+    palette: &ThemePalette,
+    action: UiAction,
+    cx: &mut Context<ViewerShell>,
+) -> Stateful<gpui::Div> {
+    let c = crate::widgets::button::ButtonVariant::from_active(active).colors(palette);
+    div()
+        .id(id)
+        .px_2()
+        .py(gpui::px(4.0))
+        .rounded_sm()
+        .bg(rgb(c.bg))
+        .text_color(rgb(c.text))
+        .cursor_pointer()
+        .hover(move |s| s.bg(rgb(c.hover)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, w, cx| {
+            this.handle_ui_action(action.clone(), w, cx);
+            this.handle_ui_action(UiAction::CloseOverflowMenus, w, cx);
+        }))
 }
 
 /// Update bottom/top hover zones and return `(should_notify, should_schedule_grace)`.
@@ -287,9 +385,10 @@ pub(crate) fn route_modal_or_overlay_key(
     }
 
     let has_context_menu = matches!(overlay, OverlayState::ContextMenu { .. });
+    let has_overflow = ui.menu_overflow_open || ui.hover_bar_overflow_open;
     if no_mods
         && key.eq_ignore_ascii_case("escape")
-        && (has_context_menu || ui.active_top_panel.is_some())
+        && (has_context_menu || ui.active_top_panel.is_some() || has_overflow)
     {
         return ModalKeyResult::CloseOverlaysAndPanel;
     }
@@ -373,9 +472,11 @@ pub(crate) fn compose_shell_root(
     if let Some(anim_bar) = crate::modes::render_animation_bar(snap, palette, cx) {
         root = root.child(anim_bar);
     }
-    if let Some(badge) =
-        crate::modes::render_slideshow_badge(snap, ui.active_top_panel.is_some(), params.translator)
-    {
+    if let Some(badge) = crate::modes::render_slideshow_badge(
+        snap,
+        ui.active_top_panel.is_some() || ui.menu_overflow_open,
+        params.translator,
+    ) {
         root = root.child(badge);
     }
     if let Some(modal) = crate::dialogs::render_active_modal(
@@ -452,6 +553,9 @@ pub(crate) fn handle_shell_key_down(
             }
             if shell.ui_state.active_top_panel.is_some() {
                 shell.handle_ui_action(UiAction::CloseTopPanel, window, cx);
+            }
+            if shell.ui_state.menu_overflow_open || shell.ui_state.hover_bar_overflow_open {
+                shell.handle_ui_action(UiAction::CloseOverflowMenus, window, cx);
             }
             return;
         }
@@ -566,5 +670,28 @@ mod tests {
             route_modal_or_overlay_key(&ui, OverlayState::None, "delete", true),
             ModalKeyResult::Consumed
         ));
+    }
+
+    #[test]
+    fn overflow_menus_close_on_plain_escape_without_trapping_other_keys() {
+        for (menu_ov, hb_ov) in [(true, false), (false, true), (true, true)] {
+            let ui = ShellUiState {
+                menu_overflow_open: menu_ov,
+                hover_bar_overflow_open: hb_ov,
+                ..ShellUiState::default()
+            };
+            assert!(matches!(
+                route_modal_or_overlay_key(&ui, OverlayState::None, "escape", true),
+                ModalKeyResult::CloseOverlaysAndPanel
+            ));
+            assert!(matches!(
+                route_modal_or_overlay_key(&ui, OverlayState::None, "escape", false),
+                ModalKeyResult::NotConsumed
+            ));
+            assert!(matches!(
+                route_modal_or_overlay_key(&ui, OverlayState::None, "right", true),
+                ModalKeyResult::NotConsumed
+            ));
+        }
     }
 }

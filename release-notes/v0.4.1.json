@@ -1,0 +1,28 @@
+{
+  "version": "0.4.1",
+  "published_at": "2026-12-28T00:00:00Z",
+  "en": {
+    "added": [],
+    "changed": [
+      "Bumped the workspace, Windows installer, embedded What’s New notes and release-manifest consistency check from 0.4.0 to 0.4.1. Cargo.lock only updates the version fields of the six workspace crates (rv-app, rv-codec-host, rv-core, rv-image, rv-render, rv-ui); third-party dependencies are unchanged.",
+      "Split capture filter helpers (capture_filter.rs) and menubar overflow rendering (menubar_overflow.rs) out of capture.rs and menubar.rs to keep all modified rv-ui modules within the repository line-budget checks without relaxing any contract tests."
+    ],
+    "fixed": [
+      "Hardened image capture memory usage and responsiveness (BL-078): replaced full-image f32 convolution buffers with O(1) streaming for ImageFilterKind::None and a bounded <= 5-row RollingRowRing for Soften and SoftenAndSharpen (bit-exact vs. v0.4.0); enforced a 50 MP / 200 MB RGBA8 capture budget and a 64 MiB filter row-ring budget with fallible Vec::try_reserve_exact allocations (blocking extreme aspect ratios such as 10,000,000×5 as ImageError::TooLarge); offloaded transparency scanning, BGRA-to-RGBA8 conversion, CPU rendering/transforms/color management, and clipboard/save I/O to background_executor() with trigger-time snapshots, straight-alpha preservation, NaN/non-finite f16 alpha handling, and a monotonic Ctrl+C generation guard so slower older copies cannot overwrite newer clipboard results. (GPU readback remains on the UI thread because the presenter is !Send.)",
+      "Hardened F2 rename validation and Windows case-only staging (BL-079): added Unicode char-based checks rejecting CONIN$, CONOUT$, COM1–9, LPT1–9 and superscript COM¹⁻³/LPT¹⁻³ (case-insensitive, stem trailing spaces and extensions); replaced predictable temporary staging names with 128-bit ring::rand::SystemRandom hex tokens and no-clobber two-step renames with 8 bounded collision retries; surfaced rollback failures via log::error! and a descriptive error containing the original error, rollback error and stranded staging path while propagating PermissionDenied/NotFound directly; and added a non-blocking localized warning when changing a file extension.",
+      "Added narrow-window overflow menus for the top menubar and bottom hover bar (BL-080): wide viewports (>= 900 px top / >= 680 px bottom) keep their existing layout unchanged; narrower windows down to the 240 px minimum width progressively fold hidden controls into viewport-clamped ‘...’ overflow popovers with a < 290 px breakpoint, 150 ms hover-bar grace coordination, Esc/backdrop dismissal, and adjusted HDR label width. The top overflow menu renders above update/What’s New banners, OSD/toast layers and the slideshow badge so controls remain visible and clickable immediately after upgrading."
+    ]
+  },
+  "zh-CN": {
+    "added": [],
+    "changed": [
+      "工作区、Windows 安装器、内嵌「更新说明」与发布清单一致性校验的版本由 0.4.0 升至 0.4.1。Cargo.lock 仅更新 6 个 workspace 内部 crate（rv-app、rv-codec-host、rv-core、rv-image、rv-render、rv-ui）的版本字段，第三方依赖保持不变。",
+      "将捕获滤镜辅助逻辑（capture_filter.rs）与顶栏溢出菜单渲染（menubar_overflow.rs）分别自 capture.rs 与 menubar.rs 拆出，使所有改动后的 rv-ui 模块严格满足仓库行数预算门禁，未放宽任何契约测试。"
+    ],
+    "fixed": [
+      "加固图像捕获内存峰值与响应性（BL-078）：移除整图 f32 卷积缓冲，ImageFilterKind::None 改用 O(1) 流式处理，Soften 与 SoftenAndSharpen 改用上限 5 行的 RollingRowRing（与 v0.4.0 逐位一致）；新增 50 MP / 200 MB RGBA8 捕获预算与 64 MiB 行环预算护栏及可失败 Vec::try_reserve_exact 分配（拦截如 10,000,000×5 等极端长宽比并返回 ImageError::TooLarge）；将透明扫描、BGRA→RGBA8 转换、CPU 滤镜/变换/色彩管理与剪贴板/落盘 I/O 卸载至 background_executor()，触发时冻结快照并保留直通 Alpha 语义、将非有限/NaN f16 alpha 视为透明，并增加单调 Ctrl+C 代次守卫避免旧复制覆盖新剪贴板结果。（受限于 presenter 为 !Send，GPU 回读仍保留在 UI 线程。）",
+      "加固 F2 重命名校验与 Windows 仅大小写变更暂存机制（BL-079）：基于 Unicode 字符集补齐 CONIN$、CONOUT$、COM1–9、LPT1–9 与上标 COM¹⁻³/LPT¹⁻³ 保留设备名拦截（忽略大小写、主名尾随空格与扩展名）；以 128-bit ring::rand::SystemRandom 随机十六进制令牌与全程不覆盖（no-clobber）两步重命名（8 次有界重试）替代可预测暂存名；回滚失败时经 log::error! 记录并在返回错误中显式透传原始错误、回滚错误与滞留暂存路径，PermissionDenied/NotFound 直接透传；修改扩展名时新增非阻断双语警告提示。",
+      "为顶部菜单栏与底部悬浮栏新增窄窗溢出折叠菜单（BL-080）：宽窗（顶栏 >= 900 px / 底栏 >= 680 px）保持原有布局不变；窄窗直至最小宽度 240 px 按断点（含 < 290 px）渐进折叠隐藏控件至受视口约束的“…”溢出菜单，并与底栏 150 ms 悬停宽限、Esc/画布点击关闭及中文 HDR 标签宽度余量协同。顶栏溢出菜单置于更新/What’s New 横幅、OSD/Toast 与幻灯片徽章之上，升级后立即可见可点。"
+    ]
+  }
+}

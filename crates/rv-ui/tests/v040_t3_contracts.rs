@@ -1349,7 +1349,7 @@ fn v040_ui_wiring_uses_host_services_background_executor_and_localized_rename_mo
 
     // Ctrl+C / clipboard write and Ctrl+V decode run off the UI thread.
     for needle in [
-        "self.capture_primary_full_res()",
+        "self.prepare_primary_capture()",
         "host.copy_image_to_clipboard(captured.width, captured.height, &captured.rgba8)",
         "background_executor()",
         "clipboard-empty-toast",
@@ -1368,7 +1368,7 @@ fn v040_ui_wiring_uses_host_services_background_executor_and_localized_rename_mo
     }
     // Ctrl+Alt+S prompts for a new path and saves atomically via HostPlatform on bg executor.
     for needle in [
-        "self.capture_visible_view(window)",
+        "self.prepare_visible_capture(window)",
         "capture::visible_prompt_directory",
         "capture::suggest_visible_save_name",
         "cx.prompt_for_new_path(&directory, Some(&suggested))",
@@ -1415,7 +1415,7 @@ fn v040_ui_wiring_uses_host_services_background_executor_and_localized_rename_mo
     for needle in [
         "surface_effects_from_snapshot(&snap, monitor_icc)",
         "self.host.monitor_icc_profile()",
-        "capture_primary_frame(",
+        "capture_primary_gpu_surface_frame(",
         "compose_visible_cpu(",
         "self.media.transformer",
     ] {

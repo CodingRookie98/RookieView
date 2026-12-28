@@ -7,6 +7,7 @@ use crate::clipboard_flow::{ClipboardPayload, classify_clipboard_item};
 use crate::dialogs::companions_with_fallback;
 use crate::rename_flow::{RenameDialog, RenameKeyOutcome, apply_rename_key};
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
 use fluent_bundle::FluentValue;
 use gpui::{AsyncApp, KeyDownEvent, PathPromptOptions, WeakEntity};
@@ -14,8 +15,13 @@ use rv_core::FormatKind;
 
 impl ViewerShell {
     pub(super) fn copy_current_image_to_clipboard(&mut self, cx: &mut Context<Self>) {
-        let captured = match self.capture_primary_full_res() {
-            Ok(captured) => captured,
+        let copy_gen = self
+            .clipboard_copy_gen
+            .fetch_add(1, Ordering::AcqRel)
+            .wrapping_add(1);
+        let active_copy_gen = Arc::clone(&self.clipboard_copy_gen);
+        let plan = match self.prepare_primary_capture() {
+            Ok(plan) => plan,
             Err(error) => {
                 let msg = self.translator.t_args(
                     "error-copy-image-failed",
@@ -25,17 +31,77 @@ impl ViewerShell {
                 return;
             }
         };
-        let host = Arc::clone(&self.host);
+        let host = Arc::clone(&plan.host);
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = cx
+            let gpu_frame_result = if plan.has_gpu_provider {
+                let probe_image = Arc::clone(&plan.primary_image);
+                let has_transparency = cx
+                    .background_executor()
+                    .spawn(async move { capture::decoded_has_transparency(&probe_image) })
+                    .await;
+                if has_transparency {
+                    Ok(None)
+                } else {
+                    // presenter is !Send inside ViewerShell, so GPU readback stays on the UI
+                    // thread; abort before readback if a newer Ctrl+C superseded this task.
+                    let Ok(Some(gpu_result)) = this.update(cx, |view, _cx| {
+                        if view.clipboard_copy_gen.load(Ordering::Acquire) != copy_gen {
+                            return None;
+                        }
+                        Some(view.capture_primary_gpu_surface(&plan))
+                    }) else {
+                        return;
+                    };
+                    gpu_result
+                }
+            } else {
+                Ok(None)
+            };
+            if active_copy_gen.load(Ordering::Acquire) != copy_gen {
+                return;
+            }
+            let gpu_frame = match gpu_frame_result {
+                Ok(frame) => frame,
+                Err(error) => {
+                    let _ = this.update(cx, |view, cx| {
+                        if view.clipboard_copy_gen.load(Ordering::Acquire) != copy_gen {
+                            return;
+                        }
+                        let msg = view.translator.t_args(
+                            "error-copy-image-failed",
+                            &[("error", FluentValue::from(error))],
+                        );
+                        view.show_ui_toast(msg, cx);
+                    });
+                    return;
+                }
+            };
+            let result: Result<bool, String> = cx
                 .background_executor()
                 .spawn(async move {
-                    host.copy_image_to_clipboard(captured.width, captured.height, &captured.rgba8)
+                    if active_copy_gen.load(Ordering::Acquire) != copy_gen {
+                        return Ok(false);
+                    }
+                    let captured = match gpu_frame {
+                        Some(frame) => {
+                            capture::bgra_frame_to_rgba8(frame).map_err(|err| err.to_string())?
+                        }
+                        None => plan.render_cpu()?,
+                    };
+                    if active_copy_gen.load(Ordering::Acquire) != copy_gen {
+                        return Ok(false);
+                    }
+                    host.copy_image_to_clipboard(captured.width, captured.height, &captured.rgba8)?;
+                    Ok(true)
                 })
                 .await;
             let _ = this.update(cx, |view, cx| {
+                if view.clipboard_copy_gen.load(Ordering::Acquire) != copy_gen {
+                    return;
+                }
                 let msg = match result {
-                    Ok(()) => view.translator.t("clipboard-image-copied-toast"),
+                    Ok(true) => view.translator.t("clipboard-image-copied-toast"),
+                    Ok(false) => return,
                     Err(error) => view.translator.t_args(
                         "error-copy-image-failed",
                         &[("error", FluentValue::from(error))],
@@ -124,8 +190,8 @@ impl ViewerShell {
                 capture::suggest_visible_save_name(&snap),
             )
         };
-        let captured = match self.capture_visible_view(window) {
-            Ok(captured) => captured,
+        let source = match self.prepare_visible_capture(window) {
+            Ok(source) => source,
             Err(error) => {
                 let msg = self.translator.t_args(
                     "error-save-visible-failed",
@@ -145,6 +211,7 @@ impl ViewerShell {
                     let result = cx
                         .background_executor()
                         .spawn(async move {
+                            let captured = source.into_rgba8()?;
                             host_for_save.save_image_rgba8(
                                 &target,
                                 captured.width,

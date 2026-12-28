@@ -516,6 +516,7 @@ rename-dialog-title = 重命名图像
 rename-dialog-label = 新文件名
 rename-dialog-confirm = 重命名
 rename-dialog-hint = Enter 确认重命名 · Esc 取消
+rename-dialog-extension-warning = 修改扩展名不会转换图像格式，可能导致文件无法正常打开。
 rename-succeeded-toast = 已重命名为 { $name }
 rename-succeeded-companions-skipped-toast = 已重命名为 { $name }；伴生文件保留原名：{ $names }
 rename-unavailable-toast = 剪贴板图像需先保存后才能重命名

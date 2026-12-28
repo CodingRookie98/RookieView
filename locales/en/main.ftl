@@ -516,6 +516,7 @@ rename-dialog-title = Rename Image
 rename-dialog-label = New file name
 rename-dialog-confirm = Rename
 rename-dialog-hint = Enter to rename · Esc to cancel
+rename-dialog-extension-warning = Changing the file extension does not convert the image format and may prevent it from opening.
 rename-succeeded-toast = Renamed to { $name }
 rename-succeeded-companions-skipped-toast = Renamed to { $name }; companion files kept their original names: { $names }
 rename-unavailable-toast = Clipboard images must be saved before they can be renamed

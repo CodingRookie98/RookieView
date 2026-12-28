@@ -6,6 +6,7 @@ use gpui::{AnyElement, Context, div, prelude::*, px, rgb};
 use rv_core::{RenameFilenameError, ViewSnapshot};
 
 use crate::i18n::Translator;
+use crate::rename_flow::rename_extension_changed;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, UiAction};
@@ -101,6 +102,18 @@ pub fn render_rename_modal(
             .text_color(rgb(palette.text_primary))
             .child(format_rename_validation_error(error, tr)),
     };
+    let extension_warning =
+        if dialog.validation().is_ok() && rename_extension_changed(&dialog.original_name, &text) {
+            Some(
+                div()
+                    .id("rv-rename-ext-warning")
+                    .text_xs()
+                    .text_color(rgb(palette.accent_text))
+                    .child(tr.t("rename-dialog-extension-warning")),
+            )
+        } else {
+            None
+        };
 
     let confirm_button = if dialog.can_confirm() {
         text_button(
@@ -144,7 +157,7 @@ pub fn render_rename_modal(
         ))
         .child(confirm_button);
 
-    let card = modal_frame::card("rv-rename-modal", modal_w, palette, cx)
+    let mut card = modal_frame::card("rv-rename-modal", modal_w, palette, cx)
         .child(modal_frame::title_bar(tr.t("rename-dialog-title"), None))
         .child(
             div()
@@ -153,8 +166,11 @@ pub fn render_rename_modal(
                 .child(tr.t("rename-dialog-label")),
         )
         .child(input_row)
-        .child(validation_line)
-        .child(buttons);
+        .child(validation_line);
+    if let Some(warning) = extension_warning {
+        card = card.child(warning);
+    }
+    let card = card.child(buttons);
     Some(modal_frame::backdrop(
         "rv-rename-backdrop",
         palette,

@@ -39,6 +39,7 @@ impl Render for ViewerShell {
                 height: view_h,
             });
         }
+        self.sync_overflow_menus_for_viewport(view_w);
 
         let palette =
             ThemePalette::from_preference(self.session.snapshot().config.theme, self.os_is_dark);
