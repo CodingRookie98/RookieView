@@ -12,6 +12,7 @@ use rv_ui::chrome::{
 use rv_ui::i18n::Translator;
 
 const MENUBAR_SRC: &str = include_str!("../src/chrome/menubar.rs");
+const MENUBAR_OVERFLOW_SRC: &str = include_str!("../src/chrome/menubar_overflow.rs");
 const HOVER_BAR_SRC: &str = include_str!("../src/chrome/hover_bar.rs");
 const CHROME_MOD_SRC: &str = include_str!("../src/chrome/mod.rs");
 const SHELL_SRC: &str = include_str!("../src/shell.rs");
@@ -299,11 +300,11 @@ fn reused_overflow_ftl_keys_resolve_in_en_and_zh_cn() {
 #[test]
 fn overflow_menus_wire_triggers_dismissal_grace_and_hygiene() {
     assert!(MENUBAR_SRC.contains("rv-menu-overflow"));
-    assert!(MENUBAR_SRC.contains("rv-menu-overflow-menu"));
+    assert!(MENUBAR_OVERFLOW_SRC.contains("rv-menu-overflow-menu"));
     assert!(MENUBAR_SRC.contains("UiAction::ToggleMenuOverflow"));
-    assert!(MENUBAR_SRC.contains("overflow_button_base"));
+    assert!(MENUBAR_OVERFLOW_SRC.contains("overflow_button_base"));
     assert!(MENUBAR_SRC.contains("\"...\""));
-    assert!(MENUBAR_SRC.contains("menu_overflow_position"));
+    assert!(MENUBAR_OVERFLOW_SRC.contains("menu_overflow_position"));
     for needle in [
         "TopPanelKind::Bookmarks",
         "TopPanelKind::GroupSort",
@@ -315,6 +316,21 @@ fn overflow_menus_wire_triggers_dismissal_grace_and_hygiene() {
         "Command::ToggleAlwaysOnTop",
     ] {
         assert!(MENUBAR_SRC.contains(needle), "menubar missing {needle}");
+    }
+    for needle in [
+        "P::Bookmarks",
+        "P::GroupSort",
+        "P::Zoom",
+        "UiAction::ToggleHdrPreview",
+        "P::Image",
+        "P::Slideshow",
+        "P::CopyToFolder",
+        "Command::ToggleAlwaysOnTop",
+    ] {
+        assert!(
+            MENUBAR_OVERFLOW_SRC.contains(needle),
+            "menubar_overflow missing {needle}"
+        );
     }
 
     assert!(HOVER_BAR_SRC.contains("rv-hb-overflow"));
@@ -357,6 +373,7 @@ fn overflow_menus_wire_triggers_dismissal_grace_and_hygiene() {
 
     let prod_sources = [
         ("menubar.rs", MENUBAR_SRC),
+        ("menubar_overflow.rs", MENUBAR_OVERFLOW_SRC),
         ("hover_bar.rs", HOVER_BAR_SRC),
         (
             "chrome/mod.rs",
@@ -392,10 +409,10 @@ fn overflow_menus_wire_triggers_dismissal_grace_and_hygiene() {
             "{name} contains #[allow(clippy::...)]"
         );
     }
-    assert!(MENUBAR_SRC.lines().count() <= 1000);
-    assert!(MENUBAR_SRC.lines().count() < 750);
+    assert!(MENUBAR_SRC.lines().count() <= 700);
+    assert!(MENUBAR_OVERFLOW_SRC.lines().count() < 700);
     assert!(HOVER_BAR_SRC.lines().count() < 750);
-    assert!(CHROME_MOD_SRC.lines().count() < 750);
+    assert!(CHROME_MOD_SRC.lines().count() <= 700);
     assert!(SHELL_SRC.lines().count() <= 700);
     assert!(SHELL_ACTIONS_SRC.lines().count() <= 700);
     assert!(SHELL_RENDER_SRC.lines().count() <= 700);

@@ -6,6 +6,7 @@ mod context_menu;
 mod exif_overlay;
 mod hover_bar;
 mod menubar;
+mod menubar_overflow;
 mod osd_and_status;
 mod panel_controls;
 mod panel_image;
