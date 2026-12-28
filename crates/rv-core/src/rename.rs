@@ -19,7 +19,8 @@ pub enum RenameFilenameError {
     InvalidCharacter(char),
     /// The filename ends with a dot or a space (silently stripped by Windows).
     TrailingDotOrSpace,
-    /// The filename stem is a Windows reserved device name (CON/PRN/AUX/NUL/COM1-9/LPT1-9).
+    /// The filename stem is a Windows reserved device name
+    /// (CON/CONIN$/CONOUT$/PRN/AUX/NUL/COM1-9/LPT1-9 and superscript COM¹-³/LPT¹-³).
     ReservedDeviceName,
 }
 
@@ -47,14 +48,20 @@ impl std::error::Error for RenameFilenameError {}
 fn is_reserved_device_name(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end_matches(' ');
     let upper = stem.to_ascii_uppercase();
-    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || is_numbered_device(&upper, "COM")
+    matches!(
+        upper.as_str(),
+        "CON" | "CONIN$" | "CONOUT$" | "PRN" | "AUX" | "NUL"
+    ) || is_numbered_device(&upper, "COM")
         || is_numbered_device(&upper, "LPT")
 }
 
 fn is_numbered_device(upper: &str, prefix: &str) -> bool {
     upper.strip_prefix(prefix).is_some_and(|suffix| {
-        suffix.len() == 1 && matches!(suffix.as_bytes().first(), Some(b'1'..=b'9'))
+        let mut chars = suffix.chars();
+        matches!(
+            (chars.next(), chars.next()),
+            (Some('1'..='9' | '\u{00B9}' | '\u{00B2}' | '\u{00B3}'), None)
+        )
     })
 }
 

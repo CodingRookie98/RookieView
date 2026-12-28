@@ -320,6 +320,15 @@ fn rename_file_rejects_invalid_names_and_traversal_without_touching_files() {
         "sub\\nested.png",
         "CON",
         "nul.jpg",
+        "CONIN$",
+        "conin$.png",
+        "CONOUT$ .jpg",
+        "COM\u{00B9}",
+        "com\u{00B2}.png",
+        "COM\u{00B3} .jpg",
+        "LPT\u{00B9}.png",
+        "lpt\u{00B2}",
+        "LPT\u{00B3} .webp",
         "bad:name.png",
         "trailing.",
         "trailing ",
@@ -403,6 +412,28 @@ fn windows_rename_file_allows_case_only_rename_and_refuses_case_insensitive_coll
     assert_eq!(
         fs::read(&other).expect("distinct target intact"),
         b"other-payload"
+    );
+
+    // Pre-existing legacy predictable staging names must never be clobbered by case-only renames.
+    let legacy_staging = dir
+        .path()
+        .join(format!(".rv-rename-PHOTO.jpg.{}.0.tmp", std::process::id()));
+    if let Err(err) = fs::write(&legacy_staging, b"decoy-staging") {
+        panic!("write decoy staging: {err}");
+    }
+    let renamed_again = match rename_file(&renamed, "PHOTO.jpg") {
+        Ok(path) => path,
+        Err(err) => panic!("second case-only rename must succeed: {err:?}"),
+    };
+    assert_eq!(renamed_again, dir.path().join("PHOTO.jpg"));
+    assert_eq!(
+        fs::read(&renamed_again).ok().as_deref(),
+        Some(b"case-payload".as_slice())
+    );
+    assert_eq!(
+        fs::read(&legacy_staging).ok().as_deref(),
+        Some(b"decoy-staging".as_slice()),
+        "legacy predictable staging filename must remain untouched"
     );
 }
 
