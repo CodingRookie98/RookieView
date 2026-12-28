@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.4.0-blue" alt="Version v0.4.0" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.4.1-blue" alt="Version v0.4.1" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** is an open-source local image viewer focused on fast startup, sharp GPU-accelerated rendering, keyboard-first workflows, and zero telemetry. Its long-term clean-room feature baseline targets **BandiView v8.06 Professional** (`Build 35311`, see [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)).
 
 - **Author**: `CodingRookie98` · **Repository**: [https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **Stage**: `v0.4.0` (Windows x64 feature release — release-prep ready on `feat/v0.4.0`, not yet merged/tagged; the `0.x` line evolves through independent MINOR feature releases until `1.0.0` stability)
+- **Stage**: `v0.4.1` (Windows x64 maintenance patch hardening `BL-078` / `BL-079` / `BL-080`; previous MINOR `v0.4.0` released at `4af29c1`; the `0.x` line evolves through independent MINOR feature releases until `1.0.0` stability)
 
 ---
 
@@ -57,13 +57,19 @@
 
 | Platform | Status | Notes |
 | :--- | :---: | :--- |
-| **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User/Per-Machine installers, portable zip, CLI companion, 19 built-in formats + 19 camera RAW extensions (`rv-codec-host` + `LibRaw 0.22.3`), and shell registration. Verified through `v0.3.2` on Windows x64 (`v0.3.0` linear RGBA16F color/HDR pipeline with Image/Zoom panels plus the `v0.3.1`/`v0.3.2` maintenance fixes `BL-070`–`BL-077`). `v0.4.0` release-prep verification covers the full local gate, Tier 2 CUA Pass 1 + targeted retest, and WSL2 K1/K2/core K3; real-host HKCU install/uninstall and the installer/registry harness remain deferred |
+| **Windows 10 / 11 (`x86_64`)** | **Supported (Primary)** | Per-User/Per-Machine installers, portable zip, CLI companion, 19 built-in formats + 19 camera RAW extensions (`rv-codec-host` + `LibRaw 0.22.3`), and shell registration. Verified through `v0.3.2` on Windows x64 (`v0.3.0` linear RGBA16F color/HDR pipeline with Image/Zoom panels plus the `v0.3.1`/`v0.3.2` maintenance fixes `BL-070`–`BL-077`). `v0.4.1` hardens capture memory/responsiveness (`BL-078`), F2 rename validation/staging (`BL-079`), and narrow-window overflow menus (`BL-080`), verified by the full Windows gate, R2 red-team review, Windows CUA, and WSL2 K1/K3 |
 | **Linux (`x86_64`)** | **Experimental (Wayland/X11 verified on WSL2)** | `v0.3.1` enables the Wayland + X11 window backends and was verified on WSL2 for real Wayland/X11 windows and XDG install/uninstall (`BL-071` / `BL-072` / `BL-074`; tracked by `BL-024`). Linux remains experimental and evolves with CI/WSL2; full GA is planned for `v0.10.0` after `.deb`/AppImage packaging and full K3 acceptance. Core/image/render crates stay cross-platform (non-Windows monitor ICC safely falls back to sRGB); full GUI visual acceptance is not yet complete |
 | **macOS** | **Not yet supported** | No test hardware yet; core crates (`rv-core` / `rv-image`) remain pure Rust and platform-free |
 
 ---
 
-## Implemented Features (`v0.4.0`)
+## Implemented Features (`v0.4.1`)
+
+### v0.4.1 Maintenance Patch (2026-12-28)
+
+- **Streaming async capture & memory budget guard (`BL-078`)**: replaced full-image `f32` convolution buffers with O(1) streaming (`None`) and a bounded `<= 5`-row `RollingRowRing` (`Soften` / `SoftenAndSharpen`), enforced `50 MP / 200 MB` and `64 MiB` row-ring limits with `Vec::try_reserve_exact`, and offloaded CPU capture/transforms/color/I/O to `background_executor()` with straight-alpha preservation and a `Ctrl+C` generation guard.
+- **F2 rename hardening (`BL-079`)**: Unicode validation for `CONIN$`/`CONOUT$`/`COM1–9`/`LPT1–9`/`COM¹⁻³`/`LPT¹⁻³`, 128-bit `SystemRandom` no-clobber two-step case-only renames with rollback diagnostics, and a non-blocking extension-change warning.
+- **Narrow-window overflow menus (`BL-080`)**: top menubar and bottom hover bar fold hidden controls into viewport-clamped `...` popovers down to `240 px` (`< 290 px` breakpoint), layered above update/What's New banners, OSD/toasts, and the slideshow badge.
 
 ### v0.4.0 Daily File Operations, Clipboard & Slideshow (2026-12-28)
 
@@ -134,12 +140,13 @@
 
 ## Roadmap (Planned Features)
 
-`v0.4.0` (2026-12-28) delivers daily file operations, clipboard copy/paste, save visible image, the F2 rename modal, the configurable external editor, the complete slideshow panel with transitions, the `--slideshow` CLI and the classic context-menu slideshow increment; release-prep is complete on `feat/v0.4.0` and the release is **not yet merged, pushed, tagged or published**. `v0.3.2` (2026-12-27) delivered the maintenance fixes for `BL-075` / `BL-076` / `BL-077`. The Option A SemVer schedule (PATCH strictly for fixes; each feature milestone gets an independent MINOR) is authoritative in [docs/project/roadmap.md](docs/project/roadmap.md):
+`v0.4.1` (2026-12-28) is a maintenance patch hardening capture memory/responsiveness (`BL-078`), F2 rename validation/staging (`BL-079`), and narrow-window overflow menus (`BL-080`). `v0.4.0` (2026-12-28, tag `v0.4.0` @ `4af29c1`) delivered daily file operations, clipboard copy/paste, save visible image, the F2 rename modal, the configurable external editor, the complete slideshow panel with transitions, the `--slideshow` CLI and the classic context-menu slideshow increment. `v0.3.2` (2026-12-27) delivered the maintenance fixes for `BL-075` / `BL-076` / `BL-077`. The Option A SemVer schedule (PATCH strictly for fixes; each feature milestone gets an independent MINOR) is authoritative in [docs/project/roadmap.md](docs/project/roadmap.md):
 
 | Target Milestone | Theme | Planned Scope |
 | :--- | :--- | :--- |
 | **`v0.3.2`** (PATCH, released 2026-12-27) | Maintenance patch | `BL-075` OSD timer coordination, `BL-076` multi-window CLI `--profile` inheritance, `BL-077` What's New viewport scrolling |
-| **`v0.4.0`** (MINOR, release-prep ready on `feat/v0.4.0`; not yet released) | File operations, clipboard & slideshow | Implemented: `BL-030` in full (7-icon context menu, image/path clipboard, F2 rename, reveal, `Ctrl+E` external editor, complete 1–9 s / Stop / Repeat / Shuffle / None·Fade·Slide·Flip slideshow) + `Ctrl+Alt+S` save visible image + `BL-036` classic context-menu increment + `--slideshow` CLI |
+| **`v0.4.1`** (PATCH, 2026-12-28) | Maintenance patch | `BL-078` streaming async capture & budget guard, `BL-079` rename hardening, `BL-080` narrow-window overflow menus |
+| **`v0.4.0`** (MINOR, released 2026-12-28) | File operations, clipboard & slideshow | Implemented: `BL-030` in full (7-icon context menu, image/path clipboard, F2 rename, reveal, `Ctrl+E` external editor, complete 1–9 s / Stop / Repeat / Shuffle / None·Fade·Slide·Flip slideshow) + `Ctrl+Alt+S` save visible image + `BL-036` classic context-menu increment + `--slideshow` CLI |
 | **`v0.5.0`** (MINOR) | Native HDR10/PQ output & color closure | `BL-028` ③ `NativeHdrPresenter` + `HDR Settings` panel + transparent-background toggle + independent R/G/B channels + Ultra HDR Gain Map evaluation + `BL-067` / `BL-068` |
 | **`v0.6.0`** (MINOR) | Archive viewing & advanced sorting | Built-in pure-Rust permissive ZIP/CBZ/7Z/CB7/TAR direct viewing (encryption/nesting) + optional user-installed external `7-Zip`/`WinRAR` read-only pipe for RAR/CBR (zero bundled non-free UnRAR) + `BL-029` ② + `BL-035` increment |
 | **`v0.7.0`** (MINOR) | Webtoon & reading/window enhancements | `BL-029` ① + dual-page cover page `Shift+S` + stretch small images + window border/size controls + bookmark manager `F3` + folder sync watching + AI Prompt/animation info |
@@ -156,13 +163,13 @@
 
 - **Requirements**: Windows 10 / Windows 11 (`x86_64`) with **Microsoft Visual C++ 2015–2022 Redistributable (x64)** (`VCRUNTIME140.dll`); setup detects missing runtime and guides you to Microsoft's official download page.
   - *Why dynamic CRT (`/MD`)?* Most Windows PCs already have it installed, and keeping `/MD` avoids cross-DLL heap conflicts with the MSVC runtime toolchain and any future out-of-process native plugin companion binaries.
-- **Installer** (`RookieView-v0.4.0-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall, and upgrades previous installations in place with config preserved. **Shell integration** tasks (enabled by default) add the classic `RookieView >` cascading context menu (including `Start slideshow in RookieView` for all aliases and folders) and register RookieView as an `Open with` / Default Apps candidate for 20 formats (47 extension aliases, including 19 camera RAW extensions); existing default associations are never taken over. The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
-- **Portable** (`RookieView-v0.4.0-win-x64.zip`): Unzip anywhere; ships with `portable.flag`, `rookieview-updater.exe`, `rv-codec-host.exe`, and `raw_r.dll` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries. (Note: `v0.2.2` portable users need a one-time manual download to `v0.2.3` or later; `v0.2.3+` portable copies—including `v0.4.0`—update seamlessly in-app because no new executable binaries were added.)
+- **Installer** (`RookieView-v0.4.1-win-x64-setup.exe`): Bilingual English / Simplified Chinese Inno Setup 6 wizard, Per-User default (`%LOCALAPPDATA%\Programs\RookieView\`), preserves user data by default on uninstall, and upgrades previous installations in place with config preserved. **Shell integration** tasks (enabled by default) add the classic `RookieView >` cascading context menu (including `Start slideshow in RookieView` for all aliases and folders) and register RookieView as an `Open with` / Default Apps candidate for 20 formats (47 extension aliases, including 19 camera RAW extensions); existing default associations are never taken over. The binary is not code-signed yet, so Windows SmartScreen may warn on first run.
+- **Portable** (`RookieView-v0.4.1-win-x64.zip`): Unzip anywhere; ships with `portable.flag`, `rookieview-updater.exe`, `rv-codec-host.exe`, and `raw_r.dll` so config, cache, logs, and update staging stay inside `<exe_dir>\data\` / `<exe_dir>\.update\` — and it never writes registry entries. (Note: `v0.2.2` portable users need a one-time manual download to `v0.2.3` or later; `v0.2.3+` portable copies—including `v0.4.1`—update seamlessly in-app because no new executable binaries were added.)
 - **Scripted version check**: Use `rookieview-cli.exe --version`.
 
 Full directory layout, log redaction rules, and uninstall behavior: [docs/guides/installation-and-data.md](docs/guides/installation-and-data.md).
 
-> **Linux users**: Linux is **Experimental** (`v0.3.1` verified real Wayland/X11 windows and XDG install/uninstall on WSL2; `v0.3.2` verified the full WSL2 build and test suite; `v0.4.0` was verified on WSL2 `ubuntu_dev` with K1 full headless gate, K2 XDG install/uninstall and K3 core startup/log redaction plus core clipboard/rename/editor/slideshow/CLI smoke — WSLg-blocked portal/pointer items remain untested there). The release workflow produces `RookieView-v0.4.0-linux-x64.tar.gz`; `installer/linux/install-user.sh` remains available for XDG user installs and source builds. Full Linux desktop GA (`.deb/AppImage` packaging plus full K3 acceptance) is planned for `v0.10.0`; until then Linux is not yet generally available and full GUI visual acceptance is not complete.
+> **Linux users**: Linux is **Experimental** (`v0.3.1` verified real Wayland/X11 windows and XDG install/uninstall on WSL2; `v0.3.2` verified the full WSL2 build and test suite; `v0.4.0` was verified on WSL2 `ubuntu_dev` with K1 full headless gate, K2 XDG install/uninstall and K3 core startup/log redaction plus core clipboard/rename/editor/slideshow/CLI smoke — WSLg-blocked portal/pointer items remain untested there). The release workflow produces `RookieView-v0.4.1-linux-x64.tar.gz`; `installer/linux/install-user.sh` remains available for XDG user installs and source builds. Full Linux desktop GA (`.deb/AppImage` packaging plus full K3 acceptance) is planned for `v0.10.0`; until then Linux is not yet generally available and full GUI visual acceptance is not complete.
 
 ---
 

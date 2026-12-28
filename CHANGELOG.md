@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-28
+
+Maintenance patch release hardening capture memory/responsiveness (`BL-078`), F2 rename validation and Windows case-only staging (`BL-079`), and narrow-window responsive overflow menus (`BL-080`). Zero third-party dependency changes (`Cargo.lock` only updates the six workspace crate versions).
+
+### Changed
+
+- **Version metadata**: workspace `Cargo.toml`, Windows installer `AppVersion`, embedded What's New notes (`release-notes/v0.4.1.json`) and the release-manifest consistency check bumped from `0.4.0` to `0.4.1`; `Cargo.lock` only updates the version fields of the six workspace crates (`rv-app`, `rv-codec-host`, `rv-core`, `rv-image`, `rv-render`, `rv-ui`).
+- **Module splits (`378dc60`)**: extracted `crates/rv-ui/src/capture_filter.rs` from `capture.rs` and `crates/rv-ui/src/chrome/menubar_overflow.rs` from `chrome/menubar.rs` so all modified `rv-ui` modules remain within repository line-budget checks without relaxing contract tests.
+
+### Fixed
+
+- **Streaming async capture & memory budget guard (`BL-078`, `4ce8e63`, `21ce932`)**: replaced full-image `Vec<[f32; 4]>` buffers with O(1) streaming (`ImageFilterKind::None`) and a bounded `<= 5`-row `RollingRowRing` (`Soften` / `SoftenAndSharpen`, bit-exact vs. `v0.4.0`); enforced a `50 MP / 200 MB` RGBA8 budget and a `64 MiB` row-ring budget with fallible `Vec::try_reserve_exact` allocations (blocking extreme aspect ratios such as `10,000,000×5` as `ImageError::TooLarge`); offloaded transparency scanning, BGRA→RGBA8 conversion, CPU rendering/transforms/color management, and clipboard/save I/O to `background_executor()` with trigger-time snapshots, straight-alpha preservation, NaN/non-finite f16 alpha handling, and a monotonic `Ctrl+C` generation guard (`clipboard_copy_gen`). (GPU readback remains on the UI thread because `presenter` is `!Send`.)
+- **F2 rename hardening (`BL-079`, `51156ed`, `21ce932`)**: added Unicode char-based validation rejecting `CONIN$`, `CONOUT$`, `COM1–9`, `LPT1–9`, and superscript `COM¹⁻³`/`LPT¹⁻³` (case-insensitive, stem trailing spaces and extensions); replaced predictable temporary staging names with 128-bit `ring::rand::SystemRandom` hex tokens and no-clobber two-step renames (8 bounded collision retries); logged and surfaced rollback failures with the original error, rollback error, and stranded staging path while propagating `PermissionDenied`/`NotFound` directly; added a non-blocking localized extension-change warning.
+- **Narrow-window overflow menus (`BL-080`, `d5773d7`, `21ce932`)**: added responsive `...` overflow popovers to the top menubar (`>= 900 px` unchanged) and bottom hover bar (`>= 680 px` unchanged) with a `< 290 px` breakpoint covering the `240 px` minimum window width, `MENU_W_HDR = 78.0`, 150 ms hover-bar grace coordination, `Esc`/backdrop dismissal, and top-menu layering above update/What's New banners, OSD/toasts, and the slideshow badge.
+
 ## [0.4.0] - 2026-12-28
 
 Minor feature release: daily file operations, clipboard image copy/paste with alpha preservation, visible-viewport save, the F2 rename modal, a configurable external editor, the complete slideshow panel with transitions, the `--slideshow` CLI and the classic Windows context-menu slideshow increment. Release-prep status: prepared on `feat/v0.4.0` (2026-12-28); not yet merged to `main`, pushed, tagged or published. Zero third-party dependency changes (`Cargo.lock` only updates the six workspace crate versions).
