@@ -472,7 +472,14 @@ impl ViewerShell {
         let is_input_config_change =
             matches!(cmd, Command::SetInputProfile(_) | Command::SetEscAction(_));
         let osd_refresh_command = command_refreshes_osd(&cmd);
+        let closes_overflow_menus = matches!(
+            cmd,
+            Command::CloseOverlays | Command::OpenContextMenu { .. } | Command::ToggleHideChrome
+        );
         let effects = self.session.dispatch(cmd);
+        if closes_overflow_menus {
+            let _ = self.close_overflow_menus(cx);
+        }
         self.reconcile_slideshow_transition(&cmd_for_anim, window);
         if is_language_change {
             self.translator = Translator::from_preference(&self.session.config().language);

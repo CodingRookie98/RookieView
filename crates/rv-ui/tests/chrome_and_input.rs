@@ -372,3 +372,68 @@ fn format_window_title_uses_spread_group_index_and_count_from_snapshot() {
         "02.png [2/4] — RookieView 0.0.1"
     );
 }
+
+#[test]
+fn overflow_menus_keep_chrome_visible_until_closed_or_hidden() {
+    let empty = ViewerSession::empty();
+    let empty_snap = empty.snapshot();
+    let mut ui = ShellUiState {
+        hover_bar_overflow_open: true,
+        menu_overflow_open: true,
+        ..ShellUiState::default()
+    };
+    assert!(!ui.is_bottom_bar_visible(&empty_snap, false));
+    assert!(ui.is_top_bar_visible(&empty_snap, true));
+
+    let list = DocumentList::from_paths(vec![PathBuf::from("a.png")], Some(0));
+    let (mut session, _) = ViewerSession::from_document_list(list);
+    let snap = session.snapshot();
+    assert!(ui.is_top_bar_visible(&snap, true));
+    assert!(ui.is_bottom_bar_visible(&snap, false));
+
+    ui.menu_overflow_open = false;
+    ui.hover_bar_overflow_open = false;
+    assert!(!ui.is_top_bar_visible(&snap, true));
+    assert!(!ui.is_bottom_bar_visible(&snap, false));
+
+    ui.menu_overflow_open = true;
+    ui.hover_bar_overflow_open = true;
+    session.dispatch(Command::ToggleHideChrome);
+    let hidden_snap = session.snapshot();
+    assert!(!ui.is_top_bar_visible(&hidden_snap, false));
+    assert!(!ui.is_bottom_bar_visible(&hidden_snap, false));
+}
+
+#[test]
+fn responsive_chrome_overflow_policies_fit_wide_and_narrow_widths() {
+    use rv_ui::chrome::{
+        estimated_hover_bar_width, estimated_menubar_width, hidden_hover_bar_items,
+        hidden_menu_items, visible_hover_bar_items,
+    };
+
+    for view_w in [
+        320.0_f32, 348.0, 360.0, 480.0, 560.0, 680.0, 720.0, 900.0, 1280.0,
+    ] {
+        assert!(
+            estimated_menubar_width(view_w) <= view_w,
+            "menubar width overflows at {view_w}px"
+        );
+        assert!(
+            estimated_hover_bar_width(view_w) <= view_w - 16.0,
+            "hover bar width overflows budget at {view_w}px"
+        );
+        if view_w >= 900.0 {
+            assert!(hidden_menu_items(view_w).is_empty());
+        } else {
+            assert!(!hidden_menu_items(view_w).is_empty());
+        }
+        let hb_vis = visible_hover_bar_items(view_w);
+        if view_w >= 680.0 {
+            assert!(!hb_vis.overflow);
+            assert!(hidden_hover_bar_items(hb_vis).is_empty());
+        } else {
+            assert!(hb_vis.overflow);
+            assert!(!hidden_hover_bar_items(hb_vis).is_empty());
+        }
+    }
+}

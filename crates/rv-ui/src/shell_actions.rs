@@ -7,9 +7,12 @@ use std::time::Duration;
 
 use fluent_bundle::FluentValue;
 use gpui::{AsyncApp, ClipboardItem, Context, PathPromptOptions, WeakEntity, Window};
-use rv_core::{Command, ImageMetadata, ViewSnapshot, ViewerSession};
+use rv_core::{Command, ImageMetadata, LoadState, OverlayState, ViewSnapshot, ViewerSession};
 
 use super::{HostPlatform, ViewerShell, persist_config_for_session};
+use crate::chrome::{
+    hidden_hover_bar_items, hidden_menu_items, spawn_hover_bar_grace, visible_hover_bar_items,
+};
 use crate::i18n::Translator;
 use crate::ui_actions::{
     OSD_AUTO_DISMISS_DELAY, OsdDismissTransition, UiAction, UiModalKind, arm_osd_dismiss,
@@ -27,6 +30,7 @@ impl ViewerShell {
             UiAction::Dispatch(cmd) => self.dispatch_command(cmd, window, cx),
             UiAction::Rotate180 => self.dispatch_rotate_180(window, cx),
             UiAction::ToggleTopPanel(panel) => {
+                let _ = self.close_overflow_menus(cx);
                 if self.ui_state.active_top_panel == Some(panel) {
                     self.ui_state.active_top_panel = None;
                 } else {
@@ -39,10 +43,50 @@ impl ViewerShell {
                     cx.notify();
                 }
             }
+            UiAction::ToggleMenuOverflow => {
+                if self.ui_state.menu_overflow_open {
+                    let _ = self.close_overflow_menus(cx);
+                } else {
+                    if matches!(
+                        self.session.snapshot().chrome.overlay,
+                        OverlayState::ContextMenu { .. }
+                    ) {
+                        let _ = self.session.dispatch(Command::CloseOverlays);
+                    }
+                    self.ui_state.active_top_panel = None;
+                    let _ = self.close_overflow_menus(cx);
+                    self.ui_state.menu_overflow_open = true;
+                    cx.notify();
+                }
+            }
+            UiAction::ToggleHoverBarOverflow => {
+                if self.ui_state.hover_bar_overflow_open {
+                    let _ = self.close_overflow_menus(cx);
+                } else {
+                    if matches!(
+                        self.session.snapshot().chrome.overlay,
+                        OverlayState::ContextMenu { .. }
+                    ) {
+                        let _ = self.session.dispatch(Command::CloseOverlays);
+                    }
+                    self.ui_state.active_top_panel = None;
+                    self.ui_state.menu_overflow_open = false;
+                    self.ui_state.hover_bar_overflow_open = true;
+                    self.ui_state.hover_bar_grace_active = false;
+                    self.ui_state.hover_generation = self.ui_state.hover_generation.wrapping_add(1);
+                    cx.notify();
+                }
+            }
+            UiAction::CloseOverflowMenus => {
+                if self.close_overflow_menus(cx) {
+                    window.focus(&self.focus_handle, cx);
+                }
+            }
             UiAction::OpenModal(modal) => {
                 if modal == UiModalKind::DeleteConfirm {
                     return;
                 }
+                let _ = self.close_overflow_menus(cx);
                 if modal == UiModalKind::Rename {
                     self.open_rename_modal(cx);
                     return;
@@ -193,6 +237,7 @@ impl ViewerShell {
             UiAction::StartWindowDrag => window.start_window_move(),
             UiAction::ToggleHdrPreview => {
                 self.ui_state.hdr_preview_checked = !self.ui_state.hdr_preview_checked;
+                let _ = self.close_overflow_menus(cx);
                 cx.notify();
             }
             UiAction::OpenReleaseUrl(url) => {
@@ -216,6 +261,45 @@ impl ViewerShell {
 
     fn open_external_target_in_os(&self, target: &str) {
         self.host.open_external_target(target);
+    }
+
+    pub(super) fn close_overflow_menus(&mut self, cx: &mut Context<Self>) -> bool {
+        let closed_menu = std::mem::take(&mut self.ui_state.menu_overflow_open);
+        let closed_hb = std::mem::take(&mut self.ui_state.hover_bar_overflow_open);
+        if !closed_menu && !closed_hb {
+            return false;
+        }
+        if closed_hb && !self.ui_state.bottom_zone_hovered {
+            self.ui_state.hover_bar_hovered = false;
+            if !self.session.snapshot().chrome.lock_hover_bar {
+                self.ui_state.hover_bar_grace_active = true;
+                self.ui_state.hover_generation = self.ui_state.hover_generation.wrapping_add(1);
+                spawn_hover_bar_grace(self.ui_state.hover_generation, cx);
+            }
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn sync_overflow_menus_for_viewport(&mut self, view_w: f32) {
+        let snap = self.session.snapshot();
+        if self.ui_state.menu_overflow_open
+            && (snap.chrome.hide_chrome
+                || snap.chrome.mini_title
+                || hidden_menu_items(view_w).is_empty())
+        {
+            self.ui_state.menu_overflow_open = false;
+        }
+        if self.ui_state.hover_bar_overflow_open
+            && (snap.chrome.hide_chrome
+                || (matches!(snap.state, LoadState::Empty) && !snap.document.has_list)
+                || hidden_hover_bar_items(visible_hover_bar_items(view_w)).is_empty())
+        {
+            self.ui_state.hover_bar_overflow_open = false;
+            if !self.ui_state.bottom_zone_hovered {
+                self.ui_state.hover_bar_hovered = false;
+            }
+        }
     }
 
     pub(super) fn pick_photo_folder(&mut self, cx: &mut Context<Self>) {
