@@ -78,6 +78,7 @@ fn decoded_image_uses_single_pixel_buffer_with_exact_byte_len_and_color_info() {
         }),
         icc_profile: Some(Arc::from(&[1u8, 2, 3, 4][..])),
         icc_description: Some("Display P3".to_owned()),
+        gain_map: None,
     };
     let tagged =
         DecodedImage::from_rgba8(1, 1, vec![0; 4], FormatKind::Png).with_color(color.clone());

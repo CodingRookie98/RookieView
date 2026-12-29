@@ -135,6 +135,7 @@ impl GuardedIccProfile {
             hdr_metadata: None,
             icc_profile: Some(Arc::clone(&self.bytes)),
             icc_description: self.description.clone(),
+            gain_map: None,
         }
     }
 
@@ -607,6 +608,7 @@ pub fn srgb_encoded_fallback_color_info(source: &ColorInfo) -> ColorInfo {
         hdr_metadata: None,
         icc_profile: None,
         icc_description: None,
+        gain_map: None,
     }
 }
 

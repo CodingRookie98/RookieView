@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use crate::color::{ColorManagementMode, ToneMapOperator};
-use crate::effects::ImageFilterKind;
+use crate::color::{ColorManagementMode, HdrOutputMode, ToneMapOperator, canonical_opt_f32_bits};
+use crate::effects::{ImageFilterKind, TransparencyBgMode};
 use crate::grouping::GroupingPreference;
 use crate::slideshow::SlideshowTransition;
 use crate::update::{UpdateChannel, UpdateMode};
@@ -95,7 +95,7 @@ pub enum DeleteMode {
 }
 
 /// Persistent user configuration for RookieView.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct AppConfig {
     pub input_profile: InputProfile,
     pub esc_action: EscAction,
@@ -107,6 +107,14 @@ pub struct AppConfig {
     pub color_management_mode: ColorManagementMode,
     /// Persisted HDR to SDR tone-mapping operator.
     pub tone_map_operator: ToneMapOperator,
+    /// Persisted HDR output mode preference (`Off`, `Auto`, or `On`).
+    pub hdr_output_mode: HdrOutputMode,
+    /// Optional manual HDR peak luminance override in cd/m² (`100..=10000`).
+    pub hdr_peak_nits_override: Option<u32>,
+    /// Optional manual SDR white-level override in cd/m² (`80.0..=1000.0`).
+    pub hdr_sdr_white_nits_override: Option<f32>,
+    /// Persisted backdrop drawn behind transparent pixels.
+    pub transparency_bg_mode: TransparencyBgMode,
     pub gpu_tile_budget_mib: u32,
     pub prefetch_budget_mib: u32,
     pub update_mode: UpdateMode,
@@ -139,6 +147,84 @@ pub struct AppConfig {
     pub external_editor_path: Option<PathBuf>,
 }
 
+impl PartialEq for AppConfig {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            input_profile,
+            esc_action,
+            nav_boundary,
+            resample_filter,
+            image_filter,
+            color_management_mode,
+            tone_map_operator,
+            hdr_output_mode,
+            hdr_peak_nits_override,
+            hdr_sdr_white_nits_override,
+            transparency_bg_mode,
+            gpu_tile_budget_mib,
+            prefetch_budget_mib,
+            update_mode,
+            update_manifest_url,
+            photo_folders,
+            language,
+            theme,
+            update_channel,
+            skipped_version,
+            last_update_check_unix_secs,
+            debug_log,
+            last_seen_version,
+            update_fail_count,
+            update_backoff_until_unix_secs,
+            delete_mode,
+            confirm_delete_to_trash,
+            group_paired_files,
+            grouping_preference,
+            slideshow_interval_secs,
+            slideshow_repeat,
+            slideshow_shuffle,
+            slideshow_transition,
+            external_editor_path,
+        } = self;
+        *input_profile == other.input_profile
+            && *esc_action == other.esc_action
+            && *nav_boundary == other.nav_boundary
+            && *resample_filter == other.resample_filter
+            && *image_filter == other.image_filter
+            && *color_management_mode == other.color_management_mode
+            && *tone_map_operator == other.tone_map_operator
+            && *hdr_output_mode == other.hdr_output_mode
+            && *hdr_peak_nits_override == other.hdr_peak_nits_override
+            && canonical_opt_f32_bits(*hdr_sdr_white_nits_override)
+                == canonical_opt_f32_bits(other.hdr_sdr_white_nits_override)
+            && *transparency_bg_mode == other.transparency_bg_mode
+            && *gpu_tile_budget_mib == other.gpu_tile_budget_mib
+            && *prefetch_budget_mib == other.prefetch_budget_mib
+            && *update_mode == other.update_mode
+            && *update_manifest_url == other.update_manifest_url
+            && *photo_folders == other.photo_folders
+            && *language == other.language
+            && *theme == other.theme
+            && *update_channel == other.update_channel
+            && *skipped_version == other.skipped_version
+            && *last_update_check_unix_secs == other.last_update_check_unix_secs
+            && *debug_log == other.debug_log
+            && *last_seen_version == other.last_seen_version
+            && *update_fail_count == other.update_fail_count
+            && *update_backoff_until_unix_secs == other.update_backoff_until_unix_secs
+            && *delete_mode == other.delete_mode
+            && *confirm_delete_to_trash == other.confirm_delete_to_trash
+            && *group_paired_files == other.group_paired_files
+            && *grouping_preference == other.grouping_preference
+            && *slideshow_interval_secs == other.slideshow_interval_secs
+            && *slideshow_repeat == other.slideshow_repeat
+            && *slideshow_shuffle == other.slideshow_shuffle
+            && *slideshow_transition == other.slideshow_transition
+            && *external_editor_path == other.external_editor_path
+    }
+}
+
+impl Eq for AppConfig {}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -149,6 +235,10 @@ impl Default for AppConfig {
             image_filter: ImageFilterKind::default(),
             color_management_mode: ColorManagementMode::default(),
             tone_map_operator: ToneMapOperator::default(),
+            hdr_output_mode: HdrOutputMode::default(),
+            hdr_peak_nits_override: None,
+            hdr_sdr_white_nits_override: None,
+            transparency_bg_mode: TransparencyBgMode::default(),
             gpu_tile_budget_mib: 256,
             prefetch_budget_mib: 192,
             update_mode: UpdateMode::default(),

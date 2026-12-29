@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::cli_overrides::CliConfigOverrides;
 use crate::command::{Command, Effect};
-use crate::effects::ImageAdjustments;
+use crate::effects::{ColorChannelView, ImageAdjustments};
 use crate::metadata::ImageMetadata;
 use crate::navigation::NavOutcome;
 use crate::ports::DateTakenProvider;
@@ -73,6 +73,7 @@ pub struct ViewerSession {
     transform: ImageTransform,
     viewport: ViewportState,
     image_adjustments: ImageAdjustments,
+    channel_view: ColorChannelView,
     next_load_id: LoadId,
     config: AppConfig,
     cli_overrides: Option<CliConfigOverrides>,
@@ -104,6 +105,7 @@ impl ViewerSession {
             transform: ImageTransform::default(),
             viewport: ViewportState::default(),
             image_adjustments: ImageAdjustments::default(),
+            channel_view: ColorChannelView::default(),
             next_load_id: LoadId::new(1),
             config: AppConfig {
                 nav_boundary: NavBoundaryPolicy::Wrap,
@@ -195,6 +197,11 @@ impl ViewerSession {
     /// Return the session-only image adjustments (never persisted to [`AppConfig`]).
     pub fn image_adjustments(&self) -> ImageAdjustments {
         self.image_adjustments
+    }
+
+    /// Return the session-only isolated color-channel view (never persisted to [`AppConfig`]).
+    pub fn channel_view(&self) -> ColorChannelView {
+        self.channel_view
     }
 
     /// Replace the in-memory bookmark list (for example after loading from disk).
@@ -298,33 +305,19 @@ impl ViewerSession {
                 self.config.resample_filter = filter;
                 Vec::new()
             }
-            Command::SetImageFilter(filter) => {
-                self.config.image_filter = filter;
-                vec![Effect::PersistConfig]
-            }
-            Command::SetColorManagementMode(mode) => {
-                self.config.color_management_mode = mode;
-                vec![Effect::PersistConfig]
-            }
-            Command::CycleColorManagementMode => {
-                let mode = self.config.color_management_mode.next();
-                self.config.color_management_mode = mode;
-                let mut effects = self.emit_osd(OsdHint::ColorManagementModeChanged(mode));
-                effects.push(Effect::PersistConfig);
-                effects
-            }
-            Command::SetToneMapOperator(operator) => {
-                self.config.tone_map_operator = operator;
-                vec![Effect::PersistConfig]
-            }
-            Command::SetImageAdjustments(adjustments) => {
-                self.image_adjustments = adjustments.clamped();
-                Vec::new()
-            }
-            Command::ResetImageAdjustments => {
-                self.image_adjustments = ImageAdjustments::default();
-                Vec::new()
-            }
+            Command::SetImageFilter(_)
+            | Command::SetColorManagementMode(_)
+            | Command::CycleColorManagementMode
+            | Command::SetToneMapOperator(_)
+            | Command::SetHdrOutputMode(_)
+            | Command::SetHdrPeakNitsOverride(_)
+            | Command::SetHdrSdrWhiteNitsOverride(_)
+            | Command::ResetHdrOverrides
+            | Command::SetTransparencyBgMode(_)
+            | Command::SetImageAdjustments(_)
+            | Command::ResetImageAdjustments
+            | Command::SetColorChannelView(_)
+            | Command::ResetColorChannelView => self.dispatch_color_and_hdr(cmd),
             Command::ToggleFixZoomLevel => {
                 self.viewport.toggle_fix_zoom_level();
                 let enabled = self.viewport.zoom_lock().fix_zoom_level;
@@ -691,6 +684,7 @@ impl ViewerSession {
             },
             effects: EffectsSnapshot {
                 adjustments: self.image_adjustments,
+                channel_view: self.channel_view,
                 zoom_lock: self.viewport.zoom_lock(),
             },
             osd_hint: self.aux.osd_hint.as_ref(),

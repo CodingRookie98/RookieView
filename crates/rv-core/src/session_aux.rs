@@ -46,6 +46,95 @@ impl ViewerSession {
         }
     }
 
+    pub(super) fn dispatch_color_and_hdr(&mut self, cmd: Command) -> Vec<Effect> {
+        match cmd {
+            Command::SetImageFilter(filter) => {
+                self.config.image_filter = filter;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetColorManagementMode(mode) => {
+                self.config.color_management_mode = mode;
+                vec![Effect::PersistConfig]
+            }
+            Command::CycleColorManagementMode => {
+                let mode = self.config.color_management_mode.next();
+                self.config.color_management_mode = mode;
+                let mut effects = self.emit_osd(OsdHint::ColorManagementModeChanged(mode));
+                effects.push(Effect::PersistConfig);
+                effects
+            }
+            Command::SetToneMapOperator(operator) => {
+                self.config.tone_map_operator = operator;
+                vec![Effect::PersistConfig]
+            }
+            Command::SetHdrOutputMode(mode) => {
+                if self.config.hdr_output_mode == mode {
+                    Vec::new()
+                } else {
+                    self.config.hdr_output_mode = mode;
+                    vec![Effect::PersistConfig]
+                }
+            }
+            Command::SetHdrPeakNitsOverride(nits) => {
+                let normalized = crate::color::normalize_hdr_peak_nits_override(nits);
+                if self.config.hdr_peak_nits_override == normalized {
+                    Vec::new()
+                } else {
+                    self.config.hdr_peak_nits_override = normalized;
+                    vec![Effect::PersistConfig]
+                }
+            }
+            Command::SetHdrSdrWhiteNitsOverride(nits) => {
+                let normalized = crate::color::normalize_hdr_sdr_white_nits_override(nits);
+                if crate::color::canonical_opt_f32_bits(self.config.hdr_sdr_white_nits_override)
+                    == crate::color::canonical_opt_f32_bits(normalized)
+                {
+                    Vec::new()
+                } else {
+                    self.config.hdr_sdr_white_nits_override = normalized;
+                    vec![Effect::PersistConfig]
+                }
+            }
+            Command::ResetHdrOverrides => {
+                if self.config.hdr_peak_nits_override.is_none()
+                    && self.config.hdr_sdr_white_nits_override.is_none()
+                {
+                    Vec::new()
+                } else {
+                    self.config.hdr_peak_nits_override = None;
+                    self.config.hdr_sdr_white_nits_override = None;
+                    vec![Effect::PersistConfig]
+                }
+            }
+            Command::SetTransparencyBgMode(mode) => {
+                if self.config.transparency_bg_mode == mode {
+                    Vec::new()
+                } else {
+                    self.config.transparency_bg_mode = mode;
+                    vec![Effect::PersistConfig]
+                }
+            }
+            Command::SetImageAdjustments(adjustments) => {
+                self.image_adjustments = adjustments.clamped();
+                Vec::new()
+            }
+            Command::ResetImageAdjustments => {
+                self.image_adjustments = ImageAdjustments::default();
+                self.channel_view = ColorChannelView::Rgb;
+                Vec::new()
+            }
+            Command::SetColorChannelView(view) => {
+                self.channel_view = view;
+                Vec::new()
+            }
+            Command::ResetColorChannelView => {
+                self.channel_view = ColorChannelView::Rgb;
+                Vec::new()
+            }
+            _ => Vec::new(),
+        }
+    }
+
     pub(super) fn alloc_load_id(&mut self) -> LoadId {
         let id = self.next_load_id;
         self.next_load_id = id.next();

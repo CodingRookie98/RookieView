@@ -268,6 +268,7 @@ fn metadata_and_update_dtos_preserve_contract_fields() {
         bit_depth: Some(14),
         pixel_format: Some("RGB".to_owned()),
         orientation: Some(6),
+        gain_map: None,
     };
     assert_eq!(meta.width, Some(6000));
     assert_eq!(meta.artist.as_deref(), Some("Jane Doe"));

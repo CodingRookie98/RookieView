@@ -9,10 +9,11 @@ use std::path::PathBuf;
 use rv_app::persistence::ConfigStore;
 use rv_app::platform::resolve_app_paths;
 use rv_core::{
-    AppConfig, BookmarkEntry, ColorManagementMode, Command, DEFAULT_SLIDESHOW_INTERVAL_SECS,
-    DeleteMode, EscAction, GroupingPreference, ImageFilterKind, InputProfile, LanguagePreference,
-    NavBoundaryPolicy, ResampleFilterKind, SlideshowTransition, ThemePreference, ToneMapOperator,
-    UpdateChannel, UpdateMode, ViewerSession,
+    AppConfig, BookmarkEntry, ColorChannelView, ColorManagementMode, Command,
+    DEFAULT_SLIDESHOW_INTERVAL_SECS, DeleteMode, EscAction, GroupingPreference, HdrOutputMode,
+    ImageFilterKind, InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind,
+    SlideshowTransition, ThemePreference, ToneMapOperator, TransparencyBgMode, UpdateChannel,
+    UpdateMode, ViewerSession,
 };
 
 use super::support::TempTestDir;
@@ -638,5 +639,106 @@ fn v040_slideshow_and_external_editor_config_roundtrip_with_legacy_defaults()
     let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(&config_path)?)?;
     assert_eq!(saved["slideshow_transition"], "slide");
     assert_eq!(saved["future_v040_flag"]["keep"], true);
+    Ok(())
+}
+
+#[test]
+fn v050_hdr_and_transparency_config_roundtrip_normalizes_invalid_overrides_and_excludes_channel_view()
+-> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("v050_config_roundtrip")?;
+    let paths = dir.app_paths();
+    fs::create_dir_all(&paths.config_dir)?;
+    let config_path = paths.config_dir.join("config.json");
+    fs::write(
+        &config_path,
+        r##"{
+            "update_mode": "check_only",
+            "future_v050_flag": {"keep": true}
+        }"##,
+    )?;
+    let store = ConfigStore::new(paths.clone());
+    let legacy = store.load_config();
+    assert!(
+        !paths.config_dir.join("config.json.bak").exists(),
+        "legacy config without v0.5.0 fields must not be treated as corrupt"
+    );
+    assert_eq!(legacy.hdr_output_mode, HdrOutputMode::Auto);
+    assert_eq!(legacy.hdr_peak_nits_override, None);
+    assert_eq!(legacy.hdr_sdr_white_nits_override, None);
+    assert_eq!(
+        legacy.transparency_bg_mode,
+        TransparencyBgMode::Checkerboard
+    );
+
+    for (hdr_mode, expected_hdr) in [
+        (HdrOutputMode::Off, "off"),
+        (HdrOutputMode::Auto, "auto"),
+        (HdrOutputMode::On, "on"),
+    ] {
+        for (bg_mode, expected_bg) in [
+            (TransparencyBgMode::Checkerboard, "checkerboard"),
+            (TransparencyBgMode::Black, "black"),
+            (TransparencyBgMode::White, "white"),
+            (TransparencyBgMode::ThemeBg, "theme_bg"),
+        ] {
+            let custom = AppConfig {
+                hdr_output_mode: hdr_mode,
+                hdr_peak_nits_override: Some(600),
+                hdr_sdr_white_nits_override: Some(203.0),
+                transparency_bg_mode: bg_mode,
+                ..AppConfig::default()
+            };
+            store.save_config(&custom)?;
+            assert_eq!(store.load_config(), custom);
+            let saved: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(&config_path)?)?;
+            assert_eq!(saved["hdr_output_mode"], expected_hdr);
+            assert_eq!(saved["hdr_peak_nits_override"], 600);
+            assert_eq!(saved["hdr_sdr_white_nits_override"], 203.0);
+            assert_eq!(saved["transparency_bg_mode"], expected_bg);
+            assert_eq!(saved["future_v050_flag"]["keep"], true);
+        }
+    }
+
+    // Out-of-range numeric overrides normalize back to None instead of corrupting config.json.
+    fs::write(
+        &config_path,
+        r##"{
+            "hdr_output_mode": "on",
+            "hdr_peak_nits_override": 50,
+            "hdr_sdr_white_nits_override": 5000.0,
+            "transparency_bg_mode": "black",
+            "future_v050_flag": {"keep": true}
+        }"##,
+    )?;
+    let sanitized = store.load_config();
+    assert!(
+        !paths.config_dir.join("config.json.bak").exists(),
+        "out-of-range numeric overrides must normalize cleanly without backup"
+    );
+    assert_eq!(sanitized.hdr_output_mode, HdrOutputMode::On);
+    assert_eq!(sanitized.hdr_peak_nits_override, None);
+    assert_eq!(sanitized.hdr_sdr_white_nits_override, None);
+    assert_eq!(sanitized.transparency_bg_mode, TransparencyBgMode::Black);
+
+    let mut session = ViewerSession::with_config(AppConfig::default());
+    let _ = session.dispatch(Command::SetHdrOutputMode(HdrOutputMode::On));
+    let _ = session.dispatch(Command::SetHdrPeakNitsOverride(Some(1000)));
+    let _ = session.dispatch(Command::SetHdrSdrWhiteNitsOverride(Some(180.0)));
+    let _ = session.dispatch(Command::SetTransparencyBgMode(TransparencyBgMode::White));
+    let _ = session.dispatch(Command::SetColorChannelView(ColorChannelView::Green));
+    let persisted = session.config_for_persistence();
+    store.save_config(&persisted)?;
+    let saved_text = fs::read_to_string(&config_path)?;
+    assert!(
+        !saved_text.contains("channel_view"),
+        "session-only color channel view must never be written to config.json"
+    );
+    let reloaded = store.load_config();
+    assert_eq!(reloaded, persisted);
+    assert_eq!(reloaded.hdr_output_mode, HdrOutputMode::On);
+    assert_eq!(reloaded.hdr_peak_nits_override, Some(1000));
+    assert_eq!(reloaded.hdr_sdr_white_nits_override, Some(180.0));
+    assert_eq!(reloaded.transparency_bg_mode, TransparencyBgMode::White);
     Ok(())
 }

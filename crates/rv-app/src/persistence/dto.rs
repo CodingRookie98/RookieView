@@ -7,9 +7,10 @@ use std::path::PathBuf;
 
 use rv_core::{
     AppConfig, BookmarkEntry, ColorManagementMode, DEFAULT_SLIDESHOW_INTERVAL_SECS, DeleteMode,
-    EscAction, GroupingPreference, ImageFilterKind, InputProfile, LanguagePreference,
-    NavBoundaryPolicy, ResampleFilterKind, SlideshowTransition, ThemePreference, ToneMapOperator,
-    UpdateChannel, UpdateMode,
+    EscAction, GroupingPreference, HdrOutputMode, ImageFilterKind, InputProfile,
+    LanguagePreference, NavBoundaryPolicy, ResampleFilterKind, SlideshowTransition,
+    ThemePreference, ToneMapOperator, TransparencyBgMode, UpdateChannel, UpdateMode,
+    normalize_hdr_peak_nits_override, normalize_hdr_sdr_white_nits_override,
 };
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -205,6 +206,67 @@ impl From<ToneMapOperatorDto> for ToneMapOperator {
             ToneMapOperatorDto::Bt2408 => Self::Bt2408,
             ToneMapOperatorDto::Reinhard => Self::Reinhard,
             ToneMapOperatorDto::Clip => Self::Clip,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum HdrOutputModeDto {
+    Off,
+    #[default]
+    Auto,
+    On,
+}
+
+impl From<HdrOutputMode> for HdrOutputModeDto {
+    fn from(value: HdrOutputMode) -> Self {
+        match value {
+            HdrOutputMode::Off => Self::Off,
+            HdrOutputMode::Auto => Self::Auto,
+            HdrOutputMode::On => Self::On,
+        }
+    }
+}
+
+impl From<HdrOutputModeDto> for HdrOutputMode {
+    fn from(value: HdrOutputModeDto) -> Self {
+        match value {
+            HdrOutputModeDto::Off => Self::Off,
+            HdrOutputModeDto::Auto => Self::Auto,
+            HdrOutputModeDto::On => Self::On,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TransparencyBgModeDto {
+    #[default]
+    Checkerboard,
+    Black,
+    White,
+    ThemeBg,
+}
+
+impl From<TransparencyBgMode> for TransparencyBgModeDto {
+    fn from(value: TransparencyBgMode) -> Self {
+        match value {
+            TransparencyBgMode::Checkerboard => Self::Checkerboard,
+            TransparencyBgMode::Black => Self::Black,
+            TransparencyBgMode::White => Self::White,
+            TransparencyBgMode::ThemeBg => Self::ThemeBg,
+        }
+    }
+}
+
+impl From<TransparencyBgModeDto> for TransparencyBgMode {
+    fn from(value: TransparencyBgModeDto) -> Self {
+        match value {
+            TransparencyBgModeDto::Checkerboard => Self::Checkerboard,
+            TransparencyBgModeDto::Black => Self::Black,
+            TransparencyBgModeDto::White => Self::White,
+            TransparencyBgModeDto::ThemeBg => Self::ThemeBg,
         }
     }
 }
@@ -486,6 +548,16 @@ pub(super) struct AppConfigDto {
     color_management_mode: ColorManagementModeDto,
     #[serde(default)]
     tone_map_operator: ToneMapOperatorDto,
+    // v0.5.0 HDR output and transparency backdrop preferences. Session-only
+    // ColorChannelView is intentionally never represented in this DTO.
+    #[serde(default)]
+    hdr_output_mode: HdrOutputModeDto,
+    #[serde(default)]
+    hdr_peak_nits_override: Option<u32>,
+    #[serde(default)]
+    hdr_sdr_white_nits_override: Option<f32>,
+    #[serde(default)]
+    transparency_bg_mode: TransparencyBgModeDto,
     gpu_tile_budget_mib: u32,
     prefetch_budget_mib: u32,
     /// Legacy v0.1.1 boolean, still written (derived from `update_mode`) for older readers.
@@ -547,6 +619,10 @@ impl Default for AppConfigDto {
             image_filter: ImageFilterKindDto::None,
             color_management_mode: ColorManagementModeDto::Srgb,
             tone_map_operator: ToneMapOperatorDto::Bt2408,
+            hdr_output_mode: HdrOutputModeDto::Auto,
+            hdr_peak_nits_override: None,
+            hdr_sdr_white_nits_override: None,
+            transparency_bg_mode: TransparencyBgModeDto::Checkerboard,
             gpu_tile_budget_mib: 256,
             prefetch_budget_mib: 192,
             update_auto_check: None,
@@ -586,6 +662,12 @@ impl AppConfigDto {
             image_filter: cfg.image_filter.into(),
             color_management_mode: cfg.color_management_mode.into(),
             tone_map_operator: cfg.tone_map_operator.into(),
+            hdr_output_mode: cfg.hdr_output_mode.into(),
+            hdr_peak_nits_override: normalize_hdr_peak_nits_override(cfg.hdr_peak_nits_override),
+            hdr_sdr_white_nits_override: normalize_hdr_sdr_white_nits_override(
+                cfg.hdr_sdr_white_nits_override,
+            ),
+            transparency_bg_mode: cfg.transparency_bg_mode.into(),
             gpu_tile_budget_mib: cfg.gpu_tile_budget_mib,
             prefetch_budget_mib: cfg.prefetch_budget_mib,
             update_auto_check: Some(cfg.update_mode.compatible_auto_check()),
@@ -627,6 +709,12 @@ impl AppConfigDto {
             image_filter: self.image_filter.into(),
             color_management_mode: self.color_management_mode.into(),
             tone_map_operator: self.tone_map_operator.into(),
+            hdr_output_mode: self.hdr_output_mode.into(),
+            hdr_peak_nits_override: normalize_hdr_peak_nits_override(self.hdr_peak_nits_override),
+            hdr_sdr_white_nits_override: normalize_hdr_sdr_white_nits_override(
+                self.hdr_sdr_white_nits_override,
+            ),
+            transparency_bg_mode: self.transparency_bg_mode.into(),
             gpu_tile_budget_mib: self.gpu_tile_budget_mib,
             prefetch_budget_mib: self.prefetch_budget_mib,
             update_mode,

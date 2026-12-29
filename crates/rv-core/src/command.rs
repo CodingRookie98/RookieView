@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::color::{ColorManagementMode, ToneMapOperator};
-use crate::effects::{ImageAdjustments, ImageFilterKind};
+use crate::color::{ColorManagementMode, HdrOutputMode, ToneMapOperator};
+use crate::effects::{ColorChannelView, ImageAdjustments, ImageFilterKind, TransparencyBgMode};
 use crate::grouping::GroupingPreference;
 use crate::reading::{FitPolicy, OsdHint, ReadingMode, SortOrder};
 use crate::settings::{
@@ -87,10 +87,24 @@ pub enum Command {
     CycleColorManagementMode,
     /// Set and persist the HDR to SDR tone-mapping operator.
     SetToneMapOperator(ToneMapOperator),
+    /// Set and persist the HDR output mode (`Off`, `Auto`, or `On`).
+    SetHdrOutputMode(HdrOutputMode),
+    /// Set and persist the optional manual HDR peak luminance override (`100..=10000` nits).
+    SetHdrPeakNitsOverride(Option<u32>),
+    /// Set and persist the optional manual SDR white-level override (`80.0..=1000.0` nits).
+    SetHdrSdrWhiteNitsOverride(Option<f32>),
+    /// Clear manual HDR peak and SDR white-level overrides back to auto-detected values.
+    ResetHdrOverrides,
+    /// Set and persist the backdrop mode drawn behind transparent pixels.
+    SetTransparencyBgMode(TransparencyBgMode),
     /// Replace the session-only image adjustments (clamped; never persisted to `AppConfig`).
     SetImageAdjustments(ImageAdjustments),
-    /// Reset all session-only image adjustments back to identity.
+    /// Reset all session-only image adjustments and the isolated channel view back to identity.
     ResetImageAdjustments,
+    /// Set the session-only isolated color-channel view (never persisted to `AppConfig`).
+    SetColorChannelView(ColorChannelView),
+    /// Reset the session-only isolated color-channel view back to [`ColorChannelView::Rgb`].
+    ResetColorChannelView,
     /// Rotate the image 90 degrees clockwise.
     RotateCw,
     /// Rotate the image 90 degrees counter-clockwise.
