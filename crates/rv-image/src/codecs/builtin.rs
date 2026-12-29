@@ -251,7 +251,12 @@ fn decode_with_decoder_meta<D: image::ImageDecoder>(
     } else {
         PngColorMetadata::default()
     };
-    let source_color = decoder_color_info(format, decoder_icc.as_deref(), &png_metadata);
+    let mut source_color = decoder_color_info(format, decoder_icc.as_deref(), &png_metadata);
+    if format == FormatKind::Jpeg
+        && let Some(source) = source_bytes
+    {
+        source_color.gain_map = crate::gain_map::probe_jpeg_gain_map(source);
+    }
     let source_is_float = matches!(color_type, ColorType::Rgb32F | ColorType::Rgba32F);
     let high_precision = is_high_precision_color_type(color_type)
         || source_is_float

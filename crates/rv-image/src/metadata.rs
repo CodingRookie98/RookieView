@@ -129,7 +129,23 @@ fn extract_metadata(path: &Path) -> Result<ImageMetadata, ImageError> {
         }
     }
 
+    if format == Some(FormatKind::Jpeg) {
+        meta.gain_map = read_jpeg_gain_map_capped(&mut file);
+    }
+
     Ok(meta)
+}
+
+fn read_jpeg_gain_map_capped(file: &mut File) -> Option<rv_core::GainMapInfo> {
+    if file.seek(SeekFrom::Start(0)).is_err() {
+        return None;
+    }
+    let mut capped = CappedSeekReader::new(&*file, MAX_EXIF_SCAN_BYTES);
+    let mut bytes = Vec::new();
+    if capped.read_to_end(&mut bytes).is_err() {
+        return None;
+    }
+    crate::gain_map::probe_jpeg_gain_map(&bytes)
 }
 
 fn detect_format(file: &mut File, file_size: u64, path: &Path) -> Option<FormatKind> {
