@@ -146,6 +146,7 @@ pub struct NativeHdrController {
     last_display_seq: u64,
     last_hwnd: isize,
     init_failed_for_hwnd: Option<isize>,
+    last_present_fingerprint: Option<(u64, u64, ActiveHdrPipeline, u32, Option<u32>)>,
 }
 
 #[cfg(windows)]
@@ -167,6 +168,7 @@ impl NativeHdrController {
             last_display_seq: 0,
             last_hwnd: 0,
             init_failed_for_hwnd: None,
+            last_present_fingerprint: None,
         }
     }
 
@@ -182,6 +184,54 @@ impl NativeHdrController {
             inner.set_visible(false);
         }
         self.last_caps.active_pipeline = ActiveHdrPipeline::SdrSrgb;
+        self.last_present_fingerprint = None;
+    }
+
+    /// Cheap pre-check using the TTL-cached display capabilities (no `DisplayConfig` syscall
+    /// unless expired or invalidated by `WM_DISPLAYCHANGE`/`WM_DPICHANGED`/monitor change).
+    pub fn should_attempt_native_hdr(
+        &mut self,
+        main_hwnd: isize,
+        window_visible: bool,
+        has_ready_image: bool,
+        image_is_hdr: bool,
+        hdr_output_mode: HdrOutputMode,
+    ) -> bool {
+        if main_hwnd == 0 {
+            self.hide();
+            return false;
+        }
+        if self.last_hwnd != main_hwnd {
+            self.inner = None;
+            self.last_hwnd = main_hwnd;
+            self.init_failed_for_hwnd = None;
+            self.last_display_seq = 0;
+            self.last_present_fingerprint = None;
+            self.caps_cache.invalidate();
+        }
+        if let Some(inner) = self.inner.as_ref() {
+            let seq = inner.display_change_seq();
+            if seq != self.last_display_seq {
+                self.last_display_seq = seq;
+                self.last_present_fingerprint = None;
+                self.caps_cache.invalidate();
+            }
+        }
+        let caps = self
+            .caps_cache
+            .for_hwnd(main_hwnd as *mut core::ffi::c_void);
+        self.last_caps = caps.clone();
+        let activate = should_activate_native_hdr(NativeHdrActivationInput {
+            window_visible,
+            has_ready_image,
+            hdr_enabled: caps.hdr_enabled,
+            image_is_hdr,
+            hdr_output_mode,
+        });
+        if !activate {
+            self.hide();
+        }
+        activate
     }
 
     /// Synchronize underlay geometry, display HDR capabilities, and render a native HDR frame
@@ -191,28 +241,18 @@ impl NativeHdrController {
         &mut self,
         session: &mut ViewportRenderSession,
         params: NativeHdrFrameParams<'_>,
+        present_fingerprint: u64,
     ) -> ActiveHdrPipeline {
-        if params.main_hwnd == 0 {
-            self.hide();
+        if !self.should_attempt_native_hdr(
+            params.main_hwnd,
+            params.window_visible,
+            !params.scene.pages.is_empty(),
+            params.image_is_hdr,
+            params.hdr_output_mode,
+        ) {
             return ActiveHdrPipeline::SdrSrgb;
         }
-        if self.last_hwnd != params.main_hwnd {
-            self.inner = None;
-            self.last_hwnd = params.main_hwnd;
-            self.init_failed_for_hwnd = None;
-            self.last_display_seq = 0;
-            self.caps_cache.invalidate();
-        }
-        if let Some(inner) = self.inner.as_ref() {
-            let seq = inner.display_change_seq();
-            if seq != self.last_display_seq {
-                self.last_display_seq = seq;
-                self.caps_cache.invalidate();
-            }
-        }
-        let mut caps = self
-            .caps_cache
-            .for_hwnd(params.main_hwnd as *mut core::ffi::c_void);
+        let mut caps = self.last_caps.clone();
         if let Some(inner) = self.inner.as_ref() {
             caps = crate::platform::display_hdr::merge_surface_hdr_info(
                 caps,
@@ -221,18 +261,6 @@ impl NativeHdrController {
             );
         }
         self.last_caps = caps.clone();
-
-        let activate = should_activate_native_hdr(NativeHdrActivationInput {
-            window_visible: params.window_visible,
-            has_ready_image: !params.scene.pages.is_empty(),
-            hdr_enabled: caps.hdr_enabled,
-            image_is_hdr: params.image_is_hdr,
-            hdr_output_mode: params.hdr_output_mode,
-        });
-        if !activate {
-            self.hide();
-            return ActiveHdrPipeline::SdrSrgb;
-        }
 
         if self.inner.is_none() {
             if self.init_failed_for_hwnd == Some(params.main_hwnd) {
@@ -257,6 +285,7 @@ impl NativeHdrController {
         let pipeline = inner.preferred_pipeline(session.gpu().adapter());
         if pipeline == ActiveHdrPipeline::SdrSrgb {
             inner.set_visible(false);
+            self.last_present_fingerprint = None;
             self.last_caps.active_pipeline = ActiveHdrPipeline::SdrSrgb;
             return ActiveHdrPipeline::SdrSrgb;
         }
@@ -267,21 +296,45 @@ impl NativeHdrController {
         );
         let peak_nits =
             effective_hdr_peak_nits(params.hdr_peak_nits_override, caps.detected_peak_nits);
+
+        if inner.is_visible()
+            && self.last_present_fingerprint
+                == Some((
+                    present_fingerprint,
+                    self.last_display_seq,
+                    pipeline,
+                    white_nits.to_bits(),
+                    peak_nits,
+                ))
+        {
+            self.last_caps.active_pipeline = pipeline;
+            return pipeline;
+        }
+
         let mut effects = params.effects;
         apply_pipeline_to_effects(&mut effects, pipeline, white_nits, peak_nits);
 
         match inner.present_scene(session, params.scene, &effects, pipeline) {
             Ok(true) => {
                 self.last_caps.active_pipeline = pipeline;
+                self.last_present_fingerprint = Some((
+                    present_fingerprint,
+                    self.last_display_seq,
+                    pipeline,
+                    white_nits.to_bits(),
+                    peak_nits,
+                ));
                 pipeline
             }
             Ok(false) => {
+                self.last_present_fingerprint = None;
                 self.last_caps.active_pipeline = ActiveHdrPipeline::SdrSrgb;
                 ActiveHdrPipeline::SdrSrgb
             }
             Err(err) => {
                 log::warn!("native HDR present failed, falling back to SdrSrgb: {err}");
                 inner.set_visible(false);
+                self.last_present_fingerprint = None;
                 self.last_caps.active_pipeline = ActiveHdrPipeline::SdrSrgb;
                 ActiveHdrPipeline::SdrSrgb
             }
@@ -311,11 +364,24 @@ impl NativeHdrController {
     /// No-op on non-Windows hosts.
     pub fn hide(&mut self) {}
 
+    /// No-op on non-Windows hosts.
+    pub fn should_attempt_native_hdr(
+        &mut self,
+        _main_hwnd: isize,
+        _window_visible: bool,
+        _has_ready_image: bool,
+        _image_is_hdr: bool,
+        _hdr_output_mode: HdrOutputMode,
+    ) -> bool {
+        false
+    }
+
     /// Always returns `ActiveHdrPipeline::SdrSrgb` on non-Windows hosts.
     pub fn sync_and_render(
         &mut self,
         _session: &mut ViewportRenderSession,
         _params: NativeHdrFrameParams<'_>,
+        _present_fingerprint: u64,
     ) -> ActiveHdrPipeline {
         ActiveHdrPipeline::SdrSrgb
     }

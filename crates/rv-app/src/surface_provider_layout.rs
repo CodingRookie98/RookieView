@@ -161,3 +161,65 @@ pub(crate) fn compute_dual_spread_layout(params: DualSpreadParams) -> DualSpread
         secondary,
     }
 }
+
+pub(crate) fn hdr_present_fingerprint(
+    req: &rv_ui::presenter::SurfaceRenderRequest<'_>,
+    effects: &rv_ui::presenter::SurfaceRenderEffects,
+) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let hash_img = |img: &rv_core::DecodedImage,
+                    h: &mut std::collections::hash_map::DefaultHasher| {
+        img.width.hash(h);
+        img.height.hash(h);
+        match &img.pixels {
+            rv_core::PixelBuffer::Rgba8(b) => {
+                8u8.hash(h);
+                b.as_ptr().hash(h);
+                b.len().hash(h);
+            }
+            rv_core::PixelBuffer::Rgba16F(w) => {
+                16u8.hash(h);
+                w.as_ptr().hash(h);
+                w.len().hash(h);
+            }
+        }
+        img.color.primaries.hash(h);
+        img.color.transfer.hash(h);
+        img.color.is_hdr.hash(h);
+        img.color.icc_profile.as_deref().hash(h);
+    };
+    req.primary_id.get().hash(&mut hasher);
+    hash_img(req.primary, &mut hasher);
+    req.secondary.map(|(id, _)| id.get()).hash(&mut hasher);
+    if let Some((_, sec)) = req.secondary {
+        hash_img(sec, &mut hasher);
+    }
+    req.transform.rotation().hash(&mut hasher);
+    req.transform.is_flip_horizontal().hash(&mut hasher);
+    req.transform.is_flip_vertical().hash(&mut hasher);
+    std::mem::discriminant(&req.reading_mode).hash(&mut hasher);
+    req.zoom.to_bits().hash(&mut hasher);
+    req.pan_x.to_bits().hash(&mut hasher);
+    req.pan_y.to_bits().hash(&mut hasher);
+    req.phys_width.hash(&mut hasher);
+    req.phys_height.hash(&mut hasher);
+    std::mem::discriminant(&req.filter).hash(&mut hasher);
+    req.is_interacting.hash(&mut hasher);
+    req.checkerboard.hash(&mut hasher);
+    req.canvas_bg.hash(&mut hasher);
+    effects.image_filter.hash(&mut hasher);
+    effects.adjustments.brightness.to_bits().hash(&mut hasher);
+    effects.adjustments.contrast.to_bits().hash(&mut hasher);
+    effects.adjustments.saturation.to_bits().hash(&mut hasher);
+    effects.adjustments.gamma.to_bits().hash(&mut hasher);
+    effects.adjustments.exposure_ev.to_bits().hash(&mut hasher);
+    effects.adjustments.invert.hash(&mut hasher);
+    effects.adjustments.color_effect.hash(&mut hasher);
+    effects.tone_map_operator.hash(&mut hasher);
+    effects.color_management_mode.hash(&mut hasher);
+    effects.monitor_icc.as_deref().hash(&mut hasher);
+    effects.transparency_bg_mode.hash(&mut hasher);
+    effects.channel_view.hash(&mut hasher);
+    hasher.finish()
+}

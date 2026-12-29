@@ -50,15 +50,14 @@ impl Render for ViewerShell {
         if let Some(action) = non_ready {
             let dropped = self.render.transition.cancel();
             Self::drop_transition_images(dropped, window);
+            let was_hdr = self.render.presenter.active_hdr_pipeline() != ActiveHdrPipeline::SdrSrgb;
+            self.render.presenter.hide_native_hdr_underlay();
+            self.ui_state.hdr_display_caps.active_pipeline = ActiveHdrPipeline::SdrSrgb;
+            if was_hdr {
+                window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+            }
             let base = match action {
                 NonReadyLayer::Clear(msg) => {
-                    let was_hdr =
-                        self.render.presenter.active_hdr_pipeline() != ActiveHdrPipeline::SdrSrgb;
-                    self.render.presenter.hide_native_hdr_underlay();
-                    self.ui_state.hdr_display_caps.active_pipeline = ActiveHdrPipeline::SdrSrgb;
-                    if was_hdr {
-                        window.set_background_appearance(WindowBackgroundAppearance::Opaque);
-                    }
                     self.evict_all_cached_ids();
                     self.clear_animation_state();
                     self.render.presenter.clear_and_drop(window);

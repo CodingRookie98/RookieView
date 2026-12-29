@@ -438,19 +438,26 @@ fn extract_channel(rgb: vec3<f32>, channel_code: u32) -> vec3<f32> {
     return rgb;
 }
 
-fn sdr_white_in_output_space(output_code: u32, sdr_white_scale: f32) -> vec3<f32> {
-    if output_code == 1u {
-        let normalized = clamp(
-            (sdr_white_scale * SCRGB_REFERENCE_WHITE_NITS) / PQ_MAX_LUMINANCE_NITS,
-            0.0,
-            1.0,
-        );
-        return vec3<f32>(pq_oetf_channel(normalized));
+fn srgb_vec_to_linear(srgb: vec3<f32>) -> vec3<f32> {
+    let clamped = clamp(srgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec3<f32>(
+        srgb_to_linear_channel(clamped.r),
+        srgb_to_linear_channel(clamped.g),
+        srgb_to_linear_channel(clamped.b),
+    );
+}
+
+fn backdrop_srgb(mode: u32, frag_pos: vec2<f32>, cell_px: f32) -> vec3<f32> {
+    if mode == 1u {
+        return checker_color(frag_pos, cell_px);
     }
-    if output_code == 2u {
-        return vec3<f32>(clamp(sdr_white_scale, 0.0, F16_MAX_FINITE));
+    if mode == 3u {
+        return vec3<f32>(1.0);
     }
-    return vec3<f32>(1.0);
+    if mode == 4u {
+        return clamp(u_tile.bg_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    return vec3<f32>(0.0);
 }
 
 fn composite_backdrop(
@@ -463,13 +470,19 @@ fn composite_backdrop(
     if mode == 0u {
         return vec4<f32>(fg_rgb, alpha);
     }
-    var bg = vec3<f32>(0.0);
-    if mode == 1u {
-        bg = checker_color(frag_pos, u_tile.extra.y);
-    } else if mode == 3u {
-        bg = sdr_white_in_output_space(output_code, u_tile.hdr.z);
-    } else if mode == 4u {
-        bg = u_tile.bg_color.rgb;
+    let bg_srgb = backdrop_srgb(mode, frag_pos, u_tile.extra.y);
+    var bg = bg_srgb;
+    if output_code != 0u {
+        // Non-SDR paths convert sRGB backdrop colors through EOTF into the output color space
+        // without passing through the monitor 3D LUT.
+        bg = encode_output(
+            srgb_vec_to_linear(bg_srgb),
+            false,
+            0u,
+            output_code,
+            1.0,
+            u_tile.hdr.z,
+        );
     }
     return vec4<f32>(mix(bg, fg_rgb, alpha), 1.0);
 }
@@ -533,6 +546,22 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let adjusted = apply_adjustments(linear_in, u_tile.adjustments, flags);
     let exposed = adjusted * exp2(u_tile.hdr.x);
     let channel_rgb = extract_channel(exposed, channel_code);
+    let backdrop_mode = u32(u_tile.extra.x + 0.5);
+    if output_code != 0u && channel_code == 0u && backdrop_mode != 0u {
+        // Composite translucent foreground against linearized sRGB backdrop in linear Rec.709
+        // light before PQ/scRGB output encoding (and never through the monitor 3D LUT).
+        let linear_bg = srgb_vec_to_linear(backdrop_srgb(backdrop_mode, in.clip_pos.xy, u_tile.extra.y));
+        let blended = mix(linear_bg, max(channel_rgb, vec3<f32>(0.0)), filtered.a);
+        let hdr_rgb = encode_output(
+            blended,
+            is_hdr,
+            tone_code,
+            output_code,
+            u_tile.hdr.y,
+            u_tile.hdr.z,
+        );
+        return vec4<f32>(hdr_rgb, 1.0);
+    }
     var out_rgb = encode_output(
         channel_rgb,
         is_hdr,

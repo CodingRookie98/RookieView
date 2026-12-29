@@ -663,6 +663,15 @@ impl WgpuSurfaceProvider {
         req: &SurfaceRenderRequest<'_>,
         effects: &SurfaceRenderEffects,
     ) -> bool {
+        self.prepare_color_and_lut_inner(req, effects, true)
+    }
+
+    fn prepare_color_and_lut_inner(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: &SurfaceRenderEffects,
+        bake_monitor_lut: bool,
+    ) -> bool {
         let color_identity = (effects.color_management_mode, effects.monitor_icc.clone());
         if self
             .uploaded_color_identity
@@ -737,7 +746,11 @@ impl WgpuSurfaceProvider {
                 self.color_prep_builds += 1;
             }
         }
-        self.ensure_monitor_lut(effects)
+        if bake_monitor_lut {
+            self.ensure_monitor_lut(effects)
+        } else {
+            false
+        }
     }
 
     fn build_render_effects(
@@ -842,7 +855,20 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
 
     fn sync_native_hdr_state(&mut self, hdr_req: NativeHdrSyncRequest<'_>) -> ActiveHdrPipeline {
         let req = hdr_req.scene;
-        let apply_monitor_lut = self.prepare_color_and_lut(req, hdr_req.effects);
+        let image_is_hdr =
+            req.primary.color.is_hdr || req.secondary.is_some_and(|(_, img)| img.color.is_hdr);
+        let main_hwnd = self.main_hwnd.load(Ordering::Acquire);
+        if !self.hdr_controller.should_attempt_native_hdr(
+            main_hwnd,
+            hdr_req.window_visible,
+            true,
+            image_is_hdr,
+            hdr_req.hdr_output_mode,
+        ) {
+            return ActiveHdrPipeline::SdrSrgb;
+        }
+        // Native HDR never samples the SDR monitor 3D LUT; skip baking it here.
+        let _ = self.prepare_color_and_lut_inner(req, hdr_req.effects, false);
         let rects = split_dual_page_rects_for_pages(
             req.phys_width,
             req.phys_height,
@@ -869,11 +895,6 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
             )
         });
         let pages = build_page_layers(req, rects, &primary_src, secondary_src.as_ref());
-        let image_is_hdr = req.primary.color.is_hdr
-            || matches!(req.primary.pixels, PixelBuffer::Rgba16F(_))
-            || req.secondary.is_some_and(|(_, img)| {
-                img.color.is_hdr || matches!(img.pixels, PixelBuffer::Rgba16F(_))
-            });
         let scene = RenderScene {
             viewport_width: req.phys_width,
             viewport_height: req.phys_height,
@@ -884,11 +905,12 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
             clear_color: rv_ui::theme::rgb_u32_to_rgba_f32(req.canvas_bg),
             pages: &pages,
         };
-        let render_effects = Self::build_render_effects(hdr_req.effects, apply_monitor_lut);
+        let render_effects = Self::build_render_effects(hdr_req.effects, false);
+        let fingerprint = layout::hdr_present_fingerprint(req, hdr_req.effects);
         self.hdr_controller.sync_and_render(
             &mut self.session,
             NativeHdrFrameParams {
-                main_hwnd: self.main_hwnd.load(Ordering::Acquire),
+                main_hwnd,
                 window_visible: hdr_req.window_visible,
                 image_is_hdr,
                 hdr_output_mode: hdr_req.hdr_output_mode,
@@ -897,6 +919,7 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
                 scene: &scene,
                 effects: render_effects,
             },
+            fingerprint,
         )
     }
 

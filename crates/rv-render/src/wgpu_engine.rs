@@ -16,8 +16,9 @@ use crate::tile_cache::{
 use crate::tile_source::TilePixelFormat;
 use crate::wgpu_pass::{
     GpuTile, OffscreenTarget, TileDrawCall, build_tile_draw_call, compute_page_visibility,
-    readback_staging_buffer, record_render_pass, record_render_pass_to_view, record_target_copy,
-    texture_format_bytes_per_pixel, validate_page_layer,
+    encode_clear_color_for_output, readback_staging_buffer, record_render_pass,
+    record_render_pass_to_view, record_target_copy, texture_format_bytes_per_pixel,
+    validate_page_layer,
 };
 use crate::{RenderBudget, offscreen_texture_format, validate_target_dimensions};
 
@@ -551,7 +552,8 @@ impl ViewportRenderSession {
         };
 
         let tiles_drawn = draw_calls.len();
-        let bytes = self.submit_and_readback(pipeline, target, scene.clear_color, &draw_calls)?;
+        let clear_color = encode_clear_color_for_output(scene.clear_color, effects);
+        let bytes = self.submit_and_readback(pipeline, target, clear_color, &draw_calls)?;
 
         Ok(RawRenderedFrame {
             width: target.width,
@@ -611,7 +613,8 @@ impl ViewportRenderSession {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("rv-direct-view-encoder"),
             });
-        record_render_pass_to_view(pipeline, view, scene.clear_color, &draw_calls, &mut encoder);
+        let clear_color = encode_clear_color_for_output(scene.clear_color, effects);
+        record_render_pass_to_view(pipeline, view, clear_color, &draw_calls, &mut encoder);
         let _ = self.gpu.queue.submit(std::iter::once(encoder.finish()));
         Ok(draw_calls.len())
     }

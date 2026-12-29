@@ -379,6 +379,35 @@ where
         && effects.adjustments.is_identity()
         && effects.channel_view.is_rgb()
         && !image.color.is_hdr;
+    let effective_color = if image.as_rgba16f().is_some() {
+        ColorInfo {
+            primaries: image.color.primaries,
+            transfer: TransferFunction::Srgb,
+            is_hdr: false,
+            hdr_metadata: None,
+            icc_profile: None,
+            icc_description: None,
+            gain_map: None,
+        }
+    } else {
+        image.color.clone()
+    };
+    let is_rgb_single = matches!(
+        effects.channel_view,
+        ColorChannelView::Red | ColorChannelView::Green | ColorChannelView::Blue
+    );
+    if is_rgb_single && effects.color_management_mode != ColorManagementMode::Off {
+        // Match GPU shader order: convert source primaries into working sRGB BEFORE extracting
+        // an isolated R/G/B channel, then apply the monitor profile strictly to grayscale.
+        let rgba8 = capture_filter::process_single_channel_cm(
+            image,
+            expected,
+            &effective_color,
+            effects,
+            color_manager,
+        )?;
+        return CapturedRgba8::from_parts(image.width, image.height, rgba8);
+    }
     let mut rgba8 = if identity && let Some(bytes) = image.as_rgba8() {
         if bytes.len() != expected {
             return Err(ImageError::Decode(format!(
@@ -398,19 +427,6 @@ where
         copy
     } else {
         capture_filter::process_pixels(image, effects)?
-    };
-    let effective_color = if image.as_rgba16f().is_some() {
-        ColorInfo {
-            primaries: image.color.primaries,
-            transfer: TransferFunction::Srgb,
-            is_hdr: false,
-            hdr_metadata: None,
-            icc_profile: None,
-            icc_description: None,
-            gain_map: None,
-        }
-    } else {
-        image.color.clone()
     };
     if effects.color_management_mode != ColorManagementMode::Off
         && effects.channel_view != ColorChannelView::Alpha

@@ -6,7 +6,10 @@ use bytemuck::{Pod, Zeroable};
 use rv_core::{ImageError, ResampleFilterKind};
 
 use crate::d4::{d4_disp_to_src, d4_src_to_disp, encode_d4, encode_filter};
-use crate::effects::{OutputColorSpace, RenderEffects, TileEffectUniforms, encode_backdrop_mode};
+use crate::effects::{
+    F16_MAX_FINITE, OutputColorSpace, PQ_MAX_LUMINANCE_NITS, RenderEffects, TileEffectUniforms,
+    encode_backdrop_mode,
+};
 use crate::tile_cache::{TileRect, mip_dimensions};
 use crate::tile_source::TilePixelFormat;
 use crate::wgpu_engine::{PageLayer, RenderScene, WgpuGpuContext};
@@ -268,6 +271,68 @@ pub(crate) fn build_tile_draw_call(
         bind_group,
         scissor: vis.scissor,
     }
+}
+
+/// Convert an sRGB-encoded canvas clear color into the active render pass output space.
+///
+/// `SdrSrgb` returns `clear_color` unchanged; `ScRgbLinear` and `Hdr10Pq` apply exact sRGB EOTF
+/// first so letterbox bars match `TransparencyBgMode::ThemeBg` inside `shader.wgsl`.
+pub(crate) fn encode_clear_color_for_output(
+    clear_color: [f32; 4],
+    effects: &RenderEffects,
+) -> [f32; 4] {
+    if effects.output_color_space == OutputColorSpace::SdrSrgb {
+        return clear_color;
+    }
+    let srgb_to_linear = |v: f32| {
+        let c = v.clamp(0.0, 1.0);
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lin = [
+        srgb_to_linear(clear_color[0]),
+        srgb_to_linear(clear_color[1]),
+        srgb_to_linear(clear_color[2]),
+    ];
+    let rgb = match effects.output_color_space {
+        OutputColorSpace::SdrSrgb => lin,
+        OutputColorSpace::ScRgbLinear => {
+            let scale = if effects.sdr_white_scale.is_finite() && effects.sdr_white_scale > 0.0 {
+                effects.sdr_white_scale
+            } else {
+                1.0
+            };
+            lin.map(|c| (c * scale).clamp(0.0, F16_MAX_FINITE))
+        }
+        OutputColorSpace::Hdr10Pq => {
+            let white_nits = effects.sdr_white_nits();
+            let bt2020 = [
+                (0.627_403_9 * lin[0] + 0.329_283 * lin[1] + 0.043_313_1 * lin[2]).max(0.0),
+                (0.069_097_3 * lin[0] + 0.919_540_4 * lin[1] + 0.011_362_3 * lin[2]).max(0.0),
+                (0.016_391_4 * lin[0] + 0.088_013_3 * lin[1] + 0.895_595_3 * lin[2]).max(0.0),
+            ];
+            let m1 = 2610.0_f32 / 16384.0;
+            let m2 = (2523.0_f32 / 4096.0) * 128.0;
+            let c1 = 3424.0_f32 / 4096.0;
+            let c2 = (2413.0_f32 / 4096.0) * 32.0;
+            let c3 = (2392.0_f32 / 4096.0) * 32.0;
+            bt2020.map(|c| {
+                let x = ((c * white_nits) / PQ_MAX_LUMINANCE_NITS).clamp(0.0, 1.0);
+                if x <= 0.0 {
+                    0.0
+                } else {
+                    let xm1 = x.powf(m1);
+                    ((c1 + c2 * xm1) / (1.0 + c3 * xm1))
+                        .clamp(0.0, 1.0)
+                        .powf(m2)
+                }
+            })
+        }
+    };
+    [rgb[0], rgb[1], rgb[2], clear_color[3]]
 }
 
 pub(crate) fn record_render_pass(

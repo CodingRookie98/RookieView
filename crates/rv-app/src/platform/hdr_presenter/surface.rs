@@ -43,6 +43,10 @@ impl WindowsHdrPresenter {
         self.underlay.set_visible(visible);
     }
 
+    pub(super) fn is_visible(&self) -> bool {
+        self.underlay.is_visible()
+    }
+
     pub(super) fn surface_max_nits(&self, adapter: &wgpu::Adapter) -> Option<f32> {
         let surface = self.surface.as_ref()?;
         surface.display_hdr_info(adapter).luminance?.max_nits
@@ -59,12 +63,14 @@ impl WindowsHdrPresenter {
         let pq_flag = wgpu::SurfaceColorSpace::Bt2100Pq
             .to_color_spaces()
             .unwrap_or(wgpu::SurfaceColorSpaces::empty());
-        let supports_scrgb = caps
-            .color_spaces(wgpu::TextureFormat::Rgba16Float)
-            .contains(scrgb_flag);
-        let supports_pq = caps
-            .color_spaces(wgpu::TextureFormat::Rgb10a2Unorm)
-            .contains(pq_flag);
+        let supports_scrgb = !scrgb_flag.is_empty()
+            && caps
+                .color_spaces(wgpu::TextureFormat::Rgba16Float)
+                .contains(scrgb_flag);
+        let supports_pq = !pq_flag.is_empty()
+            && caps
+                .color_spaces(wgpu::TextureFormat::Rgb10a2Unorm)
+                .contains(pq_flag);
         choose_hdr_pipeline(supports_scrgb, supports_pq)
     }
 
@@ -117,6 +123,7 @@ impl WindowsHdrPresenter {
             }
             wgpu::CurrentSurfaceTexture::Lost => {
                 self.configured = None;
+                self.surface = None;
                 self.surface = Some(create_wgpu_surface(
                     session.gpu().instance(),
                     self.underlay.underlay_hwnd(),

@@ -354,3 +354,52 @@ pub(super) fn process_pixels(
     process_filtered_rows(image, width, height, effects.image_filter, &shade, &mut out)?;
     Ok(out)
 }
+
+pub(super) fn process_single_channel_cm<C>(
+    image: &DecodedImage,
+    expected: usize,
+    effective_color: &rv_core::ColorInfo,
+    effects: &SurfaceRenderEffects,
+    color_manager: &C,
+) -> Result<Vec<u8>, ImageError>
+where
+    C: Fn(&mut [u8], &rv_core::ColorInfo, rv_core::ColorManagementMode, Option<&[u8]>),
+{
+    let mut rgba8 = if let Some(bytes) = image.as_rgba8() {
+        if bytes.len() != expected {
+            return Err(ImageError::Decode(format!(
+                "invalid RGBA8 buffer length for {}x{}: expected {expected} bytes, got {}",
+                image.width,
+                image.height,
+                bytes.len()
+            )));
+        }
+        let mut working = Vec::new();
+        working.try_reserve_exact(expected).map_err(|err| {
+            ImageError::TooLarge(format!(
+                "failed to allocate capture working copy ({expected} bytes): {err}"
+            ))
+        })?;
+        working.extend_from_slice(bytes);
+        color_manager(
+            &mut working,
+            effective_color,
+            rv_core::ColorManagementMode::Srgb,
+            None,
+        );
+        let working_img =
+            DecodedImage::from_rgba8(image.width, image.height, working, image.format);
+        process_pixels(&working_img, effects)?
+    } else {
+        process_pixels(image, effects)?
+    };
+    if effects.color_management_mode == rv_core::ColorManagementMode::Monitor {
+        color_manager(
+            &mut rgba8,
+            &rv_core::ColorInfo::srgb(),
+            rv_core::ColorManagementMode::Monitor,
+            effects.monitor_icc.as_deref(),
+        );
+    }
+    Ok(rgba8)
+}

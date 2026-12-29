@@ -178,6 +178,64 @@ fn channel_view_capture_isolates_rgb_and_linear_alpha_without_background() {
 }
 
 #[test]
+fn single_channel_capture_converts_source_to_srgb_before_extraction_and_monitor_on_gray() {
+    use rv_core::{ColorInfo, ColorManagementMode, ColorPrimaries, TransferFunction};
+    use std::sync::Mutex;
+
+    let mut img = DecodedImage::from_rgba8(1, 1, vec![200, 50, 10, 128], FormatKind::Png);
+    img.color = ColorInfo {
+        primaries: ColorPrimaries::DisplayP3,
+        transfer: TransferFunction::Srgb,
+        is_hdr: false,
+        hdr_metadata: None,
+        icc_profile: Some(std::sync::Arc::from(vec![1u8; 4])),
+        icc_description: Some("Display P3".to_owned()),
+        gain_map: None,
+    };
+
+    let calls = Mutex::new(Vec::<(ColorPrimaries, ColorManagementMode, bool)>::new());
+    let out = process_decoded_to_rgba8(
+        &img,
+        &SurfaceRenderEffects {
+            channel_view: ColorChannelView::Red,
+            color_management_mode: ColorManagementMode::Monitor,
+            monitor_icc: Some(std::sync::Arc::from(vec![2u8; 4])),
+            ..SurfaceRenderEffects::default()
+        },
+        &|pixels, color, mode, mon_icc| {
+            calls
+                .lock()
+                .expect("calls lock")
+                .push((color.primaries, mode, mon_icc.is_some()));
+            if mode == ColorManagementMode::Srgb {
+                // Simulate P3->sRGB shift before channel extraction.
+                pixels[0] = 220;
+                pixels[1] = 40;
+                pixels[2] = 5;
+            } else if mode == ColorManagementMode::Monitor {
+                // Simulate monitor curve applied strictly to the extracted grayscale pixels.
+                assert_eq!(pixels[0], pixels[1]);
+                assert_eq!(pixels[1], pixels[2]);
+                for ch in &mut pixels[..3] {
+                    *ch = ch.saturating_sub(10);
+                }
+            }
+        },
+    )
+    .expect("monitor single channel");
+
+    let recorded = calls.into_inner().expect("recorded calls");
+    assert_eq!(
+        recorded,
+        vec![
+            (ColorPrimaries::DisplayP3, ColorManagementMode::Srgb, false),
+            (ColorPrimaries::Bt709, ColorManagementMode::Monitor, true),
+        ]
+    );
+    assert_eq!(out.rgba8, vec![210, 210, 210, 255]);
+}
+
+#[test]
 fn meta_info_formats_gain_map_in_both_locales_and_omits_when_absent() {
     let en = Translator::new("en");
     let zh = Translator::new("zh-CN");

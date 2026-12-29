@@ -6,15 +6,17 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Once};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
+use windows_sys::Win32::Graphics::Gdi::{
+    ClientToScreen, MONITOR_DEFAULTTONEAREST, MonitorFromWindow,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, HTTRANSPARENT, IsIconic,
     IsWindowVisible, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_SHOWWINDOW,
     SetWindowPos, ShowWindow, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_NCDESTROY, WM_NCHITTEST,
-    WM_WINDOWPOSCHANGED, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-    WS_POPUP,
+    WM_SHOWWINDOW, WM_WINDOWPOSCHANGED, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 const UNDERLAY_CLASS_NAME: &[u16] = &[
@@ -50,14 +52,19 @@ struct SubclassShared {
     underlay_hwnd: AtomicIsize,
     visible: AtomicBool,
     display_change_seq: AtomicU64,
+    last_monitor: AtomicIsize,
 }
 
 impl SubclassShared {
-    fn new(underlay_hwnd: HWND) -> Self {
+    fn new(main_hwnd: HWND, underlay_hwnd: HWND) -> Self {
+        // SAFETY: `main_hwnd` is the live host window.
+        let initial_monitor =
+            unsafe { MonitorFromWindow(main_hwnd, MONITOR_DEFAULTTONEAREST) } as isize;
         Self {
             underlay_hwnd: AtomicIsize::new(underlay_hwnd as isize),
             visible: AtomicBool::new(false),
             display_change_seq: AtomicU64::new(0),
+            last_monitor: AtomicIsize::new(initial_monitor),
         }
     }
 }
@@ -70,8 +77,9 @@ pub(super) struct UnderlayWindow {
     main_hwnd: isize,
     underlay_hwnd: isize,
     shared: Arc<SubclassShared>,
-    subclass_installed: bool,
-    visible: bool,
+    /// Raw pointer token transferred to `SetWindowSubclass` (`0` when not installed).
+    /// Reclaimed either in `Drop` (iff `RemoveWindowSubclass != 0`) or in `WM_NCDESTROY`.
+    subclass_ref_data: usize,
 }
 
 impl UnderlayWindow {
@@ -105,10 +113,10 @@ impl UnderlayWindow {
             ));
         }
 
-        let shared = Arc::new(SubclassShared::new(underlay_hwnd));
+        let shared = Arc::new(SubclassShared::new(main_hwnd as HWND, underlay_hwnd));
         let raw = Arc::into_raw(Arc::clone(&shared)) as usize;
         // SAFETY: `main_hwnd` belongs to the live GPUI window; `raw` is reclaimed in
-        // `WM_NCDESTROY` or immediately below if `SetWindowSubclass` fails.
+        // `WM_NCDESTROY`, in `Drop` when `RemoveWindowSubclass != 0`, or below on failure.
         let ok = unsafe {
             SetWindowSubclass(
                 main_hwnd as HWND,
@@ -117,22 +125,21 @@ impl UnderlayWindow {
                 raw,
             )
         };
-        let subclass_installed = if ok == 0 {
+        let subclass_ref_data = if ok == 0 {
             // SAFETY: Failed installation means the subclass proc will never receive `raw`.
             unsafe {
                 let _ = Arc::from_raw(raw as *const SubclassShared);
             }
-            false
+            0
         } else {
-            true
+            raw
         };
 
         Ok(Self {
             main_hwnd,
             underlay_hwnd: underlay_hwnd as isize,
             shared,
-            subclass_installed,
-            visible: false,
+            subclass_ref_data,
         })
     }
 
@@ -144,32 +151,35 @@ impl UnderlayWindow {
         self.shared.display_change_seq.load(Ordering::Acquire)
     }
 
+    pub(super) fn is_visible(&self) -> bool {
+        self.shared.visible.load(Ordering::Acquire)
+    }
+
     pub(super) fn is_main_presentable(&self) -> bool {
-        // SAFETY: `main_hwnd` is the host window monitored by this underlay.
-        unsafe {
-            IsWindowVisible(self.main_hwnd as HWND) != 0 && IsIconic(self.main_hwnd as HWND) == 0
-        }
+        is_hwnd_presentable(self.main_hwnd as HWND)
     }
 
     pub(super) fn sync_geometry(&mut self, ensure_shown: bool) -> Option<(u32, u32)> {
+        if !self.is_main_presentable() {
+            self.set_visible(false);
+            return None;
+        }
         let (w, h) = sync_underlay_pos(
             self.main_hwnd as HWND,
             self.underlay_hwnd as HWND,
             ensure_shown,
         )?;
         if ensure_shown {
-            self.visible = true;
             self.shared.visible.store(true, Ordering::Release);
         }
         Some((w, h))
     }
 
     pub(super) fn set_visible(&mut self, visible: bool) {
-        if self.visible == visible {
+        let prev = self.shared.visible.swap(visible, Ordering::AcqRel);
+        if prev == visible {
             return;
         }
-        self.visible = visible;
-        self.shared.visible.store(visible, Ordering::Release);
         if self.underlay_hwnd != 0 {
             // SAFETY: `underlay_hwnd` stays alive until `Drop`.
             unsafe {
@@ -184,16 +194,23 @@ impl Drop for UnderlayWindow {
     fn drop(&mut self) {
         self.shared.underlay_hwnd.store(0, Ordering::Release);
         self.shared.visible.store(false, Ordering::Release);
-        if self.subclass_installed && self.main_hwnd != 0 {
-            // SAFETY: Detach before dropping so callbacks stop before HWND destruction.
-            unsafe {
-                let _ = RemoveWindowSubclass(
+        if self.subclass_ref_data != 0 && self.main_hwnd != 0 {
+            // SAFETY: Reclaim the leaked `Arc::into_raw` token iff `RemoveWindowSubclass`
+            // actually removed the subclass (0 means `WM_NCDESTROY` already reclaimed it).
+            let removed = unsafe {
+                RemoveWindowSubclass(
                     self.main_hwnd as HWND,
                     Some(main_subclass_proc),
                     SUBCLASS_ID,
-                );
+                )
+            };
+            if removed != 0 {
+                // SAFETY: Subclass callback is detached and will never run again for `ref_data`.
+                unsafe {
+                    let _ = Arc::from_raw(self.subclass_ref_data as *const SubclassShared);
+                }
             }
-            self.subclass_installed = false;
+            self.subclass_ref_data = 0;
         }
         if self.underlay_hwnd != 0 {
             // SAFETY: Callers drop `wgpu::Surface` before dropping `UnderlayWindow`.
@@ -249,21 +266,43 @@ unsafe extern "system" fn main_subclass_proc(
         let shared = unsafe { &*(ref_data as *const SubclassShared) };
         match msg {
             WM_DISPLAYCHANGE | WM_DPICHANGED => {
+                // SAFETY: `hwnd` is the live subclassed window.
+                let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) } as isize;
+                if monitor != 0 {
+                    shared.last_monitor.store(monitor, Ordering::Release);
+                }
                 shared.display_change_seq.fetch_add(1, Ordering::Release);
             }
+            WM_SHOWWINDOW => {
+                if wparam == 0 {
+                    hide_underlay_from_subclass(shared);
+                }
+            }
             WM_WINDOWPOSCHANGED => {
-                shared.display_change_seq.fetch_add(1, Ordering::Release);
-                let underlay = shared.underlay_hwnd.load(Ordering::Acquire) as HWND;
-                if !underlay.is_null() && shared.visible.load(Ordering::Acquire) {
-                    let _ = sync_underlay_pos(hwnd, underlay, false);
+                // SAFETY: `hwnd` is the live subclassed window.
+                let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) } as isize;
+                if monitor != 0 && shared.last_monitor.swap(monitor, Ordering::AcqRel) != monitor {
+                    shared.display_change_seq.fetch_add(1, Ordering::Release);
+                }
+                if !is_hwnd_presentable(hwnd) {
+                    hide_underlay_from_subclass(shared);
+                } else {
+                    let underlay = shared.underlay_hwnd.load(Ordering::Acquire) as HWND;
+                    if !underlay.is_null() && shared.visible.load(Ordering::Acquire) {
+                        let _ = sync_underlay_pos(hwnd, underlay, false);
+                    }
                 }
             }
             WM_NCDESTROY => {
-                // SAFETY: Forward first, then detach subclass and drop the owning `Arc`.
+                // SAFETY: Forward first, then detach subclass and drop the owning `Arc` only if
+                // removal succeeds (guards against racing with `UnderlayWindow::drop`).
                 let result = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
-                unsafe {
-                    let _ = RemoveWindowSubclass(hwnd, Some(main_subclass_proc), uid_subclass);
-                    let _ = Arc::from_raw(ref_data as *const SubclassShared);
+                let removed =
+                    unsafe { RemoveWindowSubclass(hwnd, Some(main_subclass_proc), uid_subclass) };
+                if removed != 0 {
+                    unsafe {
+                        let _ = Arc::from_raw(ref_data as *const SubclassShared);
+                    }
                 }
                 return result;
             }
@@ -272,6 +311,25 @@ unsafe extern "system" fn main_subclass_proc(
     }
     // SAFETY: Chain remaining messages to the original window procedure.
     unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
+fn is_hwnd_presentable(hwnd: HWND) -> bool {
+    if hwnd.is_null() {
+        return false;
+    }
+    // SAFETY: `hwnd` is checked non-null and belongs to the host window.
+    unsafe { IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0 }
+}
+
+fn hide_underlay_from_subclass(shared: &SubclassShared) {
+    shared.visible.store(false, Ordering::Release);
+    let underlay = shared.underlay_hwnd.load(Ordering::Acquire) as HWND;
+    if !underlay.is_null() {
+        // SAFETY: `underlay` stays valid until `UnderlayWindow::drop` clears `underlay_hwnd`.
+        unsafe {
+            let _ = ShowWindow(underlay, SW_HIDE);
+        }
+    }
 }
 
 fn sync_underlay_pos(
