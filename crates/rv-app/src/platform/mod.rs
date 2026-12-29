@@ -4,6 +4,7 @@
 pub mod clipboard;
 pub mod console;
 pub mod delete;
+pub mod display_hdr;
 pub mod display_icc;
 pub mod paths;
 pub mod raw_host;

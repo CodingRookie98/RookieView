@@ -612,7 +612,10 @@ pub fn srgb_encoded_fallback_color_info(source: &ColorInfo) -> ColorInfo {
     }
 }
 
-fn primaries_to_rec709_matrix(primaries: ColorPrimaries) -> Option<[[f32; 3]; 3]> {
+/// Return the linear-light 3x3 row-major matrix converting `primaries` into Rec.709/sRGB.
+/// Returns `None` when the source is already Rec.709 or unspecified.
+#[must_use]
+pub fn primaries_to_rec709_matrix(primaries: ColorPrimaries) -> Option<[[f32; 3]; 3]> {
     match primaries {
         ColorPrimaries::DisplayP3 | ColorPrimaries::DciP3 => Some([
             [1.224_940_1, -0.224_940_1, 0.0],
@@ -631,6 +634,104 @@ fn primaries_to_rec709_matrix(primaries: ColorPrimaries) -> Option<[[f32; 3]; 3]
         ]),
         ColorPrimaries::Bt709 | ColorPrimaries::Unknown => None,
     }
+}
+
+/// Bake an sRGB -> monitor ICC 3D LUT (`size^3` lattice, `r` fastest, `g` middle, `b` slowest)
+/// into IEEE 754 binary16 RGBA words (`alpha = 1.0`) suitable for GPU `Rgba16Float` 3D textures.
+///
+/// The monitor ICC profile is subject to the 4 MiB cap and parsed/transformed inside
+/// `catch_unwind` using `moxcms::ColorProfile::create_transform_f32`.
+///
+/// # Errors
+///
+/// Returns [`ColorError::ProfileTooLarge`] / [`ColorError::InvalidProfile`] when the monitor
+/// profile is rejected, or [`ColorError::Transform`] when `size` is outside `2..=128` or CMS
+/// transform creation/execution fails.
+pub fn bake_srgb_to_monitor_lut_3d_rgba16f(
+    monitor_icc: &[u8],
+    size: u32,
+) -> Result<Vec<u16>, ColorError> {
+    const MIN_LUT_SIZE: u32 = 2;
+    const MAX_LUT_SIZE: u32 = 128;
+    if !(MIN_LUT_SIZE..=MAX_LUT_SIZE).contains(&size) {
+        return Err(ColorError::Transform(format!(
+            "invalid 3D LUT size {size}: must be in {MIN_LUT_SIZE}..={MAX_LUT_SIZE}"
+        )));
+    }
+    let guarded = parse_icc_profile(monitor_icc)?;
+    let side = size as usize;
+    let voxel_count = side
+        .checked_mul(side)
+        .and_then(|v| v.checked_mul(side))
+        .ok_or_else(|| ColorError::Transform("3D LUT voxel count overflow".to_owned()))?;
+    let rgb_len = voxel_count
+        .checked_mul(3)
+        .ok_or_else(|| ColorError::Transform("3D LUT RGB buffer overflow".to_owned()))?;
+    let rgba_len = voxel_count
+        .checked_mul(4)
+        .ok_or_else(|| ColorError::Transform("3D LUT RGBA buffer overflow".to_owned()))?;
+
+    let mut src_rgb = Vec::new();
+    src_rgb
+        .try_reserve_exact(rgb_len)
+        .map_err(|err| ColorError::Transform(format!("failed to allocate 3D LUT input: {err}")))?;
+    let denom = (size - 1) as f32;
+    for b in 0..size {
+        let bf = b as f32 / denom;
+        for g in 0..size {
+            let gf = g as f32 / denom;
+            for r in 0..size {
+                src_rgb.push(r as f32 / denom);
+                src_rgb.push(gf);
+                src_rgb.push(bf);
+            }
+        }
+    }
+
+    let mut dst_rgb = Vec::new();
+    dst_rgb
+        .try_reserve_exact(rgb_len)
+        .map_err(|err| ColorError::Transform(format!("failed to allocate 3D LUT output: {err}")))?;
+    dst_rgb.resize(rgb_len, 0.0_f32);
+
+    let srgb = ColorProfile::new_srgb();
+    let options = TransformOptions {
+        rendering_intent: RenderingIntent::RelativeColorimetric,
+        ..Default::default()
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let transform =
+            srgb.create_transform_f32(Layout::Rgb, &guarded.profile, Layout::Rgb, options)?;
+        transform.transform(&src_rgb, &mut dst_rgb)?;
+        Ok::<(), moxcms::CmsError>(())
+    }));
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => return Err(ColorError::Transform(err.to_string())),
+        Err(_) => {
+            return Err(ColorError::Transform(
+                "CMS 3D LUT transform panicked".to_owned(),
+            ));
+        }
+    }
+
+    let mut out = Vec::new();
+    out.try_reserve_exact(rgba_len).map_err(|err| {
+        ColorError::Transform(format!("failed to allocate 3D LUT half buffer: {err}"))
+    })?;
+    let one = f32_to_f16(1.0);
+    for rgb in dst_rgb.as_chunks::<3>().0 {
+        for &channel in rgb {
+            let sanitized = if channel.is_finite() {
+                channel.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            out.push(f32_to_f16(sanitized));
+        }
+        out.push(one);
+    }
+    Ok(out)
 }
 
 /// Convert linear-light RGBA16F pixels from wider primaries into the linear Rec.709 working
