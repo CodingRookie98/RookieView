@@ -74,10 +74,40 @@ fn sibling_staging_path_uses_unpredictable_128_bit_hex_tokens() {
 #[test]
 fn fallback_staging_token_produces_distinct_128_bit_values() {
     let mut seen = HashSet::new();
-    for _ in 0..16 {
+    for _ in 0..64 {
         let token = fallback_staging_token();
+        assert_ne!(token, [0u8; 16], "fallback token must be non-zero");
+        assert_ne!(
+            &token[..8],
+            &token[8..],
+            "fallback token halves must not degenerate to equal values"
+        );
         assert!(seen.insert(token), "duplicate fallback token: {token:?}");
     }
+
+    let handles: Vec<_> = (0..2)
+        .map(|_| {
+            std::thread::spawn(|| {
+                (0..16)
+                    .map(|_| fallback_staging_token())
+                    .collect::<Vec<_>>()
+            })
+        })
+        .collect();
+    let mut cross_thread_seen = HashSet::new();
+    for handle in handles {
+        let tokens = match handle.join() {
+            Ok(tokens) => tokens,
+            Err(_) => panic!("fallback token worker thread panicked"),
+        };
+        for token in tokens {
+            assert!(
+                cross_thread_seen.insert(token),
+                "duplicate cross-thread fallback token: {token:?}"
+            );
+        }
+    }
+    assert_eq!(cross_thread_seen.len(), 32);
 }
 
 #[test]

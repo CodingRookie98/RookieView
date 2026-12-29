@@ -36,6 +36,9 @@ struct DeleteFollowUp {
     /// A delete-path `SlideshowStop` wrote a fresh `SlideshowStopped` OSD hint that must refresh
     /// the shared auto-dismiss deadline.
     refresh_osd: bool,
+    /// Opening a delete confirmation dialog must also close any responsive overflow menus via
+    /// `ViewerShell::close_overflow_menus` so the hover-bar grace timer stays in sync.
+    close_overflow_menus: bool,
     post: Option<DeletePostAction>,
 }
 
@@ -62,6 +65,7 @@ impl DeleteRuntime<'_> {
             DeletePlan::Ignore => DeleteFollowUp {
                 notify: false,
                 refresh_osd: false,
+                close_overflow_menus: false,
                 post: None,
             },
             DeletePlan::Open(dialog) => self.present_delete_dialog(dialog),
@@ -116,6 +120,7 @@ impl DeleteRuntime<'_> {
             return DeleteFollowUp {
                 notify: false,
                 refresh_osd: false,
+                close_overflow_menus: false,
                 post: None,
             };
         }
@@ -125,6 +130,7 @@ impl DeleteRuntime<'_> {
         DeleteFollowUp {
             notify: true,
             refresh_osd,
+            close_overflow_menus: true,
             post: None,
         }
     }
@@ -168,6 +174,7 @@ impl DeleteRuntime<'_> {
                 DeleteFollowUp {
                     notify: true,
                     refresh_osd,
+                    close_overflow_menus: false,
                     post: Some(DeletePostAction::Success(DeleteSuccessFollowUp {
                         source_dir,
                         ordered_files,
@@ -194,12 +201,14 @@ impl DeleteRuntime<'_> {
                     DeleteFollowUp {
                         notify: true,
                         refresh_osd,
+                        close_overflow_menus: false,
                         post: Some(DeletePostAction::Toast(msg)),
                     }
                 } else {
                     DeleteFollowUp {
                         notify: true,
                         refresh_osd,
+                        close_overflow_menus: false,
                         post: None,
                     }
                 }
@@ -212,6 +221,7 @@ impl DeleteRuntime<'_> {
                 DeleteFollowUp {
                     notify: true,
                     refresh_osd,
+                    close_overflow_menus: false,
                     post: Some(DeletePostAction::Toast(msg)),
                 }
             }
@@ -266,6 +276,9 @@ impl ViewerShell {
         // shared OSD deadline here when that wrote a fresh hint so it cannot stay untracked.
         if follow_up.refresh_osd {
             self.refresh_osd_dismiss(cx);
+        }
+        if follow_up.close_overflow_menus {
+            let _ = self.close_overflow_menus(cx);
         }
         if follow_up.notify {
             cx.notify();
@@ -448,7 +461,11 @@ mod tests {
     #[test]
     fn handle_delete_effect_confirm_dialog_path_stops_active_slideshow_and_clears_tick_task() {
         let mut session = active_slideshow_session(true);
-        let mut ui_state = ShellUiState::default();
+        let mut ui_state = ShellUiState {
+            menu_overflow_open: true,
+            hover_bar_overflow_open: true,
+            ..ShellUiState::default()
+        };
         let mut media_jobs = MediaJobTracker {
             slideshow_tick_task: Some(Task::ready(())),
             ..MediaJobTracker::default()
@@ -482,6 +499,14 @@ mod tests {
         assert!(
             follow_up.refresh_osd,
             "stopping an active slideshow writes a fresh SlideshowStopped hint and must refresh its OSD deadline"
+        );
+        assert!(
+            follow_up.close_overflow_menus,
+            "confirm dialog path must ask the shell to close open overflow menus"
+        );
+        assert!(
+            ui_state.menu_overflow_open && ui_state.hover_bar_overflow_open,
+            "overflow flags remain set until finish_delete_follow_up runs close_overflow_menus(cx)"
         );
         assert_eq!(
             session.snapshot().osd_hint,
@@ -537,6 +562,10 @@ mod tests {
             assert!(
                 follow_up.refresh_osd,
                 "the direct delete path (fail={fail_delete}) must refresh the OSD deadline for the fresh SlideshowStopped hint"
+            );
+            assert!(
+                !follow_up.close_overflow_menus,
+                "direct delete path (fail={fail_delete}) does not open a dialog"
             );
             assert_eq!(
                 session.snapshot().osd_hint,

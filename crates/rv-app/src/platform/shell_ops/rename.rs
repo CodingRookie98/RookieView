@@ -151,8 +151,9 @@ fn fallback_staging_token() -> [u8; 16] {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0u128, |duration| duration.as_nanos());
-    let hi = RandomState::new().hash_one((0x5256_5f52_454e_u64, pid, counter, nanos));
-    let lo = RandomState::new().hash_one((0x5f54_4f4b_454e_u64, counter, pid, nanos));
+    let state = RandomState::new();
+    let hi = state.hash_one((0x5256_5f52_454e_u64, pid, counter, nanos));
+    let lo = state.hash_one((0x5f54_4f4b_454e_u64, hi, counter, pid, nanos));
     let mut bytes = [0u8; 16];
     bytes[..8].copy_from_slice(&hi.to_le_bytes());
     bytes[8..].copy_from_slice(&lo.to_le_bytes());
