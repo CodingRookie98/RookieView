@@ -2,11 +2,11 @@
 //! Render implementation for `ViewerShell`, preserved as a pure move from `shell.rs`.
 
 use super::*;
-use gpui::{AnyElement, ObjectFit, RenderImage};
-use rv_core::SlideshowTransition;
+use gpui::{AnyElement, ObjectFit, RenderImage, WindowBackgroundAppearance};
+use rv_core::{ActiveHdrPipeline, SlideshowTransition};
 
 use crate::modes::slideshow_transition::{LayerRect, LayerVisual};
-use crate::presenter::SurfaceRenderEffects;
+use crate::presenter::{NativeHdrSyncRequest, SurfaceRenderEffects};
 
 impl Render for ViewerShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -52,6 +52,12 @@ impl Render for ViewerShell {
             Self::drop_transition_images(dropped, window);
             let base = match action {
                 NonReadyLayer::Clear(msg) => {
+                    let was_hdr =
+                        self.render.presenter.active_hdr_pipeline() != ActiveHdrPipeline::SdrSrgb;
+                    self.render.presenter.hide_native_hdr_underlay();
+                    if was_hdr {
+                        window.set_background_appearance(WindowBackgroundAppearance::Opaque);
+                    }
                     self.evict_all_cached_ids();
                     self.clear_animation_state();
                     self.render.presenter.clear_and_drop(window);
@@ -126,7 +132,51 @@ impl Render for ViewerShell {
             tone_map_operator: snap.config.tone_map_operator,
             color_management_mode,
             monitor_icc,
+            transparency_bg_mode: snap.config.transparency_bg_mode,
+            channel_view: snap.effects.channel_view,
         };
+        let hdr_output_mode = snap.config.hdr_output_mode;
+        let hdr_peak_nits_override = snap.config.hdr_peak_nits_override;
+        let hdr_sdr_white_nits_override = snap.config.hdr_sdr_white_nits_override;
+        let prev_hdr_pipeline = self.render.presenter.active_hdr_pipeline();
+        let hdr_req = SurfaceRenderRequest {
+            primary_id,
+            primary: &active_primary_image,
+            secondary: secondary.as_ref().map(|(sid, simg)| (*sid, simg.as_ref())),
+            transform,
+            reading_mode,
+            zoom: phys_zoom,
+            pan_x: phys_pan_x,
+            pan_y: phys_pan_y,
+            phys_width: phys_w,
+            phys_height: phys_h,
+            filter,
+            is_interacting: self.render.is_interacting,
+            checkerboard,
+            canvas_bg,
+        };
+        let active_hdr_pipeline = if self.render.presenter.has_provider() {
+            self.render
+                .presenter
+                .sync_native_hdr_state(NativeHdrSyncRequest {
+                    window_visible: true,
+                    scene: &hdr_req,
+                    effects: &surface_effects,
+                    hdr_output_mode,
+                    hdr_peak_nits_override,
+                    hdr_sdr_white_nits_override,
+                })
+        } else {
+            ActiveHdrPipeline::SdrSrgb
+        };
+        if active_hdr_pipeline != prev_hdr_pipeline {
+            let appearance = if active_hdr_pipeline == ActiveHdrPipeline::SdrSrgb {
+                WindowBackgroundAppearance::Opaque
+            } else {
+                WindowBackgroundAppearance::Transparent
+            };
+            window.set_background_appearance(appearance);
+        }
 
         let key = SurfaceRenderKey::new(
             primary_id,
@@ -145,7 +195,27 @@ impl Render for ViewerShell {
             canvas_bg,
             self.render.presenter.has_provider(),
             surface_effects.clone(),
+        )
+        .with_hdr_state(
+            hdr_output_mode,
+            hdr_peak_nits_override,
+            hdr_sdr_white_nits_override,
+            active_hdr_pipeline,
         );
+
+        if active_hdr_pipeline != ActiveHdrPipeline::SdrSrgb {
+            self.telemetry.schedule_first_frame(window);
+            self.render.rendered_via_surface = true;
+            self.render.last_render_key = Some(key);
+            self.render.presented_primary_id = Some(primary_id);
+            self.render.last_image_rect = Some(LayerRect {
+                left: 0.0,
+                top: 0.0,
+                width: view_w,
+                height: view_h,
+            });
+            return self.compose_layers(None, &snap, window, cx);
+        }
 
         let mut retained_old: Option<Arc<RenderImage>> = None;
         let render_image = if self.render.last_render_key.as_ref() == Some(&key)

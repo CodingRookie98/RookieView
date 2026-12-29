@@ -16,7 +16,7 @@ use crate::tile_cache::{
 use crate::tile_source::TilePixelFormat;
 use crate::wgpu_pass::{
     GpuTile, OffscreenTarget, TileDrawCall, build_tile_draw_call, compute_page_visibility,
-    readback_staging_buffer, record_render_pass, record_target_copy,
+    readback_staging_buffer, record_render_pass, record_render_pass_to_view, record_target_copy,
     texture_format_bytes_per_pixel, validate_page_layer,
 };
 use crate::{RenderBudget, offscreen_texture_format, validate_target_dimensions};
@@ -153,7 +153,8 @@ pub use crate::presenter::{OffscreenViewportPresenter, ViewportPresenter};
 /// Thread-safe shared `wgpu 31` GPU context constructed once (typically on a background thread)
 /// and shared via `Arc<WgpuGpuContext>` across all open viewer windows.
 pub struct WgpuGpuContext {
-    _instance: wgpu::Instance,
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     adapter_info: GpuAdapterInfo,
@@ -223,7 +224,8 @@ impl WgpuGpuContext {
         let max_texture_dimension_3d = device.limits().max_texture_dimension_3d;
 
         Ok(Self {
-            _instance: instance,
+            instance,
+            adapter,
             device,
             queue,
             adapter_info,
@@ -240,6 +242,18 @@ impl WgpuGpuContext {
     #[must_use]
     pub fn adapter_info(&self) -> &GpuAdapterInfo {
         &self.adapter_info
+    }
+
+    /// Borrow the underlying `wgpu::Instance` (used to bind native swapchain surfaces).
+    #[must_use]
+    pub fn instance(&self) -> &wgpu::Instance {
+        &self.instance
+    }
+
+    /// Borrow the underlying `wgpu::Adapter` (used for surface capability/HDR queries).
+    #[must_use]
+    pub fn adapter(&self) -> &wgpu::Adapter {
+        &self.adapter
     }
 
     /// Borrow the underlying `wgpu::Device`.
@@ -549,6 +563,57 @@ impl ViewportRenderSession {
             tiles_drawn,
             mip_level: primary_mip_level,
         })
+    }
+
+    /// Render one or more pages directly into an external `wgpu::TextureView` (e.g. a native
+    /// HDR10/PQ or scRGB swapchain surface) without CPU readback, reusing this session's tile
+    /// cache, monitor 3D LUT, and WGSL pipelines.
+    pub fn render_scene_to_view(
+        &mut self,
+        scene: &RenderScene<'_>,
+        effects: &RenderEffects,
+        view: &wgpu::TextureView,
+        target_format: wgpu::TextureFormat,
+    ) -> Result<usize, ImageError> {
+        validate_target_dimensions(scene.viewport_width, scene.viewport_height)?;
+        if target_format != offscreen_texture_format()
+            && !self
+                .alt_pipelines
+                .iter()
+                .any(|(fmt, _)| *fmt == target_format)
+        {
+            let built = self.gpu.create_pipeline_for_format(target_format)?;
+            self.alt_pipelines.push((target_format, built));
+        }
+
+        let filter_used = effective_filter(
+            scene.filter,
+            scene.viewport_width,
+            scene.viewport_height,
+            scene.is_interacting,
+        );
+        let mut draw_calls = Vec::new();
+        for page in scene.pages {
+            let _ = self.prepare_page_draws(scene, effects, page, filter_used, &mut draw_calls)?;
+        }
+        let pipeline = if target_format == offscreen_texture_format() {
+            &self.gpu.pipeline
+        } else {
+            self.alt_pipelines
+                .iter()
+                .find(|(fmt, _)| *fmt == target_format)
+                .map(|(_, p)| p)
+                .ok_or_else(|| ImageError::Decode("render pipeline not initialized".to_owned()))?
+        };
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("rv-direct-view-encoder"),
+            });
+        record_render_pass_to_view(pipeline, view, scene.clear_color, &draw_calls, &mut encoder);
+        let _ = self.gpu.queue.submit(std::iter::once(encoder.finish()));
+        Ok(draw_calls.len())
     }
 
     fn prepare_page_draws(

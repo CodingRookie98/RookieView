@@ -277,10 +277,20 @@ pub(crate) fn record_render_pass(
     draw_calls: &[TileDrawCall],
     encoder: &mut wgpu::CommandEncoder,
 ) {
+    record_render_pass_to_view(pipeline, &target.view, clear_color, draw_calls, encoder);
+}
+
+pub(crate) fn record_render_pass_to_view(
+    pipeline: &wgpu::RenderPipeline,
+    view: &wgpu::TextureView,
+    clear_color: [f32; 4],
+    draw_calls: &[TileDrawCall],
+    encoder: &mut wgpu::CommandEncoder,
+) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("rv-tile-pass"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: &target.view,
+            view,
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {

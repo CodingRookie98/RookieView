@@ -219,6 +219,8 @@ pub fn surface_effects_from_snapshot(
         } else {
             None
         },
+        transparency_bg_mode: snap.config.transparency_bg_mode,
+        channel_view: snap.effects.channel_view,
     }
 }
 

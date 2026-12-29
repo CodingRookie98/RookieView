@@ -2,16 +2,28 @@
 //! GPU surface provider and dual-spread layout extracted from `main.rs`.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use rv_app::platform::hdr_presenter::{NativeHdrController, NativeHdrFrameParams};
 use rv_core::{
-    ColorInfo, ColorManagementMode, DecodedImage, ImageError, LoadId, PixelBuffer, ReadingMode,
+    ActiveHdrPipeline, ColorInfo, ColorManagementMode, DecodedImage, HdrDisplayCapabilities,
+    ImageError, LoadId, PixelBuffer,
 };
-use rv_render::tile_cache::{TileRect, ViewportRect, split_dual_page_rects_for_pages};
-use rv_render::wgpu_engine::{
-    PageLayer, RenderScene, TilePixelSource, ViewportRenderSession, WgpuGpuContext,
-};
+use rv_render::tile_cache::{TileRect, split_dual_page_rects_for_pages};
+use rv_render::wgpu_engine::{RenderScene, TilePixelSource, ViewportRenderSession, WgpuGpuContext};
 use rv_render::{ColorLut3D, RenderBudget, RenderEffects, TilePixelFormat};
+use rv_ui::presenter::{
+    NativeHdrSyncRequest, SurfaceFrame, SurfaceRenderEffects, SurfaceRenderRequest,
+    ViewportSurfaceProvider,
+};
+use rv_ui::shell::{SurfaceProviderInit, SurfaceProviderPoller};
+
+#[path = "surface_provider_layout.rs"]
+mod layout;
+use layout::build_page_layers;
+#[cfg(test)]
+pub(crate) use layout::{DualSpreadParams, compute_dual_spread_layout};
 
 /// Edge length of the GPU `Rgba16Float` 3D LUT baked for `ColorManagementMode::Monitor`.
 pub(crate) const MONITOR_LUT_3D_SIZE: u32 = 33;
@@ -19,10 +31,6 @@ pub(crate) const MONITOR_LUT_3D_SIZE: u32 = 33;
 /// Hard byte ceiling for full-frame CPU-prepared `Rgba8` ICC buffers inside `PreparedColorCache`.
 /// Over-budget pages degrade to on-demand per-tile (`512x512`) ICC conversion with zero full copy.
 pub(crate) const MAX_PREPARED_COLOR_CACHE_BYTES: usize = 256 * 1024 * 1024;
-use rv_ui::presenter::{
-    SurfaceFrame, SurfaceRenderEffects, SurfaceRenderRequest, ViewportSurfaceProvider,
-};
-use rv_ui::shell::{SurfaceProviderInit, SurfaceProviderPoller};
 
 pub(crate) struct BorrowedRgbaTileSource<'a> {
     pub(crate) width: u32,
@@ -551,6 +559,8 @@ pub(crate) struct WgpuSurfaceProvider {
     color_prep_budget_bytes: usize,
     monitor_lut_cache: Option<(Arc<[u8]>, u64)>,
     next_lut_id: u64,
+    main_hwnd: Arc<AtomicIsize>,
+    hdr_controller: NativeHdrController,
     #[cfg(test)]
     color_prep_builds: u64,
     #[cfg(test)]
@@ -558,7 +568,15 @@ pub(crate) struct WgpuSurfaceProvider {
 }
 
 impl WgpuSurfaceProvider {
+    #[cfg(test)]
     pub(crate) fn new(session: ViewportRenderSession) -> Self {
+        Self::with_main_hwnd(session, Arc::new(AtomicIsize::new(0)))
+    }
+
+    pub(crate) fn with_main_hwnd(
+        session: ViewportRenderSession,
+        main_hwnd: Arc<AtomicIsize>,
+    ) -> Self {
         Self {
             session,
             uploaded_color_identity: None,
@@ -569,6 +587,8 @@ impl WgpuSurfaceProvider {
             color_prep_budget_bytes: MAX_PREPARED_COLOR_CACHE_BYTES,
             monitor_lut_cache: None,
             next_lut_id: 1,
+            main_hwnd,
+            hdr_controller: NativeHdrController::new(),
             #[cfg(test)]
             color_prep_builds: 0,
             #[cfg(test)]
@@ -637,101 +657,12 @@ impl WgpuSurfaceProvider {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct DualSlotPlacement {
-    pub(crate) zoom: f32,
-    pub(crate) offset_x: f32,
-    pub(crate) offset_y: f32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct DualSpreadLayout {
-    pub(crate) zoom_multiplier: f32,
-    pub(crate) primary: DualSlotPlacement,
-    pub(crate) secondary: Option<DualSlotPlacement>,
-}
-
-fn fit_page_into_slot(
-    disp_w: u32,
-    disp_h: u32,
-    rect: ViewportRect,
-    zoom_multiplier: f32,
-    pan_delta_x: f32,
-    pan_delta_y: f32,
-) -> DualSlotPlacement {
-    let iw = disp_w.max(1) as f32;
-    let ih = disp_h.max(1) as f32;
-    let slot_fit = (rect.width / iw).min(rect.height / ih).max(1e-4);
-    let page_zoom = slot_fit * zoom_multiplier.max(0.05);
-    let offset_x = (rect.width - iw * page_zoom) * 0.5 + pan_delta_x;
-    let offset_y = (rect.height - ih * page_zoom) * 0.5 + pan_delta_y;
-    DualSlotPlacement {
-        zoom: page_zoom,
-        offset_x,
-        offset_y,
-    }
-}
-
-pub(crate) struct DualSpreadParams {
-    pub(crate) phys_width: u32,
-    pub(crate) phys_height: u32,
-    pub(crate) primary_dims: (u32, u32),
-    pub(crate) secondary_dims: Option<(u32, u32)>,
-    pub(crate) primary_rect: ViewportRect,
-    pub(crate) secondary_rect: Option<ViewportRect>,
-    pub(crate) req_zoom: f32,
-    pub(crate) req_pan_x: f32,
-    pub(crate) req_pan_y: f32,
-}
-
-pub(crate) fn compute_dual_spread_layout(params: DualSpreadParams) -> DualSpreadLayout {
-    let (pw, ph) = params.primary_dims;
-    let (sw, sh) = params.secondary_dims.unwrap_or((0, 0));
-    let spread_w = pw.saturating_add(sw).max(1) as f32;
-    let spread_h = ph.max(sh).max(1) as f32;
-    let spread_fit = (params.phys_width as f32 / spread_w)
-        .min(params.phys_height as f32 / spread_h)
-        .max(1e-4);
-    let zoom_multiplier = (params.req_zoom / spread_fit).max(0.05);
-
-    let centered_x = (params.phys_width as f32 - spread_w * params.req_zoom) * 0.5;
-    let centered_y = (params.phys_height as f32 - spread_h * params.req_zoom) * 0.5;
-    let pan_delta_x = params.req_pan_x - centered_x;
-    let pan_delta_y = params.req_pan_y - centered_y;
-
-    let primary = fit_page_into_slot(
-        pw,
-        ph,
-        params.primary_rect,
-        zoom_multiplier,
-        pan_delta_x,
-        pan_delta_y,
-    );
-    let secondary = match (params.secondary_rect, params.secondary_dims) {
-        (Some(rect), Some((sec_w, sec_h))) => Some(fit_page_into_slot(
-            sec_w,
-            sec_h,
-            rect,
-            zoom_multiplier,
-            pan_delta_x,
-            pan_delta_y,
-        )),
-        _ => None,
-    };
-
-    DualSpreadLayout {
-        zoom_multiplier,
-        primary,
-        secondary,
-    }
-}
-
 impl WgpuSurfaceProvider {
-    fn render_surface_inner(
+    fn prepare_color_and_lut(
         &mut self,
         req: &SurfaceRenderRequest<'_>,
-        effects: SurfaceRenderEffects,
-    ) -> Result<SurfaceFrame, ImageError> {
+        effects: &SurfaceRenderEffects,
+    ) -> bool {
         let color_identity = (effects.color_management_mode, effects.monitor_icc.clone());
         if self
             .uploaded_color_identity
@@ -773,7 +704,7 @@ impl WgpuSurfaceProvider {
         } else {
             self.uploaded_secondary_source = None;
         }
-        let prep_key = PreparedColorKey::new(req, &effects);
+        let prep_key = PreparedColorKey::new(req, effects);
         if self.color_prep.key.as_ref() != Some(&prep_key) {
             let mut next_cache = PreparedColorCache {
                 key: Some(prep_key),
@@ -781,7 +712,7 @@ impl WgpuSurfaceProvider {
             };
             match prepare_owned_surface_with_budget(
                 req.primary,
-                &effects,
+                effects,
                 self.color_prep_budget_bytes,
             ) {
                 PreparedSurfaceOutcome::ZeroCopy => {}
@@ -792,7 +723,7 @@ impl WgpuSurfaceProvider {
                 let remaining = self
                     .color_prep_budget_bytes
                     .saturating_sub(next_cache.byte_len());
-                match prepare_owned_surface_with_budget(image, &effects, remaining) {
+                match prepare_owned_surface_with_budget(image, effects, remaining) {
                     PreparedSurfaceOutcome::ZeroCopy => {}
                     PreparedSurfaceOutcome::Owned(buf) => next_cache.secondary = Some(buf),
                     PreparedSurfaceOutcome::OnDemandSrgbTile => {
@@ -806,7 +737,30 @@ impl WgpuSurfaceProvider {
                 self.color_prep_builds += 1;
             }
         }
-        let apply_monitor_lut = self.ensure_monitor_lut(&effects);
+        self.ensure_monitor_lut(effects)
+    }
+
+    fn build_render_effects(
+        effects: &SurfaceRenderEffects,
+        apply_monitor_lut: bool,
+    ) -> RenderEffects {
+        RenderEffects {
+            image_filter: effects.image_filter,
+            adjustments: effects.adjustments,
+            tone_map_operator: effects.tone_map_operator,
+            apply_monitor_lut,
+            transparency_bg_mode: effects.transparency_bg_mode,
+            channel_view: effects.channel_view,
+            ..RenderEffects::default()
+        }
+    }
+
+    fn render_surface_inner(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: SurfaceRenderEffects,
+    ) -> Result<SurfaceFrame, ImageError> {
+        let apply_monitor_lut = self.prepare_color_and_lut(req, &effects);
         let rects = split_dual_page_rects_for_pages(
             req.phys_width,
             req.phys_height,
@@ -814,8 +768,6 @@ impl WgpuSurfaceProvider {
             req.reading_mode,
             req.secondary.is_some(),
         );
-        // Color prep is cached by (primary+secondary load/source identities, mode, monitor ICC)
-        // and kept alive here so tile reads borrow it across pan/zoom frames without rebuilding.
         let primary_src = cached_tile_source(
             req.primary,
             self.color_prep.primary.as_ref(),
@@ -834,73 +786,8 @@ impl WgpuSurfaceProvider {
                 ),
             )
         });
-
-        let mut pages = Vec::with_capacity(2);
-        if req.reading_mode == ReadingMode::Single {
-            pages.push(PageLayer {
-                image_id: req.primary_id.get(),
-                image_width: req.primary.width,
-                image_height: req.primary.height,
-                target_rect: rects.primary,
-                zoom: req.zoom,
-                offset_x: req.pan_x,
-                offset_y: req.pan_y,
-                transform: req.transform,
-                source: &primary_src,
-            });
-        } else {
-            let primary_dims = req
-                .transform
-                .size_after(req.primary.width, req.primary.height);
-            let secondary_dims = secondary_src
-                .as_ref()
-                .map(|(_, simg, _)| req.transform.size_after(simg.width, simg.height));
-            let layout = compute_dual_spread_layout(DualSpreadParams {
-                phys_width: req.phys_width,
-                phys_height: req.phys_height,
-                primary_dims,
-                secondary_dims,
-                primary_rect: rects.primary,
-                secondary_rect: rects.secondary,
-                req_zoom: req.zoom,
-                req_pan_x: req.pan_x,
-                req_pan_y: req.pan_y,
-            });
-            pages.push(PageLayer {
-                image_id: req.primary_id.get(),
-                image_width: req.primary.width,
-                image_height: req.primary.height,
-                target_rect: rects.primary,
-                zoom: layout.primary.zoom,
-                offset_x: layout.primary.offset_x,
-                offset_y: layout.primary.offset_y,
-                transform: req.transform,
-                source: &primary_src,
-            });
-            if let (Some(sec_rect), Some((sec_id, sec_img, sec_src)), Some(sec_place)) =
-                (rects.secondary, secondary_src.as_ref(), layout.secondary)
-            {
-                pages.push(PageLayer {
-                    image_id: sec_id.get(),
-                    image_width: sec_img.width,
-                    image_height: sec_img.height,
-                    target_rect: sec_rect,
-                    zoom: sec_place.zoom,
-                    offset_x: sec_place.offset_x,
-                    offset_y: sec_place.offset_y,
-                    transform: req.transform,
-                    source: sec_src,
-                });
-            }
-        }
-
-        let render_effects = RenderEffects {
-            image_filter: effects.image_filter,
-            adjustments: effects.adjustments,
-            tone_map_operator: effects.tone_map_operator,
-            apply_monitor_lut,
-            ..RenderEffects::default()
-        };
+        let pages = build_page_layers(req, rects, &primary_src, secondary_src.as_ref());
+        let render_effects = Self::build_render_effects(&effects, apply_monitor_lut);
         let frame = self.session.render_frame_with_effects(
             &RenderScene {
                 viewport_width: req.phys_width,
@@ -914,7 +801,6 @@ impl WgpuSurfaceProvider {
             },
             &render_effects,
         )?;
-
         Ok(SurfaceFrame {
             width: frame.width,
             height: frame.height,
@@ -949,6 +835,74 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
         self.color_prep.clear();
         self.session.release_offscreen_target();
     }
+
+    fn hdr_display_capabilities(&self) -> HdrDisplayCapabilities {
+        self.hdr_controller.hdr_display_capabilities()
+    }
+
+    fn sync_native_hdr_state(&mut self, hdr_req: NativeHdrSyncRequest<'_>) -> ActiveHdrPipeline {
+        let req = hdr_req.scene;
+        let apply_monitor_lut = self.prepare_color_and_lut(req, hdr_req.effects);
+        let rects = split_dual_page_rects_for_pages(
+            req.phys_width,
+            req.phys_height,
+            8,
+            req.reading_mode,
+            req.secondary.is_some(),
+        );
+        let primary_src = cached_tile_source(
+            req.primary,
+            self.color_prep.primary.as_ref(),
+            self.color_prep.primary_on_demand,
+            hdr_req.effects.color_management_mode,
+        );
+        let secondary_src = req.secondary.map(|(sec_id, sec_img)| {
+            (
+                sec_id,
+                sec_img,
+                cached_tile_source(
+                    sec_img,
+                    self.color_prep.secondary.as_ref(),
+                    self.color_prep.secondary_on_demand,
+                    hdr_req.effects.color_management_mode,
+                ),
+            )
+        });
+        let pages = build_page_layers(req, rects, &primary_src, secondary_src.as_ref());
+        let image_is_hdr = req.primary.color.is_hdr
+            || matches!(req.primary.pixels, PixelBuffer::Rgba16F(_))
+            || req.secondary.is_some_and(|(_, img)| {
+                img.color.is_hdr || matches!(img.pixels, PixelBuffer::Rgba16F(_))
+            });
+        let scene = RenderScene {
+            viewport_width: req.phys_width,
+            viewport_height: req.phys_height,
+            filter: req.filter,
+            is_interacting: req.is_interacting,
+            checkerboard: req.checkerboard,
+            checkerboard_size_px: 8.0,
+            clear_color: rv_ui::theme::rgb_u32_to_rgba_f32(req.canvas_bg),
+            pages: &pages,
+        };
+        let render_effects = Self::build_render_effects(hdr_req.effects, apply_monitor_lut);
+        self.hdr_controller.sync_and_render(
+            &mut self.session,
+            NativeHdrFrameParams {
+                main_hwnd: self.main_hwnd.load(Ordering::Acquire),
+                window_visible: hdr_req.window_visible,
+                image_is_hdr,
+                hdr_output_mode: hdr_req.hdr_output_mode,
+                hdr_peak_nits_override: hdr_req.hdr_peak_nits_override,
+                hdr_sdr_white_nits_override: hdr_req.hdr_sdr_white_nits_override,
+                scene: &scene,
+                effects: render_effects,
+            },
+        )
+    }
+
+    fn hide_native_hdr_underlay(&mut self) {
+        self.hdr_controller.hide();
+    }
 }
 
 pub(crate) type GpuInitCell = Arc<OnceLock<Result<Arc<WgpuGpuContext>, String>>>;
@@ -956,6 +910,7 @@ pub(crate) type GpuInitCell = Arc<OnceLock<Result<Arc<WgpuGpuContext>, String>>>
 pub(crate) fn make_surface_poller(
     gpu_cell: GpuInitCell,
     gpu_budget_bytes: usize,
+    main_hwnd: Arc<AtomicIsize>,
 ) -> SurfaceProviderPoller {
     Box::new(move || {
         let result = gpu_cell.get()?;
@@ -970,7 +925,10 @@ pub(crate) fn make_surface_poller(
                 );
                 let backend_name = gpu.adapter_info().backend.clone();
                 Some(Ok(SurfaceProviderInit {
-                    provider: Box::new(WgpuSurfaceProvider::new(session)),
+                    provider: Box::new(WgpuSurfaceProvider::with_main_hwnd(
+                        session,
+                        Arc::clone(&main_hwnd),
+                    )),
                     backend_name,
                 }))
             }

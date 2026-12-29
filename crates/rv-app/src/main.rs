@@ -274,7 +274,12 @@ fn open_viewer_window(
     let gpu_budget_bytes = usize::try_from(window_config.config.gpu_tile_budget_mib)
         .unwrap_or(256)
         .saturating_mul(1024 * 1024);
-    let surface_poller = make_surface_poller(Arc::clone(&runtime.gpu_cell), gpu_budget_bytes);
+    let main_hwnd_cell = Arc::new(std::sync::atomic::AtomicIsize::new(0));
+    let surface_poller = make_surface_poller(
+        Arc::clone(&runtime.gpu_cell),
+        gpu_budget_bytes,
+        Arc::clone(&main_hwnd_cell),
+    );
 
     let spawn_rt = Arc::downgrade(runtime);
     runtime
@@ -361,6 +366,17 @@ fn open_viewer_window(
             ..Default::default()
         },
         move |window, cx| {
+            #[cfg(windows)]
+            {
+                use wgpu::rwh::{HasWindowHandle, RawWindowHandle};
+                if let Ok(handle) = window.window_handle()
+                    && let RawWindowHandle::Win32(win32) = handle.as_raw()
+                {
+                    main_hwnd_cell.store(win32.hwnd.get(), std::sync::atomic::Ordering::Release);
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = &main_hwnd_cell;
             let (cfg, sess, eff) = config_slot.take().unwrap_or_else(|| {
                 let mut fallback = ViewerSession::with_config(fallback_snapshot.config.clone());
                 if let Some(shared) = fallback_snapshot.cli_profile_overrides.as_ref() {

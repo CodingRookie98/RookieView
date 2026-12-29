@@ -6,6 +6,7 @@ pub mod console;
 pub mod delete;
 pub mod display_hdr;
 pub mod display_icc;
+pub mod hdr_presenter;
 pub mod paths;
 pub mod raw_host;
 pub mod shell_ops;

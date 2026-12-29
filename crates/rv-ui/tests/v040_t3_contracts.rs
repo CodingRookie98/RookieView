@@ -1308,6 +1308,7 @@ fn presenter_capture_surface_frame_forwards_effects_without_replacing_active_ima
         tone_map_operator: ToneMapOperator::Reinhard,
         color_management_mode: ColorManagementMode::Monitor,
         monitor_icc: Some(Arc::from(vec![4_u8, 5, 6])),
+        ..SurfaceRenderEffects::default()
     };
     let frame = presenter
         .capture_surface_frame(&request, &effects)
