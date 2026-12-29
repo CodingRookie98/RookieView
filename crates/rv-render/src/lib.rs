@@ -10,6 +10,7 @@
 
 mod d4;
 pub mod effects;
+pub mod lut;
 pub mod presenter;
 pub mod tile_cache;
 pub mod tile_source;
@@ -20,6 +21,7 @@ use bytemuck::{Pod, Zeroable};
 use rv_core::ImageError;
 
 pub use effects::{OutputColorSpace, RenderEffects};
+pub use lut::{ColorLut3D, MAX_LUT_3D_SIZE};
 pub use presenter::{OffscreenViewportPresenter, ViewportPresenter};
 pub use tile_cache::{
     DEFAULT_TILE_BUDGET_BYTES, DualPageRects, FOUR_K_DRAFT_PIXEL_THRESHOLD, LruTileCache,

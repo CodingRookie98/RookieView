@@ -11,7 +11,23 @@
 //!   finite range `[0.0, 65504.0]`).
 
 use bytemuck::{Pod, Zeroable};
-use rv_core::{ColorEffect, ImageAdjustments, ImageFilterKind, ToneMapOperator};
+use rv_core::{
+    ColorChannelView, ColorEffect, ImageAdjustments, ImageFilterKind, ToneMapOperator,
+    TransparencyBgMode,
+};
+
+/// 3x3 row-major identity gamut matrix.
+pub(crate) const IDENTITY_GAMUT_MATRIX: [[f32; 3]; 3] =
+    [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+
+const FLAG_INVERT: u32 = 1;
+const FLAG_GRAYSCALE: u32 = 2;
+const FLAG_SEPIA: u32 = 4;
+const FLAG_HDR_SOURCE: u32 = 8;
+const FLAG_FLOAT_INPUT: u32 = 16;
+const FLAG_FAST_PATH: u32 = 32;
+const FLAG_APPLY_MONITOR_LUT: u32 = 64;
+const FLAG_HAS_GAMUT_MATRIX: u32 = 128;
 
 /// Windows scRGB (`DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709`) reference white luminance in nits.
 /// `sdr_white_scale = 1.0` represents `80.0 nits`; `2.5` represents `200.0 nits`.
@@ -69,6 +85,16 @@ pub struct RenderEffects {
     /// `sdr_white_scale`. In `Hdr10Pq`, absolute luminance is
     /// `(bt2020_rgb * sdr_white_scale * 80.0) / 10000.0`.
     pub sdr_white_scale: f32,
+    /// When `true` and output is [`OutputColorSpace::SdrSrgb`], sample the session's uploaded
+    /// 3D monitor LUT after sRGB OETF and before transparency backdrop compositing.
+    pub apply_monitor_lut: bool,
+    /// Optional 3x3 row-major linear-light gamut matrix applied before adjustments.
+    /// Overridden per page when [`crate::TilePixelSource::gamut_matrix`] returns `Some`.
+    pub gamut_matrix: Option<[[f32; 3]; 3]>,
+    /// Backdrop drawn behind transparent pixels when [`crate::RenderScene::checkerboard`] is `true`.
+    pub transparency_bg_mode: TransparencyBgMode,
+    /// Isolated RGBA channel inspection mode (session-only; `Alpha` bypasses backdrop and OETF).
+    pub channel_view: ColorChannelView,
 }
 
 impl Default for RenderEffects {
@@ -80,6 +106,10 @@ impl Default for RenderEffects {
             output_color_space: OutputColorSpace::SdrSrgb,
             display_headroom: 1.0,
             sdr_white_scale: 1.0,
+            apply_monitor_lut: false,
+            gamut_matrix: None,
+            transparency_bg_mode: TransparencyBgMode::Checkerboard,
+            channel_view: ColorChannelView::Rgb,
         }
     }
 }
@@ -102,27 +132,51 @@ impl RenderEffects {
     }
 
     /// True when the WGSL fast path must be selected: no spatial filter, identity color
-    /// adjustments and an SDR source targeting the active SdrSrgb output. Rgba8 uses the
-    /// legacy raw path; Rgba16Float SDR only performs the required linear-to-sRGB OETF.
+    /// adjustments, no monitor LUT, no non-identity gamut matrix, full RGB channel view,
+    /// and an SDR source targeting the active SdrSrgb output. Rgba8 uses the legacy raw path;
+    /// Rgba16Float SDR only performs the required linear-to-sRGB OETF.
     #[must_use]
-    pub fn is_fast_path(&self, source_is_hdr: bool, _source_is_float: bool) -> bool {
+    pub fn is_fast_path(&self, source_is_hdr: bool, source_is_float: bool) -> bool {
+        self.is_fast_path_with_gamut(source_is_hdr, source_is_float, self.gamut_matrix)
+    }
+
+    pub(crate) fn is_fast_path_with_gamut(
+        &self,
+        source_is_hdr: bool,
+        _source_is_float: bool,
+        gamut_matrix: Option<[[f32; 3]; 3]>,
+    ) -> bool {
+        let (_, has_gamut) = sanitize_gamut_matrix(gamut_matrix);
         self.image_filter == ImageFilterKind::None
             && self.adjustments.is_identity()
             && !source_is_hdr
             && self.output_color_space == OutputColorSpace::SdrSrgb
+            && !self.apply_monitor_lut
+            && !has_gamut
+            && self.channel_view == ColorChannelView::Rgb
     }
 
     /// Pack the effect state into the three vec4 uniform fields consumed by shader.wgsl.
     ///
     /// * `adjustments`: (brightness/100, contrast/100, saturation/100, gamma)
     /// * `effects`: (image_filter_code, tone_map_code, output_color_space_code, flags)
-    ///   flags bits: 1 invert, 2 grayscale, 4 sepia, 8 HDR source, 16 float input, 32 fast path
-    /// * `hdr`: (exposure_ev, display_headroom, sdr_white_scale, 0)
-    #[must_use]
+    ///   flags bits: 1 invert, 2 grayscale, 4 sepia, 8 HDR source, 16 float input, 32 fast path,
+    ///   64 apply monitor LUT, 128 has non-identity gamut matrix
+    /// * `hdr`: (exposure_ev, display_headroom, sdr_white_scale, channel_view_code)
+    #[cfg(test)]
     pub(crate) fn uniform_payload(
         &self,
         source_is_hdr: bool,
         source_is_float: bool,
+    ) -> ([f32; 4], [f32; 4], [f32; 4]) {
+        self.uniform_payload_with_gamut(source_is_hdr, source_is_float, self.gamut_matrix)
+    }
+
+    pub(crate) fn uniform_payload_with_gamut(
+        &self,
+        source_is_hdr: bool,
+        source_is_float: bool,
+        gamut_matrix: Option<[[f32; 3]; 3]>,
     ) -> ([f32; 4], [f32; 4], [f32; 4]) {
         let adjustments = self.adjustments.clamped();
         let adjustment_vec = [
@@ -141,23 +195,30 @@ impl RenderEffects {
             ToneMapOperator::Reinhard => 1.0,
             ToneMapOperator::Clip => 2.0,
         };
+        let (_, has_gamut) = sanitize_gamut_matrix(gamut_matrix);
         let mut flags = 0u32;
         if adjustments.invert {
-            flags |= 1;
+            flags |= FLAG_INVERT;
         }
         match adjustments.color_effect {
             ColorEffect::Normal => {}
-            ColorEffect::Grayscale => flags |= 2,
-            ColorEffect::Sepia => flags |= 4,
+            ColorEffect::Grayscale => flags |= FLAG_GRAYSCALE,
+            ColorEffect::Sepia => flags |= FLAG_SEPIA,
         }
         if source_is_hdr {
-            flags |= 8;
+            flags |= FLAG_HDR_SOURCE;
         }
         if source_is_float {
-            flags |= 16;
+            flags |= FLAG_FLOAT_INPUT;
         }
-        if self.is_fast_path(source_is_hdr, source_is_float) {
-            flags |= 32;
+        if self.apply_monitor_lut && self.output_color_space == OutputColorSpace::SdrSrgb {
+            flags |= FLAG_APPLY_MONITOR_LUT;
+        }
+        if has_gamut {
+            flags |= FLAG_HAS_GAMUT_MATRIX;
+        }
+        if self.is_fast_path_with_gamut(source_is_hdr, source_is_float, gamut_matrix) {
+            flags |= FLAG_FAST_PATH;
         }
         let effects_vec = [
             filter_code,
@@ -169,9 +230,54 @@ impl RenderEffects {
             adjustments.exposure_ev,
             sanitize_positive(self.display_headroom, 1.0),
             sanitize_positive(self.sdr_white_scale, 1.0),
-            0.0,
+            encode_channel_view(self.channel_view),
         ];
         (adjustment_vec, effects_vec, hdr_vec)
+    }
+}
+
+pub(crate) fn sanitize_gamut_matrix(matrix: Option<[[f32; 3]; 3]>) -> ([[f32; 3]; 3], bool) {
+    let Some(m) = matrix else {
+        return (IDENTITY_GAMUT_MATRIX, false);
+    };
+    let all_finite = m
+        .iter()
+        .all(|row| row.iter().all(|value| value.is_finite()));
+    if !all_finite {
+        return (IDENTITY_GAMUT_MATRIX, false);
+    }
+    let is_identity = m.iter().enumerate().all(|(r, row)| {
+        row.iter().enumerate().all(|(c, &value)| {
+            let target = IDENTITY_GAMUT_MATRIX[r][c];
+            (value - target).abs() <= 1e-6
+        })
+    });
+    if is_identity {
+        (IDENTITY_GAMUT_MATRIX, false)
+    } else {
+        (m, true)
+    }
+}
+
+pub(crate) fn encode_backdrop_mode(enabled: bool, mode: TransparencyBgMode) -> f32 {
+    if !enabled {
+        return 0.0;
+    }
+    match mode {
+        TransparencyBgMode::Checkerboard => 1.0,
+        TransparencyBgMode::Black => 2.0,
+        TransparencyBgMode::White => 3.0,
+        TransparencyBgMode::ThemeBg => 4.0,
+    }
+}
+
+pub(crate) fn encode_channel_view(view: ColorChannelView) -> f32 {
+    match view {
+        ColorChannelView::Rgb => 0.0,
+        ColorChannelView::Red => 1.0,
+        ColorChannelView::Green => 2.0,
+        ColorChannelView::Blue => 3.0,
+        ColorChannelView::Alpha => 4.0,
     }
 }
 
@@ -183,7 +289,7 @@ fn sanitize_positive(value: f32, fallback: f32) -> f32 {
     }
 }
 
-/// WGSL uniform layout for one tile draw call (96 bytes, explicit vec4 padding).
+/// WGSL uniform layout for one tile draw call (112 bytes, explicit vec4 padding).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, Pod, Zeroable)]
 pub(crate) struct TileEffectUniforms {
@@ -191,23 +297,43 @@ pub(crate) struct TileEffectUniforms {
     pub adjustments: [f32; 4],
     /// (image_filter_code, tone_map_code, output_color_space_code, flags)
     pub effects: [f32; 4],
-    /// (exposure_ev, display_headroom, sdr_white_scale, reserved)
+    /// (exposure_ev, display_headroom, sdr_white_scale, channel_view_code)
     pub hdr: [f32; 4],
+    /// Scene clear color used by `TransparencyBgMode::ThemeBg`.
+    pub bg_color: [f32; 4],
+    /// Row 0 of optional linear 3x3 gamut matrix (`w` = 1.0 when active).
+    pub gamut_row0: [f32; 4],
+    /// Row 1 of optional linear 3x3 gamut matrix.
+    pub gamut_row1: [f32; 4],
+    /// Row 2 of optional linear 3x3 gamut matrix.
+    pub gamut_row2: [f32; 4],
 }
 
 impl TileEffectUniforms {
     #[must_use]
-    pub(crate) fn from_effects(
+    pub(crate) fn from_effects_with_scene(
         effects: &RenderEffects,
         source_is_hdr: bool,
         source_is_float: bool,
+        gamut_matrix: Option<[[f32; 3]; 3]>,
+        clear_color: [f32; 4],
     ) -> Self {
         let (adjustments, effect_vec, hdr) =
-            effects.uniform_payload(source_is_hdr, source_is_float);
+            effects.uniform_payload_with_gamut(source_is_hdr, source_is_float, gamut_matrix);
+        let (matrix, has_gamut) = sanitize_gamut_matrix(gamut_matrix);
         Self {
             adjustments,
             effects: effect_vec,
             hdr,
+            bg_color: clear_color,
+            gamut_row0: [
+                matrix[0][0],
+                matrix[0][1],
+                matrix[0][2],
+                if has_gamut { 1.0 } else { 0.0 },
+            ],
+            gamut_row1: [matrix[1][0], matrix[1][1], matrix[1][2], 0.0],
+            gamut_row2: [matrix[2][0], matrix[2][1], matrix[2][2], 0.0],
         }
     }
 }
@@ -275,6 +401,7 @@ mod tests {
             output_color_space: OutputColorSpace::ScRgbLinear,
             display_headroom: 4.0,
             sdr_white_scale: 1.25,
+            ..RenderEffects::default()
         };
         let (adj, fx, hdr) = effects.uniform_payload(true, true);
         assert_eq!(adj, [0.25, -0.5, 0.1, 2.2]);
@@ -360,5 +487,74 @@ mod tests {
         let non_positive = default_fx.with_sdr_white_nits(0.0);
         assert_eq!(non_positive.sdr_white_scale, 1.0);
         assert_eq!(non_positive.sdr_white_nits(), 80.0);
+    }
+
+    #[test]
+    fn lut_gamut_and_channel_view_break_fast_path_and_pack_uniforms() {
+        let base = RenderEffects::default();
+        assert!(base.is_fast_path(false, false));
+
+        // Explicit identity gamut matrix preserves the fast path; non-finite falls back to identity.
+        let id_fx = RenderEffects {
+            gamut_matrix: Some(IDENTITY_GAMUT_MATRIX),
+            ..base
+        };
+        assert!(id_fx.is_fast_path(false, false));
+        let nan_fx = RenderEffects {
+            gamut_matrix: Some([[f32::NAN, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]),
+            ..base
+        };
+        assert!(nan_fx.is_fast_path(false, false));
+
+        // Non-identity gamut matrix clears fast path and sets bit 128.
+        let p3_fx = RenderEffects {
+            gamut_matrix: Some([
+                [1.2249, -0.2249, 0.0],
+                [-0.0421, 1.0421, 0.0],
+                [-0.0196, -0.0786, 1.0983],
+            ]),
+            ..base
+        };
+        assert!(!p3_fx.is_fast_path(false, false));
+        assert_eq!(p3_fx.uniform_payload(false, false).1[3], 128.0);
+
+        // apply_monitor_lut clears fast path and sets bit 64 only for SdrSrgb.
+        let lut_fx = RenderEffects {
+            apply_monitor_lut: true,
+            ..base
+        };
+        assert!(!lut_fx.is_fast_path(false, false));
+        assert_eq!(lut_fx.uniform_payload(false, false).1[3], 64.0);
+        let lut_scrgb = RenderEffects {
+            output_color_space: OutputColorSpace::ScRgbLinear,
+            ..lut_fx
+        };
+        assert_eq!(lut_scrgb.uniform_payload(false, false).1[3], 0.0);
+
+        // Non-RGB channel view clears fast path and packs code into hdr.w.
+        for (view, code) in [
+            (ColorChannelView::Rgb, 0.0),
+            (ColorChannelView::Red, 1.0),
+            (ColorChannelView::Green, 2.0),
+            (ColorChannelView::Blue, 3.0),
+            (ColorChannelView::Alpha, 4.0),
+        ] {
+            let fx = RenderEffects {
+                channel_view: view,
+                ..base
+            };
+            assert_eq!(fx.is_fast_path(false, false), view == ColorChannelView::Rgb);
+            assert_eq!(fx.uniform_payload(false, false).2[3], code);
+        }
+
+        // Backdrop mode encoding returns 0 when disabled and 1..=4 when enabled.
+        assert_eq!(encode_backdrop_mode(false, TransparencyBgMode::White), 0.0);
+        assert_eq!(
+            encode_backdrop_mode(true, TransparencyBgMode::Checkerboard),
+            1.0
+        );
+        assert_eq!(encode_backdrop_mode(true, TransparencyBgMode::Black), 2.0);
+        assert_eq!(encode_backdrop_mode(true, TransparencyBgMode::White), 3.0);
+        assert_eq!(encode_backdrop_mode(true, TransparencyBgMode::ThemeBg), 4.0);
     }
 }

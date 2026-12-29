@@ -6,7 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use rv_core::{ImageError, ResampleFilterKind};
 
 use crate::d4::{d4_disp_to_src, d4_src_to_disp, encode_d4, encode_filter};
-use crate::effects::{RenderEffects, TileEffectUniforms};
+use crate::effects::{OutputColorSpace, RenderEffects, TileEffectUniforms, encode_backdrop_mode};
 use crate::tile_cache::{TileRect, mip_dimensions};
 use crate::tile_source::TilePixelFormat;
 use crate::wgpu_engine::{PageLayer, RenderScene, WgpuGpuContext};
@@ -164,6 +164,10 @@ pub(crate) fn compute_page_visibility(
     })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tile draw call builder binds GPU context, scene, effects, page, visibility, tile rect, tile texture and optional 3D LUT"
+)]
 pub(crate) fn build_tile_draw_call(
     gpu: &WgpuGpuContext,
     scene: &RenderScene<'_>,
@@ -172,6 +176,9 @@ pub(crate) fn build_tile_draw_call(
     vis: &PageVisibility,
     rect: TileRect,
     gpu_tile: &GpuTile,
+    lut_view: &wgpu::TextureView,
+    lut_size: u32,
+    has_monitor_lut: bool,
 ) -> TileDrawCall {
     let su0 = rect.x as f32 / vis.lvl_dims.0 as f32;
     let sv0 = rect.y as f32 / vis.lvl_dims.1 as f32;
@@ -190,6 +197,10 @@ pub(crate) fn build_tile_draw_call(
     let vh = scene.viewport_height as f32;
     let source_is_hdr = page.source.color_info().is_hdr;
     let source_is_float = gpu_tile.format == TilePixelFormat::Rgba16Float;
+    let gamut_matrix = page.source.gamut_matrix().or(effects.gamut_matrix);
+    let lut_active = has_monitor_lut
+        && effects.apply_monitor_lut
+        && effects.output_color_space == OutputColorSpace::SdrSrgb;
     let uniforms = TileUniforms {
         ndc_rect: [
             (px_x0 / vw) * 2.0 - 1.0,
@@ -204,16 +215,22 @@ pub(crate) fn build_tile_draw_call(
             encode_d4(page.transform) as f32,
         ],
         extra: [
-            if scene.checkerboard { 1.0 } else { 0.0 },
+            encode_backdrop_mode(scene.checkerboard, effects.transparency_bg_mode),
             if scene.checkerboard_size_px.is_finite() {
                 scene.checkerboard_size_px.max(2.0)
             } else {
                 8.0
             },
-            0.0,
-            0.0,
+            lut_size.max(1) as f32,
+            if lut_active { 1.0 } else { 0.0 },
         ],
-        effects: TileEffectUniforms::from_effects(effects, source_is_hdr, source_is_float),
+        effects: TileEffectUniforms::from_effects_with_scene(
+            effects,
+            source_is_hdr,
+            source_is_float,
+            gamut_matrix,
+            scene.clear_color,
+        ),
     };
 
     let ubuf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -240,6 +257,10 @@ pub(crate) fn build_tile_draw_call(
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: wgpu::BindingResource::Sampler(&gpu.sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(lut_view),
             },
         ],
     });
@@ -409,6 +430,7 @@ mod tests {
 
     #[test]
     fn texture_format_bytes_per_pixel_supports_sdr_and_hdr_targets() {
+        assert_eq!(std::mem::size_of::<TileUniforms>(), 160);
         assert_eq!(
             texture_format_bytes_per_pixel(wgpu::TextureFormat::Bgra8Unorm).ok(),
             Some(4)

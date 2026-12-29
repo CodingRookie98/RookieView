@@ -8,6 +8,7 @@ use rv_core::{ImageError, ImageTransform, ResampleFilterKind};
 
 use crate::d4::block_on;
 use crate::effects::RenderEffects;
+use crate::lut::{ColorLut3D, GpuLut3D};
 use crate::tile_cache::{
     DEFAULT_TILE_BUDGET_BYTES, LruTileCache, TILE_SIZE, TileCacheStats, TileRect, ViewportRect,
     effective_filter, max_mip_level, select_mip_level, visible_tiles,
@@ -160,6 +161,8 @@ pub struct WgpuGpuContext {
     pipeline: wgpu::RenderPipeline,
     pub(crate) bind_group_layout: wgpu::BindGroupLayout,
     pub(crate) sampler: wgpu::Sampler,
+    max_texture_dimension_3d: u32,
+    default_lut_3d: GpuLut3D,
 }
 
 impl WgpuGpuContext {
@@ -216,6 +219,9 @@ impl WgpuGpuContext {
             ..Default::default()
         });
 
+        let default_lut_3d = GpuLut3D::upload_identity_default(&device, &queue);
+        let max_texture_dimension_3d = device.limits().max_texture_dimension_3d;
+
         Ok(Self {
             _instance: instance,
             device,
@@ -225,6 +231,8 @@ impl WgpuGpuContext {
             pipeline,
             bind_group_layout,
             sampler,
+            max_texture_dimension_3d,
+            default_lut_3d,
         })
     }
 
@@ -292,6 +300,16 @@ impl WgpuGpuContext {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        multisampled: false,
+                        view_dimension: wgpu::TextureViewDimension::D3,
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    },
+                    count: None,
+                },
             ],
         })
     }
@@ -344,6 +362,7 @@ pub struct ViewportRenderSession {
     tile_size_px: u32,
     tile_cache: LruTileCache<GpuTile>,
     target: Option<OffscreenTarget>,
+    monitor_lut_3d: Option<GpuLut3D>,
     alt_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     scratch_tile_rgba: Vec<u8>,
     scratch_tile_rgba16f: Vec<u16>,
@@ -370,10 +389,42 @@ impl ViewportRenderSession {
             tile_size_px,
             tile_cache: LruTileCache::new(cache_bytes),
             target: None,
+            monitor_lut_3d: None,
             alt_pipelines: Vec::new(),
             scratch_tile_rgba: Vec::new(),
             scratch_tile_rgba16f: Vec::new(),
         }
+    }
+
+    /// Install, replace, or clear the session's GPU 3D monitor LUT texture.
+    ///
+    /// Matching `(id, size)` skips GPU re-upload. Passing `None` releases the custom 3D texture
+    /// and binds the shared identity fallback until a new LUT is uploaded.
+    pub fn set_monitor_lut_3d(&mut self, lut: Option<ColorLut3D>) -> Result<(), ImageError> {
+        let Some(lut) = lut else {
+            self.monitor_lut_3d = None;
+            return Ok(());
+        };
+        if let Some(existing) = &self.monitor_lut_3d
+            && existing.id == lut.id
+            && existing.size == lut.size
+        {
+            return Ok(());
+        }
+        let uploaded = GpuLut3D::upload(
+            &self.gpu.device,
+            &self.gpu.queue,
+            self.gpu.max_texture_dimension_3d,
+            &lut,
+        )?;
+        self.monitor_lut_3d = Some(uploaded);
+        Ok(())
+    }
+
+    /// Return the cache identifier of the currently uploaded monitor 3D LUT, if any.
+    #[must_use]
+    pub fn monitor_lut_3d_id(&self) -> Option<u64> {
+        self.monitor_lut_3d.as_ref().map(|lut| lut.id)
     }
 
     /// Create a session with the default 256 MiB / 512px [`RenderBudget`].
@@ -534,13 +585,35 @@ impl ViewportRenderSession {
 
         for rect in &tiles {
             if let Some(gpu_tile) = self.tile_cache.get(rect.key) {
+                let (lut_view, lut_size, has_monitor_lut) =
+                    active_lut_binding(self.monitor_lut_3d.as_ref(), &self.gpu.default_lut_3d);
                 draw_calls.push(build_tile_draw_call(
-                    &self.gpu, scene, effects, page, &vis, *rect, gpu_tile,
+                    &self.gpu,
+                    scene,
+                    effects,
+                    page,
+                    &vis,
+                    *rect,
+                    gpu_tile,
+                    lut_view,
+                    lut_size,
+                    has_monitor_lut,
                 ));
             } else if let Some(gpu_tile) = self.create_gpu_tile(*rect, page.source)? {
+                let (lut_view, lut_size, has_monitor_lut) =
+                    active_lut_binding(self.monitor_lut_3d.as_ref(), &self.gpu.default_lut_3d);
                 let tile_format = gpu_tile.format;
                 draw_calls.push(build_tile_draw_call(
-                    &self.gpu, scene, effects, page, &vis, *rect, &gpu_tile,
+                    &self.gpu,
+                    scene,
+                    effects,
+                    page,
+                    &vis,
+                    *rect,
+                    &gpu_tile,
+                    lut_view,
+                    lut_size,
+                    has_monitor_lut,
                 ));
                 let _evicted = self.tile_cache.insert(
                     rect.key,
@@ -754,6 +827,16 @@ impl ViewportRenderSession {
             height: rect.height,
             format,
         }))
+    }
+}
+
+fn active_lut_binding<'a>(
+    monitor_lut: Option<&'a GpuLut3D>,
+    default_lut: &'a GpuLut3D,
+) -> (&'a wgpu::TextureView, u32, bool) {
+    match monitor_lut {
+        Some(lut) => (&lut.view, lut.size, true),
+        None => (&default_lut.view, default_lut.size, false),
     }
 }
 
