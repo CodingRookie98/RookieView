@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.4.1-blue" alt="Version v0.4.1" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.5.0-blue" alt="Version v0.5.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** 旨在提供一个启动快、渲染锐利、键盘优先、零遥测的开源本地看图器，长期功能基线对标 **BandiView v8.06 Professional**（`Build 35311`，详见 [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)）。
 
 - **作者**：`CodingRookie98` · **官方仓库**：[https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **项目阶段**：`v0.4.1`（Windows x64 维护补丁，加固 `BL-078` / `BL-079` / `BL-080`；上一 MINOR `v0.4.0` 已发布于 `4af29c1`；遵循 SemVer 的 `0.x` 通过各独立 MINOR 功能版本持续演进，成熟后发布 `1.0.0`）
+- **项目阶段**：`v0.5.0`（`RELEASE_PREP` —— Windows 原生 DX12 HDR 上屏、GPU 3D LUT、缓存内存治理、透明背景与 R/G/B/A 通道查看、Ultra HDR 只读探测；最新已发布仍为 `v0.4.1` @ `1a921cd`；遵循 SemVer 的 `0.x` 通过各独立 MINOR 功能版本持续演进，成熟后发布 `1.0.0`）
 
 ---
 
@@ -63,7 +63,15 @@
 
 ---
 
-## 已实现功能（`v0.4.1`）
+## 已实现功能（`v0.5.0`）
+
+### v0.5.0 原生 HDR 上屏与色彩闭环（2026-12-30，`RELEASE_PREP`）
+
+- **Windows 原生 DX12 HDR 上屏（`BL-028` ③）**：路线 A 无归属 `WS_POPUP` DX12 Underlay（`NativeHdrPresenter`），优先 `scRGB (Rgba16Float / ExtendedSrgbLinear)`、回退 `HDR10/PQ (Rgb10a2Unorm / Bt2100Pq)`，支持主窗 `Transparent`/`Opaque` 动态切换、`DisplayConfig` + `DXGIOutput6` 遥测，Windows 默认优先选择 `Backends::DX12`。
+- **`HDR Settings` 面板（`Alt+H`）**：只读屏幕/源图 HDR 状态，持久化 `HdrOutputMode`（关闭/自动/开启）、峰值/SDR 白电平覆盖预设及重置、`ToneMapOperator` 与会话级曝光 EV；顶栏 HDR 状态仅在原生 HDR 管线实际激活时高亮。
+- **GPU `33³` 3D LUT 与缓存治理（`BL-067`、`BL-068`）**：以缓存的 287 KiB GPU 3D LUT 替代交互帧 CPU `moxcms` 区域变换（仅作用于前景）；3×3 色域矩阵下沉至 WGSL（`Rgba16F` 零额外 CPU 副本），补齐驱逐清理并将 `PreparedColorCache` 限制在 `256 MiB`。
+- **透明通道背景与 RGBA 独立通道**：持久化 4 档（棋盘格/黑/白/主题色）与会话态 5 档（`RGB`/`R`/`G`/`B`/`A`，`Alpha` 绕过 EOTF/LUT/背景）；`Ctrl+C` 与 `Ctrl+Alt+S` 跟随所见通道与背景。
+- **Ultra HDR / ISO 21496-1 只读探测**：零新依赖纯 Rust 探测并在「元数据信息」弹窗展示（完整线性光合成跟踪见 `v0.6.0+` `BL-084`）。
 
 ### v0.4.1 维护补丁（2026-12-28）
 
@@ -147,7 +155,7 @@
 | **`v0.3.2`**（PATCH，2026-12-27 已发布） | 维护补丁 | `BL-075` OSD 计时协调、`BL-076` 多窗口 CLI `--profile` 继承、`BL-077` What's New 视口滚动 |
 | **`v0.4.1`**（PATCH，2026-12-28） | 维护补丁 | `BL-078` 流式异步捕获与预算护栏、`BL-079` 重命名加固、`BL-080` 窄窗溢出菜单 |
 | **`v0.4.0`**（MINOR，2026-12-28 已发布） | 日常文件操作、剪贴板与幻灯片完整版 | 已实现：`BL-030` 全量（7 图标右键菜单、图像/路径剪贴板、F2 重命名、定位、`Ctrl+E` 外部编辑器、完整 1–9 秒 / 停止 / 重复 / 随机 / 无·淡入·滑动·翻转 幻灯片）+ `Ctrl+Alt+S` 另存可见图 + `BL-036` 经典右键增量 + `--slideshow` CLI |
-| **`v0.5.0`**（MINOR） | 原生 HDR10/PQ 上屏与色彩闭环 | `BL-028` ③ `NativeHdrPresenter` + `HDR Settings` + 透明通道背景切换 + R/G/B 独立通道 + Ultra HDR Gain Map 评估 + `BL-067` / `BL-068` |
+| **`v0.5.0`**（MINOR，`RELEASE_PREP`） | 原生 HDR10/PQ 上屏与色彩闭环 | `BL-028` ③ `NativeHdrPresenter` + `HDR Settings`（`Alt+H`）+ 透明背景 4 档 + R/G/B/A 5 档通道 + Ultra HDR 只读探测 + `BL-067` / `BL-068` |
 | **`v0.6.0`**（MINOR） | 压缩包直看与高级排序 | 内置纯 Rust 宽松许可 ZIP/CBZ/7Z/CB7/TAR（含加密/嵌套）+ 可选探测用户本机 `7-Zip`/`WinRAR` 只读管道支持 RAR/CBR（零非自由库随包）+ `BL-029` ② + `BL-035` 增量 |
 | **`v0.7.0`**（MINOR） | Webtoon 漫画模式与阅读/窗口增强 | `BL-029` ① + 双页封面页 `Shift+S` + 拉伸小图 + 窗口边框/尺寸控制 + 书签管理器 `F3` + 文件夹同步监听 + AI Prompt/动画信息 |
 | **`v0.8.0`**（MINOR） | 批量图像转换器与 CLI 流水线 | `BL-031` + `BL-036` 增量 |
