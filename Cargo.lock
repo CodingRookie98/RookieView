@@ -4984,6 +4984,7 @@ dependencies = [
  "gpui_platform",
  "log",
  "moxcms",
+ "raw-window-handle",
  "ring",
  "rv-codec-host",
  "rv-core",
@@ -4997,6 +4998,7 @@ dependencies = [
  "trash",
  "ureq",
  "url",
+ "wgpu",
  "windows-sys 0.61.2",
  "zip",
 ]

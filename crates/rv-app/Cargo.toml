@@ -48,6 +48,8 @@ trash = { version = "=5.4.2", default-features = false, features = ["coinit_apar
 
 [dev-dependencies]
 moxcms = { workspace = true }
+wgpu = { workspace = true }
+raw-window-handle = "=0.6.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { workspace = true, features = ["wayland", "x11"] }
