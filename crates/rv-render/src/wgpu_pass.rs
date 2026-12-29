@@ -31,10 +31,27 @@ pub(crate) struct GpuTile {
 pub(crate) struct OffscreenTarget {
     pub(crate) width: u32,
     pub(crate) height: u32,
+    pub(crate) format: wgpu::TextureFormat,
+    pub(crate) bytes_per_pixel: u32,
     pub(crate) bytes_per_row: u32,
     pub(crate) texture: wgpu::Texture,
     pub(crate) view: wgpu::TextureView,
     pub(crate) staging: wgpu::Buffer,
+}
+
+/// Byte width of supported offscreen/swapchain render target formats.
+pub(crate) fn texture_format_bytes_per_pixel(
+    format: wgpu::TextureFormat,
+) -> Result<u32, ImageError> {
+    match format {
+        wgpu::TextureFormat::Bgra8Unorm
+        | wgpu::TextureFormat::Rgba8Unorm
+        | wgpu::TextureFormat::Rgb10a2Unorm => Ok(4),
+        wgpu::TextureFormat::Rgba16Float => Ok(8),
+        other => Err(ImageError::Decode(format!(
+            "unsupported render target format: {other:?}"
+        ))),
+    }
 }
 
 pub(crate) struct TileDrawCall {
@@ -320,22 +337,22 @@ pub(crate) fn readback_staging_buffer(
     let mapped = slice
         .get_mapped_range()
         .map_err(|e| ImageError::Decode(format!("failed to read mapped staging buffer: {e}")))?;
-    let row_bytes = (target.width as usize).saturating_mul(4);
+    let row_bytes = (target.width as usize).saturating_mul(target.bytes_per_pixel as usize);
     let stride = target.bytes_per_row as usize;
     let total_bytes = row_bytes.saturating_mul(target.height as usize);
-    let mut bgra8 = Vec::with_capacity(total_bytes);
+    let mut pixels = Vec::with_capacity(total_bytes);
     if stride == row_bytes {
-        bgra8.extend_from_slice(&mapped[..total_bytes]);
+        pixels.extend_from_slice(&mapped[..total_bytes]);
     } else {
         for row in 0..target.height as usize {
             let start = row * stride;
-            bgra8.extend_from_slice(&mapped[start..start + row_bytes]);
+            pixels.extend_from_slice(&mapped[start..start + row_bytes]);
         }
     }
-    // Read back tightly packed BGRA8 rows without padding.
+    // Read back tightly packed rows without COPY_BYTES_PER_ROW_ALIGNMENT padding.
     drop(mapped);
     target.staging.unmap();
-    Ok(bgra8)
+    Ok(pixels)
 }
 
 #[cfg(test)]
@@ -388,5 +405,26 @@ mod tests {
         let mut nan_rect_h = valid_page(&src);
         nan_rect_h.target_rect.height = f32::NAN;
         assert!(validate_page_layer(&nan_rect_h).is_err());
+    }
+
+    #[test]
+    fn texture_format_bytes_per_pixel_supports_sdr_and_hdr_targets() {
+        assert_eq!(
+            texture_format_bytes_per_pixel(wgpu::TextureFormat::Bgra8Unorm).ok(),
+            Some(4)
+        );
+        assert_eq!(
+            texture_format_bytes_per_pixel(wgpu::TextureFormat::Rgba8Unorm).ok(),
+            Some(4)
+        );
+        assert_eq!(
+            texture_format_bytes_per_pixel(wgpu::TextureFormat::Rgb10a2Unorm).ok(),
+            Some(4)
+        );
+        assert_eq!(
+            texture_format_bytes_per_pixel(wgpu::TextureFormat::Rgba16Float).ok(),
+            Some(8)
+        );
+        assert!(texture_format_bytes_per_pixel(wgpu::TextureFormat::R8Unorm).is_err());
     }
 }

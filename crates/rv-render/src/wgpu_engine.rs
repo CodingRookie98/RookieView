@@ -15,7 +15,8 @@ use crate::tile_cache::{
 use crate::tile_source::TilePixelFormat;
 use crate::wgpu_pass::{
     GpuTile, OffscreenTarget, TileDrawCall, build_tile_draw_call, compute_page_visibility,
-    readback_staging_buffer, record_render_pass, record_target_copy, validate_page_layer,
+    readback_staging_buffer, record_render_pass, record_target_copy,
+    texture_format_bytes_per_pixel, validate_page_layer,
 };
 use crate::{RenderBudget, offscreen_texture_format, validate_target_dimensions};
 
@@ -41,6 +42,28 @@ pub struct RenderedFrame {
     pub height: u32,
     /// Tightly packed BGRA8 pixels (`width * height * 4` bytes).
     pub bgra8: Vec<u8>,
+    /// Actual resampling filter used for this frame (accounts for 4K draft degradation).
+    pub filter_used: ResampleFilterKind,
+    /// Number of tile draw calls issued for this frame.
+    pub tiles_drawn: usize,
+    /// Mip level selected for the primary page (or `0` when no pages were drawn).
+    pub mip_level: u32,
+}
+
+/// Tightly packed frame rendered to a caller-selected `wgpu::TextureFormat`
+/// (`Bgra8Unorm`, `Rgba8Unorm`, `Rgb10a2Unorm`, or `Rgba16Float`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawRenderedFrame {
+    /// Frame width in physical pixels.
+    pub width: u32,
+    /// Frame height in physical pixels.
+    pub height: u32,
+    /// Render target texture format used for this frame.
+    pub format: wgpu::TextureFormat,
+    /// Exact bytes per pixel of `format` (`4` for BGRA8/RGBA8/RGB10A2, `8` for RGBA16F).
+    pub bytes_per_pixel: u32,
+    /// Tightly packed pixel bytes (`width * height * bytes_per_pixel`).
+    pub bytes: Vec<u8>,
     /// Actual resampling filter used for this frame (accounts for 4K draft degradation).
     pub filter_used: ResampleFilterKind,
     /// Number of tile draw calls issued for this frame.
@@ -133,6 +156,7 @@ pub struct WgpuGpuContext {
     pub(crate) device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     adapter_info: GpuAdapterInfo,
+    shader: wgpu::ShaderModule,
     pipeline: wgpu::RenderPipeline,
     pub(crate) bind_group_layout: wgpu::BindGroupLayout,
     pub(crate) sampler: wgpu::Sampler,
@@ -177,7 +201,12 @@ impl WgpuGpuContext {
         }
 
         let bind_group_layout = Self::create_bind_group_layout(&device);
-        let pipeline = Self::create_pipeline(&device, &shader, &bind_group_layout);
+        let pipeline = Self::create_pipeline(
+            &device,
+            &shader,
+            &bind_group_layout,
+            offscreen_texture_format(),
+        );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("rv-tile-linear-sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -192,6 +221,7 @@ impl WgpuGpuContext {
             device,
             queue,
             adapter_info,
+            shader,
             pipeline,
             bind_group_layout,
             sampler,
@@ -214,6 +244,22 @@ impl WgpuGpuContext {
     #[must_use]
     pub fn queue(&self) -> &wgpu::Queue {
         &self.queue
+    }
+
+    /// Build a tile render pipeline targeting `format` (`Bgra8Unorm`, `Rgba8Unorm`,
+    /// `Rgb10a2Unorm`, or `Rgba16Float`). Reusable by both offscreen readback and native HDR
+    /// swapchain presenters.
+    pub fn create_pipeline_for_format(
+        &self,
+        format: wgpu::TextureFormat,
+    ) -> Result<wgpu::RenderPipeline, ImageError> {
+        let _ = texture_format_bytes_per_pixel(format)?;
+        Ok(Self::create_pipeline(
+            &self.device,
+            &self.shader,
+            &self.bind_group_layout,
+            format,
+        ))
     }
 
     fn create_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -254,6 +300,7 @@ impl WgpuGpuContext {
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
         bind_group_layout: &wgpu::BindGroupLayout,
+        target_format: wgpu::TextureFormat,
     ) -> wgpu::RenderPipeline {
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("rv-tile-pipeline-layout"),
@@ -279,7 +326,7 @@ impl WgpuGpuContext {
                 module: shader,
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
-                    format: offscreen_texture_format(),
+                    format: target_format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -297,6 +344,7 @@ pub struct ViewportRenderSession {
     tile_size_px: u32,
     tile_cache: LruTileCache<GpuTile>,
     target: Option<OffscreenTarget>,
+    alt_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     scratch_tile_rgba: Vec<u8>,
     scratch_tile_rgba16f: Vec<u16>,
 }
@@ -322,6 +370,7 @@ impl ViewportRenderSession {
             tile_size_px,
             tile_cache: LruTileCache::new(cache_bytes),
             target: None,
+            alt_pipelines: Vec::new(),
             scratch_tile_rgba: Vec::new(),
             scratch_tile_rgba16f: Vec::new(),
         }
@@ -374,8 +423,36 @@ impl ViewportRenderSession {
         scene: &RenderScene<'_>,
         effects: &RenderEffects,
     ) -> Result<RenderedFrame, ImageError> {
+        let raw = self.render_frame_to_format(scene, effects, offscreen_texture_format())?;
+        Ok(RenderedFrame {
+            width: raw.width,
+            height: raw.height,
+            bgra8: raw.bytes,
+            filter_used: raw.filter_used,
+            tiles_drawn: raw.tiles_drawn,
+            mip_level: raw.mip_level,
+        })
+    }
+
+    /// Render one or more pages into an offscreen target of `target_format`
+    /// (`Bgra8Unorm`, `Rgba8Unorm`, `Rgb10a2Unorm`, or `Rgba16Float`) and read back raw pixels.
+    pub fn render_frame_to_format(
+        &mut self,
+        scene: &RenderScene<'_>,
+        effects: &RenderEffects,
+        target_format: wgpu::TextureFormat,
+    ) -> Result<RawRenderedFrame, ImageError> {
         validate_target_dimensions(scene.viewport_width, scene.viewport_height)?;
-        self.ensure_target(scene.viewport_width, scene.viewport_height)?;
+        self.ensure_target(scene.viewport_width, scene.viewport_height, target_format)?;
+        if target_format != offscreen_texture_format()
+            && !self
+                .alt_pipelines
+                .iter()
+                .any(|(fmt, _)| *fmt == target_format)
+        {
+            let built = self.gpu.create_pipeline_for_format(target_format)?;
+            self.alt_pipelines.push((target_format, built));
+        }
 
         let filter_used = effective_filter(
             scene.filter,
@@ -398,14 +475,25 @@ impl ViewportRenderSession {
             .target
             .as_ref()
             .ok_or_else(|| ImageError::Decode("offscreen target not initialized".to_owned()))?;
+        let pipeline = if target_format == offscreen_texture_format() {
+            &self.gpu.pipeline
+        } else {
+            self.alt_pipelines
+                .iter()
+                .find(|(fmt, _)| *fmt == target_format)
+                .map(|(_, p)| p)
+                .ok_or_else(|| ImageError::Decode("render pipeline not initialized".to_owned()))?
+        };
 
         let tiles_drawn = draw_calls.len();
-        let bgra8 = self.submit_and_readback(target, scene.clear_color, &draw_calls)?;
+        let bytes = self.submit_and_readback(pipeline, target, scene.clear_color, &draw_calls)?;
 
-        Ok(RenderedFrame {
+        Ok(RawRenderedFrame {
             width: target.width,
             height: target.height,
-            bgra8,
+            format: target.format,
+            bytes_per_pixel: target.bytes_per_pixel,
+            bytes,
             filter_used,
             tiles_drawn,
             mip_level: primary_mip_level,
@@ -467,6 +555,7 @@ impl ViewportRenderSession {
 
     fn submit_and_readback(
         &self,
+        pipeline: &wgpu::RenderPipeline,
         target: &OffscreenTarget,
         clear_color: [f32; 4],
         draw_calls: &[TileDrawCall],
@@ -478,23 +567,24 @@ impl ViewportRenderSession {
                 label: Some("rv-frame-encoder"),
             });
 
-        record_render_pass(
-            &self.gpu.pipeline,
-            target,
-            clear_color,
-            draw_calls,
-            &mut encoder,
-        );
+        record_render_pass(pipeline, target, clear_color, draw_calls, &mut encoder);
         record_target_copy(target, &mut encoder);
 
         let sub_idx = self.gpu.queue.submit(std::iter::once(encoder.finish()));
         readback_staging_buffer(&self.gpu.device, target, sub_idx)
     }
 
-    fn ensure_target(&mut self, width: u32, height: u32) -> Result<(), ImageError> {
+    fn ensure_target(
+        &mut self,
+        width: u32,
+        height: u32,
+        format: wgpu::TextureFormat,
+    ) -> Result<(), ImageError> {
+        let bytes_per_pixel = texture_format_bytes_per_pixel(format)?;
         if let Some(existing) = &self.target
             && existing.width == width
             && existing.height == height
+            && existing.format == format
         {
             return Ok(());
         }
@@ -507,7 +597,7 @@ impl ViewportRenderSession {
         }
 
         let unaligned = width
-            .checked_mul(4)
+            .checked_mul(bytes_per_pixel)
             .ok_or_else(|| ImageError::TooLarge("render target row stride overflow".to_owned()))?;
         let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let bytes_per_row = unaligned
@@ -523,7 +613,7 @@ impl ViewportRenderSession {
             })?;
 
         let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("rv-offscreen-bgra"),
+            label: Some("rv-offscreen-target"),
             size: wgpu::Extent3d {
                 width,
                 height,
@@ -532,7 +622,7 @@ impl ViewportRenderSession {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: offscreen_texture_format(),
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
             texture_binding_view_dimension: None,
@@ -548,6 +638,8 @@ impl ViewportRenderSession {
         self.target = Some(OffscreenTarget {
             width,
             height,
+            format,
+            bytes_per_pixel,
             bytes_per_row,
             texture,
             view,

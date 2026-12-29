@@ -1,24 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Linear-light render effect contracts and uniform packing for the v0.3.0 WGSL pipeline.
+//! Linear-light render effect contracts and uniform packing for the WGSL pipeline.
 //!
-//! OutputColorSpace reserves the v0.3.1 native HDR presenter seam: SdrSrgb is active in
-//! v0.3.0, while Hdr10Pq/ScRgbLinear plus display_headroom/sdr_white_scale are already packed
-//! into the per-draw uniform so a future presenter only needs to supply its target surface.
+//! `OutputColorSpace` supports three output modes:
+//! - `SdrSrgb`: optional HDR tone mapping + exact sRGB OETF to `Bgra8Unorm`.
+//! - `Hdr10Pq`: Rec.709 -> Rec.2020 linear primaries + ST.2084 PQ encoding of absolute luminance
+//!   `(bt2020_rgb * sdr_white_nits) / 10000.0` (targeting `Rgb10a2Unorm` or `Rgba16Float`).
+//! - `ScRgbLinear`: Windows scRGB (`G10_NONE_P709`) where `1.0 = 80 nits`, scaled by
+//!   `sdr_white_scale = sdr_white_nits / 80.0` with no `1.0` upper clamp (clamped to binary16
+//!   finite range `[0.0, 65504.0]`).
 
 use bytemuck::{Pod, Zeroable};
 use rv_core::{ColorEffect, ImageAdjustments, ImageFilterKind, ToneMapOperator};
+
+/// Windows scRGB (`DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709`) reference white luminance in nits.
+/// `sdr_white_scale = 1.0` represents `80.0 nits`; `2.5` represents `200.0 nits`.
+pub const SCRGB_REFERENCE_WHITE_NITS: f32 = 80.0;
+
+/// ITU-R BT.2100 ST.2084 (PQ) peak absolute luminance in nits.
+pub const PQ_MAX_LUMINANCE_NITS: f32 = 10_000.0;
+
+/// Maximum finite positive value representable in IEEE 754 binary16 (`Rgba16Float`).
+pub const F16_MAX_FINITE: f32 = 65_504.0;
 
 /// Output color space encoded in the per-draw WGSL uniform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u32)]
 pub enum OutputColorSpace {
-    /// v0.3.0 active path: optional HDR tone mapping + exact sRGB OETF to Bgra8Unorm.
+    /// Active SDR path: optional HDR tone mapping + exact sRGB OETF to `Bgra8Unorm`.
     #[default]
     SdrSrgb = 0,
-    /// Reserved for v0.3.1 native HDR10/PQ swapchain output.
+    /// Native HDR10/PQ output: Rec.709 -> Rec.2020 linear primaries + ST.2084 PQ over 10000 nits.
     Hdr10Pq = 1,
-    /// Reserved for v0.3.1 scene-referred linear wide-color output.
+    /// Native Windows scRGB linear output: `1.0 = 80 nits`, unclipped above `1.0` up to `65504.0`.
     ScRgbLinear = 2,
 }
 
@@ -44,9 +58,16 @@ pub struct RenderEffects {
     pub tone_map_operator: ToneMapOperator,
     /// Output color-space seam (v0.3.0 active: SdrSrgb).
     pub output_color_space: OutputColorSpace,
-    /// Reserved v0.3.1 display peak relative to SDR white (default 1.0).
+    /// Display peak luminance relative to SDR white (default 1.0).
+    /// Reserved for future display-referred tone mapping; does NOT divide absolute ST.2084 PQ
+    /// luminance or scale `ScRgbLinear`.
     pub display_headroom: f32,
-    /// Reserved v0.3.1 SDR white scale for HDR/linear output (default 1.0).
+    /// SDR white luminance expressed in Windows scRGB units (`sdr_white_nits / 80.0`).
+    ///
+    /// Default `1.0` corresponds to `80.0 nits` (standard scRGB reference white); `2.5`
+    /// corresponds to `200.0 nits`. In `ScRgbLinear`, linear `1.0` maps directly to
+    /// `sdr_white_scale`. In `Hdr10Pq`, absolute luminance is
+    /// `(bt2020_rgb * sdr_white_scale * 80.0) / 10000.0`.
     pub sdr_white_scale: f32,
 }
 
@@ -64,6 +85,22 @@ impl Default for RenderEffects {
 }
 
 impl RenderEffects {
+    /// Return the effective SDR white luminance in nits (`sdr_white_scale * 80.0`).
+    /// Non-finite or non-positive values fall back to `80.0 nits`.
+    #[must_use]
+    pub fn sdr_white_nits(&self) -> f32 {
+        sanitize_positive(self.sdr_white_scale, 1.0) * SCRGB_REFERENCE_WHITE_NITS
+    }
+
+    /// Return a copy configured for the given SDR white luminance in nits
+    /// (`sdr_white_scale = nits / 80.0`). Non-finite or non-positive values fall back to `80.0`.
+    #[must_use]
+    pub fn with_sdr_white_nits(mut self, nits: f32) -> Self {
+        self.sdr_white_scale =
+            sanitize_positive(nits, SCRGB_REFERENCE_WHITE_NITS) / SCRGB_REFERENCE_WHITE_NITS;
+        self
+    }
+
     /// True when the WGSL fast path must be selected: no spatial filter, identity color
     /// adjustments and an SDR source targeting the active SdrSrgb output. Rgba8 uses the
     /// legacy raw path; Rgba16Float SDR only performs the required linear-to-sRGB OETF.
@@ -303,5 +340,25 @@ mod tests {
         let hdr = bad.uniform_payload(false, false).2;
         assert_eq!(hdr[1], 1.0);
         assert_eq!(hdr[2], 1.0);
+    }
+
+    #[test]
+    fn sdr_white_nits_helpers_convert_consistently_with_scrgb_reference_white() {
+        let default_fx = RenderEffects::default();
+        assert_eq!(default_fx.sdr_white_scale, 1.0);
+        assert_eq!(default_fx.sdr_white_nits(), 80.0);
+
+        let fx_200 = default_fx.with_sdr_white_nits(200.0);
+        assert!((fx_200.sdr_white_scale - 2.5).abs() < 1e-6);
+        assert!((fx_200.sdr_white_nits() - 200.0).abs() < 1e-5);
+        assert!((fx_200.uniform_payload(true, true).2[2] - 2.5).abs() < 1e-6);
+
+        let invalid = default_fx.with_sdr_white_nits(f32::NAN);
+        assert_eq!(invalid.sdr_white_scale, 1.0);
+        assert_eq!(invalid.sdr_white_nits(), 80.0);
+
+        let non_positive = default_fx.with_sdr_white_nits(0.0);
+        assert_eq!(non_positive.sdr_white_scale, 1.0);
+        assert_eq!(non_positive.sdr_white_nits(), 80.0);
     }
 }

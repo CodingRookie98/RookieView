@@ -18,10 +18,10 @@ struct TileUniforms {
     // (image_filter_code, tone_map_code, output_color_space_code, flags)
     // image_filter: 0 = None, 1 = Soften, 2 = SoftenAndSharpen
     // tone_map: 0 = BT.2408, 1 = Reinhard, 2 = Clip
-    // output: 0 = SdrSrgb (v0.3.0 active), 1 = Hdr10Pq (v0.3.1), 2 = ScRgbLinear (v0.3.1)
+    // output: 0 = SdrSrgb (active), 1 = Hdr10Pq (BT.2020 + ST.2084), 2 = ScRgbLinear (1.0 = 80 nits)
     // flags: 1 invert, 2 grayscale, 4 sepia, 8 HDR source, 16 float/texture linear input, 32 fast path
     effects: vec4<f32>,
-    // (exposure_ev, display_headroom, sdr_white_scale, reserved)
+    // (exposure_ev, display_headroom [reserved], sdr_white_scale [sdr_white_nits / 80.0], reserved)
     hdr: vec4<f32>,
 };
 
@@ -272,8 +272,11 @@ fn apply_adjustments(rgb_in: vec3<f32>, adjustments: vec4<f32>, flags: u32) -> v
     let luma = dot(max(rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
     rgb = mix(vec3<f32>(luma), rgb, 1.0 + adjustments.z);
     // Gamma: linear value ^ (1/gamma), gamma 1.0 is identity.
+    // Skip pow() at identity so 0.0 avoids undefined pow(0, 1) and HDR values stay exact.
     let gamma = max(adjustments.w, 0.2);
-    rgb = pow(max(rgb, vec3<f32>(0.0)), vec3<f32>(1.0 / gamma));
+    if abs(gamma - 1.0) > 1e-6 {
+        rgb = pow(max(rgb, vec3<f32>(0.0)), vec3<f32>(1.0 / gamma));
+    }
     if (flags & 1u) != 0u {
         rgb = vec3<f32>(1.0) - rgb;
     }
@@ -318,8 +321,26 @@ fn tone_map(rgb: vec3<f32>, operator_code: u32) -> vec3<f32> {
     return vec3<f32>(bt2408_channel(x.r), bt2408_channel(x.g), bt2408_channel(x.b));
 }
 
+const SCRGB_REFERENCE_WHITE_NITS: f32 = 80.0;
+const PQ_MAX_LUMINANCE_NITS: f32 = 10000.0;
+const F16_MAX_FINITE: f32 = 65504.0;
+
+fn bt709_to_bt2020(rgb: vec3<f32>) -> vec3<f32> {
+    // WGSL mat3x3<f32> is column-major: each vec3 is one basis column (BT.2020 image of
+    // Rec.709 R, G, B primaries). Derived from D65 CIE 1931 xy primaries; each row sums to 1.0.
+    let m = mat3x3<f32>(
+        vec3<f32>(0.6274039, 0.0690973, 0.0163914),
+        vec3<f32>(0.3292830, 0.9195404, 0.0880133),
+        vec3<f32>(0.0433131, 0.0113623, 0.8955953),
+    );
+    return m * rgb;
+}
+
 fn pq_oetf_channel(linear: f32) -> f32 {
     let x = clamp(linear, 0.0, 1.0);
+    if x <= 0.0 {
+        return 0.0;
+    }
     let m1 = 2610.0 / 16384.0;
     let m2 = (2523.0 / 4096.0) * 128.0;
     let c1 = 3424.0 / 4096.0;
@@ -339,10 +360,16 @@ fn encode_output(
     display_headroom: f32,
     sdr_white_scale: f32,
 ) -> vec3<f32> {
+    let safe_rgb = max(linear_rgb, vec3<f32>(0.0));
     if output_code == 1u {
-        // Reserved Hdr10Pq seam (v0.3.1 native HDR presenter): normalize by display headroom.
+        // Hdr10Pq (BT.2100 PQ, ST.2084): convert Rec.709 -> Rec.2020 linear primaries, then
+        // encode absolute luminance ((bt2020 * sdr_white_nits) / 10000.0).
+        // `sdr_white_scale` is `sdr_white_nits / 80.0`; `display_headroom` is reserved for
+        // future display-referred tone mapping and must not divide absolute PQ luminance.
+        let sdr_white_nits = sdr_white_scale * SCRGB_REFERENCE_WHITE_NITS;
+        let bt2020 = max(bt709_to_bt2020(safe_rgb), vec3<f32>(0.0));
         let normalized = clamp(
-            linear_rgb * (sdr_white_scale / max(display_headroom, 1e-4)),
+            (bt2020 * sdr_white_nits) / PQ_MAX_LUMINANCE_NITS,
             vec3<f32>(0.0),
             vec3<f32>(1.0),
         );
@@ -353,9 +380,11 @@ fn encode_output(
         );
     }
     if output_code == 2u {
-        // Reserved ScRgbLinear seam (v0.3.1 wide-color linear presentation).
-        let scaled = linear_rgb * sdr_white_scale;
-        return clamp(scaled, vec3<f32>(0.0), vec3<f32>(1.0));
+        // ScRgbLinear (DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709): 1.0 == 80 nits, so linear
+        // SDR white 1.0 scales by sdr_white_scale (= sdr_white_nits / 80.0). Keep highlights
+        // unclipped above 1.0, bounded only by [0.0, 65504.0] (max finite binary16).
+        let scaled = safe_rgb * sdr_white_scale;
+        return clamp(scaled, vec3<f32>(0.0), vec3<f32>(F16_MAX_FINITE));
     }
     var rgb = linear_rgb;
     if is_hdr {

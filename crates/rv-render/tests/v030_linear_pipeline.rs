@@ -766,7 +766,7 @@ fn output_color_space_seam_reserves_modes_and_wires_linear_and_hdr_fields() {
     let pq_headroom_1 = RenderEffects {
         output_color_space: OutputColorSpace::Hdr10Pq,
         display_headroom: 1.0,
-        sdr_white_scale: 1.0,
+        sdr_white_scale: 1.0, // 80 nits (scRGB reference white)
         ..RenderEffects::default()
     };
     let pq_headroom_4 = RenderEffects {
@@ -775,18 +775,29 @@ fn output_color_space_seam_reserves_modes_and_wires_linear_and_hdr_fields() {
     };
     let frame_a = render_effect(&gpu, &source, 1, 1, 402, &pq_headroom_1);
     let frame_b = render_effect(&gpu, &source, 1, 1, 403, &pq_headroom_4);
-    assert_ne!(
+    assert_eq!(
         frame_a.bgra8, frame_b.bgra8,
-        "display_headroom must reach the Hdr10Pq uniform path"
+        "ST.2084 Hdr10Pq encodes absolute luminance and must not divide by display_headroom"
     );
-    let pq_scale_2 = RenderEffects {
-        sdr_white_scale: 2.0,
+    let pq_200_nits = RenderEffects {
+        sdr_white_scale: 2.5, // 200 nits / 80 nits
         ..pq_headroom_4
     };
-    let frame_c = render_effect(&gpu, &source, 1, 1, 404, &pq_scale_2);
+    let frame_c = render_effect(&gpu, &source, 1, 1, 404, &pq_200_nits);
     assert_ne!(
         frame_c.bgra8, frame_b.bgra8,
-        "sdr_white_scale must reach the Hdr10Pq uniform path"
+        "sdr_white_scale must scale absolute luminance in the Hdr10Pq uniform path"
+    );
+    // White 1.0 at sdr_white_nits = 200.0 -> BT.2020 (1,1,1) -> PQ(200/10000) = 0.579133 -> ~148/255.
+    let white_src = linear_rgba_source(&[[1.0f32, 1.0, 1.0, 1.0]], true);
+    let white_pq_200 = render_effect(&gpu, &white_src, 1, 1, 406, &pq_200_nits);
+    assert_rgb_close(
+        &white_pq_200,
+        0,
+        0,
+        [148, 148, 148],
+        1,
+        "Hdr10Pq white 1.0 at 200 nits (PQ(200/10000) ~= 0.5791)",
     );
 
     // The active SdrSrgb path must ignore the reserved v0.3.1 HDR fields (fast path intact).
