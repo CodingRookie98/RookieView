@@ -159,6 +159,13 @@ impl UnderlayWindow {
         is_hwnd_presentable(self.main_hwnd as HWND)
     }
 
+    /// Align the underlay HWND bounds to `main_hwnd`'s current monitor without toggling `SW_SHOW`/`SW_HIDE`.
+    pub(super) fn sync_geometry_for_probe(&self) {
+        if self.underlay_hwnd != 0 && self.main_hwnd != 0 {
+            let _ = sync_underlay_pos(self.main_hwnd as HWND, self.underlay_hwnd as HWND, false);
+        }
+    }
+
     pub(super) fn sync_geometry(&mut self, ensure_shown: bool) -> Option<(u32, u32)> {
         if !self.is_main_presentable() {
             self.set_visible(false);

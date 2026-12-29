@@ -47,6 +47,10 @@ impl WindowsHdrPresenter {
         self.underlay.is_visible()
     }
 
+    pub(super) fn sync_geometry_for_probe(&self) {
+        self.underlay.sync_geometry_for_probe();
+    }
+
     pub(super) fn surface_max_nits(&self, adapter: &wgpu::Adapter) -> Option<f32> {
         let surface = self.surface.as_ref()?;
         surface.display_hdr_info(adapter).luminance?.max_nits

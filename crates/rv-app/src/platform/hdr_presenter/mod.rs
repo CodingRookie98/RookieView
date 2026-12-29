@@ -256,6 +256,8 @@ impl NativeHdrController {
             }
         }
         if let Some(inner) = self.inner.as_ref() {
+            // Align hidden underlay to main_hwnd's current monitor before querying DXGI luminance.
+            inner.sync_geometry_for_probe();
             let active = self.last_caps.active_pipeline;
             self.last_caps = crate::platform::display_hdr::merge_surface_hdr_info(
                 self.last_caps.clone(),
@@ -285,6 +287,9 @@ impl NativeHdrController {
         }
         let mut caps = self.last_caps.clone();
         if let Some(inner) = self.inner.as_ref() {
+            // Align underlay to main_hwnd's current monitor before probing DXGI surface peak nits,
+            // preventing stale luminance reads after cross-monitor round-trips while hidden.
+            inner.sync_geometry_for_probe();
             caps = crate::platform::display_hdr::merge_surface_hdr_info(
                 caps,
                 inner.surface_max_nits(session.gpu().adapter()),
@@ -347,7 +352,11 @@ impl NativeHdrController {
 
         match inner.present_scene(session, params.scene, &effects, pipeline) {
             Ok(true) => {
-                self.last_caps.active_pipeline = pipeline;
+                self.last_caps = crate::platform::display_hdr::merge_surface_hdr_info(
+                    self.last_caps.clone(),
+                    inner.surface_max_nits(session.gpu().adapter()),
+                    pipeline,
+                );
                 self.last_present_fingerprint = Some((
                     present_fingerprint,
                     self.last_display_seq,

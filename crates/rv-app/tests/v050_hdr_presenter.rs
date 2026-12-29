@@ -193,3 +193,38 @@ fn render_scene_to_view_draws_rgba16f_scrgb_without_readback() {
         .expect("render_scene_to_view should succeed");
     assert_eq!(tiles, 1);
 }
+
+#[test]
+fn underlay_geometry_is_aligned_before_probing_surface_max_nits() {
+    let mod_src = include_str!("../src/platform/hdr_presenter/mod.rs");
+    let underlay_src = include_str!("../src/platform/hdr_presenter/win32_underlay.rs");
+
+    for fn_name in ["fn probe_surface_caps(", "fn sync_and_render("] {
+        let start = mod_src
+            .find(fn_name)
+            .unwrap_or_else(|| panic!("missing {fn_name}"));
+        let body = &mod_src[start..];
+        let align_pos = body
+            .find("inner.sync_geometry_for_probe()")
+            .unwrap_or_else(|| panic!("{fn_name} missing sync_geometry_for_probe"));
+        let probe_pos = body
+            .find("inner.surface_max_nits(")
+            .unwrap_or_else(|| panic!("{fn_name} missing surface_max_nits"));
+        assert!(
+            align_pos < probe_pos,
+            "{fn_name} must align underlay geometry before reading surface_max_nits"
+        );
+    }
+
+    let helper_start = underlay_src
+        .find("fn sync_geometry_for_probe(")
+        .expect("missing sync_geometry_for_probe");
+    let helper_end = underlay_src[helper_start..]
+        .find("fn sync_geometry(")
+        .expect("missing sync_geometry");
+    let helper_body = &underlay_src[helper_start..helper_start + helper_end];
+    assert!(helper_body.contains("sync_underlay_pos("));
+    assert!(helper_body.contains("false"));
+    assert!(!helper_body.contains("ShowWindow"));
+    assert!(!helper_body.contains("shared.visible.store"));
+}
