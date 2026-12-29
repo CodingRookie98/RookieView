@@ -2,6 +2,7 @@
 
 ## 当前与排队计划
 
+- [2026-12-29 RookieView v0.5.0 实施计划（PLANNING_COMPLETE → WAVE_0_READY：NativeHdrPresenter 路线 B 保底 + 路线 A Spike、scRGB 优先/HDR10 PQ 可选、GPU 3D LUT 33³、缓存治理、透明背景 4 档、R/G/B/A 5 档、Ultra HDR 零依赖探测与 Wave 0 v0.4.1 低危收尾）](./2026-12-29-v0.5.0-plan.md)
 - 后续排期按 2026-12-27 方案 A 的 [roadmap.md](../roadmap.md)（下一功能阶段 `v0.5.0`）；以下为已发布/历史归档
 
 ## 已发布 / 历史归档（只读）
