@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rv_core::{
-    ColorInfo, ColorManagementMode, DecodedImage, ImageError, ImageFilterKind, ImageTransform,
-    PixelBuffer, ReadingMode, TransferFunction, ViewSnapshot, half_to_f32,
+    ColorChannelView, ColorInfo, ColorManagementMode, DecodedImage, ImageError, ImageFilterKind,
+    ImageTransform, PixelBuffer, ReadingMode, TransferFunction, TransparencyBgMode, ViewSnapshot,
+    half_to_f32,
 };
 
 #[path = "capture_filter.rs"]
@@ -376,6 +377,7 @@ where
     validate_filter_ring_budget(image.width, effects.image_filter)?;
     let identity = effects.image_filter == ImageFilterKind::None
         && effects.adjustments.is_identity()
+        && effects.channel_view.is_rgb()
         && !image.color.is_hdr;
     let mut rgba8 = if identity && let Some(bytes) = image.as_rgba8() {
         if bytes.len() != expected {
@@ -410,7 +412,9 @@ where
     } else {
         image.color.clone()
     };
-    if effects.color_management_mode != ColorManagementMode::Off {
+    if effects.color_management_mode != ColorManagementMode::Off
+        && effects.channel_view != ColorChannelView::Alpha
+    {
         color_manager(
             &mut rgba8,
             &effective_color,
@@ -459,7 +463,27 @@ struct PagePlacement<'a> {
     offset_y: f32,
 }
 
-fn draw_page(canvas: &mut [u8], canvas_w: usize, canvas_h: usize, placement: &PagePlacement<'_>) {
+/// Match `shader.wgsl`'s 8px alternating checkerboard colors (`0.76` light / `0.56` dark).
+fn checkerboard_pixel(x: usize, y: usize, cell_px: f32) -> [u8; 4] {
+    let size = cell_px.max(2.0);
+    let cx = (x as f32 / size).floor() as u32;
+    let cy = (y as f32 / size).floor() as u32;
+    let c = if ((cx + cy) & 1) == 0 {
+        capture_filter::quantize_channel(0.76)
+    } else {
+        capture_filter::quantize_channel(0.56)
+    };
+    [c, c, c, 255]
+}
+
+fn draw_page(
+    canvas: &mut [u8],
+    canvas_w: usize,
+    canvas_h: usize,
+    placement: &PagePlacement<'_>,
+    transparency_bg_mode: TransparencyBgMode,
+    checkerboard: bool,
+) {
     let page = placement.page;
     let page_w = page.width as usize;
     let page_h = page.height as usize;
@@ -518,8 +542,22 @@ fn draw_page(canvas: &mut [u8], canvas_w: usize, canvas_h: usize, placement: &Pa
             }
             let alpha = (src[3] / 255.0).clamp(0.0, 1.0);
             let offset = (dy as usize * canvas_w + dx as usize) * 4;
+            let backdrop = if checkerboard {
+                match transparency_bg_mode {
+                    TransparencyBgMode::Checkerboard => {
+                        checkerboard_pixel(dx as usize, dy as usize, 8.0)
+                    }
+                    TransparencyBgMode::Black => [0, 0, 0, 255],
+                    TransparencyBgMode::White => [255, 255, 255, 255],
+                    TransparencyBgMode::ThemeBg => {
+                        [canvas[offset], canvas[offset + 1], canvas[offset + 2], 255]
+                    }
+                }
+            } else {
+                [canvas[offset], canvas[offset + 1], canvas[offset + 2], 255]
+            };
             for channel in 0..3 {
-                let destination = f32::from(canvas[offset + channel]);
+                let destination = f32::from(backdrop[channel]);
                 let blended = src[channel] * alpha + destination * (1.0 - alpha);
                 canvas[offset + channel] = capture_filter::quantize_channel(blended / 255.0);
             }
@@ -550,6 +588,44 @@ pub fn compose_visible_cpu(
     phys_width: u32,
     phys_height: u32,
     canvas_bg: u32,
+) -> Result<CapturedRgba8, ImageError> {
+    compose_visible_cpu_with_bg(
+        primary,
+        secondary,
+        reading_mode,
+        zoom,
+        pan_x,
+        pan_y,
+        phys_width,
+        phys_height,
+        canvas_bg,
+        TransparencyBgMode::ThemeBg,
+        false,
+    )
+}
+
+/// Compose the visible viewport with the selected [`TransparencyBgMode`] backdrop behind
+/// transparent pixels (matching the GPU `shader.wgsl` checkerboard/black/white/theme behavior).
+///
+/// # Errors
+///
+/// Returns [`ImageError::Decode`] for empty viewports or invalid page buffers.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "visible view composition needs both pages, layout, viewport, canvas and transparency backdrop"
+)]
+pub fn compose_visible_cpu_with_bg(
+    primary: &CapturedRgba8,
+    secondary: Option<&CapturedRgba8>,
+    reading_mode: ReadingMode,
+    zoom: f32,
+    pan_x: f32,
+    pan_y: f32,
+    phys_width: u32,
+    phys_height: u32,
+    canvas_bg: u32,
+    transparency_bg_mode: TransparencyBgMode,
+    checkerboard: bool,
 ) -> Result<CapturedRgba8, ImageError> {
     let canvas_len = validate_capture_budget(phys_width, phys_height)?;
     for page in [Some(primary), secondary].into_iter().flatten() {
@@ -635,7 +711,14 @@ pub fn compose_visible_cpu(
         }
     }
     for placement in &placements {
-        draw_page(&mut canvas, canvas_w, canvas_h, placement);
+        draw_page(
+            &mut canvas,
+            canvas_w,
+            canvas_h,
+            placement,
+            transparency_bg_mode,
+            checkerboard,
+        );
     }
     Ok(CapturedRgba8 {
         width: phys_width,

@@ -186,13 +186,11 @@ impl ViewerShell {
         canvas_bg: u32,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        div()
-            .id("rv-root")
-            .relative()
-            .size_full()
-            .overflow_hidden()
-            .bg(rgb(canvas_bg))
-            .track_focus(&self.focus_handle)
+        let mut root = div().id("rv-root").relative().size_full().overflow_hidden();
+        if self.render.presenter.active_hdr_pipeline() == rv_core::ActiveHdrPipeline::SdrSrgb {
+            root = root.bg(rgb(canvas_bg));
+        }
+        root.track_focus(&self.focus_handle)
             .on_scroll(cx.listener(Self::on_wheel))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(

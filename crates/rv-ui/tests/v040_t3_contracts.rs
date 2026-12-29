@@ -1417,7 +1417,7 @@ fn v040_ui_wiring_uses_host_services_background_executor_and_localized_rename_mo
         "surface_effects_from_snapshot(&snap, monitor_icc)",
         "self.host.monitor_icc_profile()",
         "capture_primary_gpu_surface_frame(",
-        "compose_visible_cpu(",
+        "compose_visible_cpu_with_bg(",
         "self.media.transformer",
     ] {
         assert!(

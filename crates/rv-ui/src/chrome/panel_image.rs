@@ -10,6 +10,8 @@ use rv_core::{
 
 use super::action_button;
 use super::panel_controls::{button_row, section_label, segmented_track};
+#[path = "panel_image_color.rs"]
+pub(super) mod panel_image_color;
 use crate::i18n::Translator;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
@@ -323,7 +325,7 @@ pub fn icc_monitor_fallback_note_visible(mode: ColorManagementMode) -> bool {
 }
 
 /// Render one numeric adjustment row: label + readout, -/+ steps and clickable progress track.
-fn adjustment_row(
+pub(super) fn adjustment_row(
     field: AdjustmentField,
     adjustments: ImageAdjustments,
     tr: &Translator,
@@ -533,6 +535,9 @@ pub(super) fn render_image_panel(
         UiAction::Dispatch(Command::ResetImageAdjustments),
         cx,
     )]));
+    root = root.child(panel_image_color::render_backdrop_and_channel_sections(
+        snap, tr, palette, cx,
+    ));
 
     // Section C: persisted ICC mode, Monitor fallback note, HDR tone map and Exposure EV.
     root = root

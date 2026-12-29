@@ -3,8 +3,8 @@
 //! shared by the CPU capture pipeline.
 
 use rv_core::{
-    ColorEffect, DecodedImage, ImageAdjustments, ImageError, ImageFilterKind, PixelBuffer,
-    ToneMapOperator, half_to_f32,
+    ColorChannelView, ColorEffect, DecodedImage, ImageAdjustments, ImageError, ImageFilterKind,
+    PixelBuffer, ToneMapOperator, half_to_f32,
 };
 
 use super::{RollingRowRing, capture_filter_ring_rows, validate_capture_budget};
@@ -191,24 +191,43 @@ struct ShadeParams {
     adjustments: ImageAdjustments,
     exposure: f32,
     tone_map_operator: ToneMapOperator,
+    channel_view: ColorChannelView,
 }
 
 #[inline]
 fn shade_and_quantize_pixel(pixel: [f32; 4], shade: &ShadeParams) -> [u8; 4] {
+    if shade.channel_view == ColorChannelView::Alpha {
+        let a = quantize_channel(pixel[3]);
+        return [a, a, a, 255];
+    }
     let mut rgb = [pixel[0], pixel[1], pixel[2]];
     if !shade.is_float {
         rgb = rgb.map(srgb_to_linear);
     }
     rgb = apply_adjustments(rgb, shade.adjustments);
     rgb = rgb.map(|value| value * shade.exposure);
+    let isolated = match shade.channel_view {
+        ColorChannelView::Red => Some(rgb[0]),
+        ColorChannelView::Green => Some(rgb[1]),
+        ColorChannelView::Blue => Some(rgb[2]),
+        ColorChannelView::Rgb | ColorChannelView::Alpha => None,
+    };
+    if let Some(ch) = isolated {
+        rgb = [ch, ch, ch];
+    }
     if shade.is_hdr {
         rgb = tone_map_rgb(rgb, shade.tone_map_operator);
     }
+    let alpha = if isolated.is_some() {
+        255
+    } else {
+        quantize_channel(pixel[3])
+    };
     [
         quantize_channel(srgb_oetf(rgb[0])),
         quantize_channel(srgb_oetf(rgb[1])),
         quantize_channel(srgb_oetf(rgb[2])),
-        quantize_channel(pixel[3]),
+        alpha,
     ]
 }
 
@@ -304,6 +323,7 @@ pub(super) fn process_pixels(
         adjustments,
         exposure,
         tone_map_operator: effects.tone_map_operator,
+        channel_view: effects.channel_view,
     };
     let mut out = super::try_alloc_zeroed(expected, 0_u8, "capture output")?;
     if effects.image_filter == ImageFilterKind::None {

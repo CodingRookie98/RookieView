@@ -4,7 +4,7 @@
 
 use rv_core::{AppConfig, Command, EscAction, FitPolicy, InputProfile, ReadingMode, SortOrder};
 
-use crate::ui_actions::{UiAction, UiModalKind};
+use crate::ui_actions::{TopPanelKind, UiAction, UiModalKind};
 
 /// Semantic action produced by [`InputRouter::map_key`].
 #[derive(Debug, Clone, PartialEq)]
@@ -554,6 +554,9 @@ impl InputRouter {
         }
         if control && !alt && shift && key.eq_ignore_ascii_case("c") {
             return Some(UiAction::CopyImagePathToClipboard);
+        }
+        if !control && alt && !shift && key.eq_ignore_ascii_case("h") {
+            return Some(UiAction::ToggleTopPanel(TopPanelKind::Hdr));
         }
         if !control && alt && !shift && self.profile == InputProfile::BandiViewDefault && key == "0"
         {

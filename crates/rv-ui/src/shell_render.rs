@@ -55,6 +55,7 @@ impl Render for ViewerShell {
                     let was_hdr =
                         self.render.presenter.active_hdr_pipeline() != ActiveHdrPipeline::SdrSrgb;
                     self.render.presenter.hide_native_hdr_underlay();
+                    self.ui_state.hdr_display_caps.active_pipeline = ActiveHdrPipeline::SdrSrgb;
                     if was_hdr {
                         window.set_background_appearance(WindowBackgroundAppearance::Opaque);
                     }
@@ -156,7 +157,8 @@ impl Render for ViewerShell {
             canvas_bg,
         };
         let active_hdr_pipeline = if self.render.presenter.has_provider() {
-            self.render
+            let p = self
+                .render
                 .presenter
                 .sync_native_hdr_state(NativeHdrSyncRequest {
                     window_visible: true,
@@ -165,7 +167,9 @@ impl Render for ViewerShell {
                     hdr_output_mode,
                     hdr_peak_nits_override,
                     hdr_sdr_white_nits_override,
-                })
+                });
+            self.ui_state.hdr_display_caps = self.render.presenter.hdr_display_capabilities();
+            p
         } else {
             ActiveHdrPipeline::SdrSrgb
         };

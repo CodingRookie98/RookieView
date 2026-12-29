@@ -12,6 +12,8 @@ pub use super::menubar_overflow::{
 };
 use super::panel_image;
 use super::panel_zoom;
+#[path = "panel_hdr.rs"]
+pub(super) mod panel_hdr;
 use super::titlebar::TITLEBAR_HEIGHT;
 use super::{
     ChromeFrameParams, action_button, icon_action_button, stop_mouse_down, with_active_dot,
@@ -127,17 +129,16 @@ pub(super) fn render_menubar(
         ));
     }
     if vis.hdr {
-        let hdr_label = if ui.hdr_preview_checked {
-            tr.t("menu-hdr-checked")
-        } else {
-            tr.t("menu-hdr-unchecked")
-        };
+        let hdr_active =
+            panel_hdr::hdr_button_is_active(&ui.hdr_display_caps, snap.config.hdr_output_mode);
+        let hdr_label =
+            panel_hdr::hdr_menu_label(&ui.hdr_display_caps, snap.config.hdr_output_mode, tr);
         right = right.child(action_button(
             "rv-menu-hdr",
             hdr_label,
-            ui.hdr_preview_checked,
+            ui.active_top_panel == Some(TopPanelKind::Hdr) || hdr_active,
             palette,
-            UiAction::ToggleHdrPreview,
+            UiAction::ToggleTopPanel(TopPanelKind::Hdr),
             cx,
         ));
     }
@@ -150,7 +151,8 @@ pub(super) fn render_menubar(
             UiAction::ToggleTopPanel(TopPanelKind::Image),
             cx,
         );
-        let show = panel_image::image_adjustments_indicator_visible(snap.effects.adjustments);
+        let show = panel_image::image_adjustments_indicator_visible(snap.effects.adjustments)
+            || !snap.effects.channel_view.is_rgb();
         right = right.child(with_active_dot(
             image_btn,
             "rv-menu-image-active-dot",
@@ -190,8 +192,7 @@ pub(super) fn render_menubar(
     }
     if !hidden.is_empty() {
         let show = (!vis.zoom && panel_zoom::zoom_lock_indicator_visible(snap.effects.zoom_lock))
-            || (!vis.image
-                && panel_image::image_adjustments_indicator_visible(snap.effects.adjustments))
+            || (!vis.image && !snap.effects.is_identity())
             || (!vis.slideshow && snap.playback.slideshow.active);
         let ov_btn = action_button(
             "rv-menu-overflow",
@@ -285,6 +286,10 @@ pub(super) fn render_active_top_panel(
         TopPanelKind::Image => (
             tr.t("panel-title-image"),
             panel_image::render_image_panel(snap, tr, palette, cx),
+        ),
+        TopPanelKind::Hdr => (
+            tr.t("panel-title-hdr"),
+            panel_hdr::render_hdr_panel(snap, ui, tr, palette, cx),
         ),
         TopPanelKind::Zoom => (
             tr.t("panel-title-zoom"),

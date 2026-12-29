@@ -4,7 +4,7 @@
 use super::*;
 use crate::capture::{
     CapturedRgba8, VisibleGeometry, bgra_frame_to_rgba8, capture_primary_gpu_surface_frame,
-    compose_visible_cpu, render_primary_cpu_rgba8, surface_effects_from_snapshot,
+    compose_visible_cpu_with_bg, render_primary_cpu_rgba8, surface_effects_from_snapshot,
     validate_capture_budget, visible_geometry,
 };
 use crate::presenter::{SurfaceFrame, SurfaceRenderEffects};
@@ -54,6 +54,7 @@ pub(super) struct VisibleCpuCapturePlan {
     effects: SurfaceRenderEffects,
     geometry: VisibleGeometry,
     canvas_bg: u32,
+    checkerboard: bool,
     host: Arc<dyn HostPlatform>,
     transformer: PixelTransformFn,
 }
@@ -88,7 +89,7 @@ impl VisibleCpuCapturePlan {
             ),
             _ => None,
         };
-        compose_visible_cpu(
+        compose_visible_cpu_with_bg(
             &primary,
             secondary.as_ref(),
             self.reading_mode,
@@ -98,6 +99,8 @@ impl VisibleCpuCapturePlan {
             self.geometry.phys_width,
             self.geometry.phys_height,
             self.canvas_bg,
+            self.effects.transparency_bg_mode,
+            self.checkerboard && self.effects.channel_view != rv_core::ColorChannelView::Alpha,
         )
         .map_err(|err| err.to_string())
     }
@@ -291,6 +294,7 @@ impl ViewerShell {
                 effects,
                 geometry,
                 canvas_bg,
+                checkerboard,
                 host: Arc::clone(&self.host),
                 transformer: self.media.transformer,
             },
