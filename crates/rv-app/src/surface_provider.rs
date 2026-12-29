@@ -865,6 +865,8 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
             image_is_hdr,
             hdr_req.hdr_output_mode,
         ) {
+            self.hdr_controller
+                .probe_surface_caps(&mut self.session, main_hwnd);
             return ActiveHdrPipeline::SdrSrgb;
         }
         // Native HDR never samples the SDR monitor 3D LUT; skip baking it here.

@@ -24,6 +24,7 @@ use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, TopPanelKind, UiAction};
 use crate::widgets::checkbox::checkbox_row;
+pub use panel_hdr::hdr_button_is_active;
 
 pub(super) const MENUBAR_HEIGHT: f32 = 28.0;
 
@@ -260,19 +261,41 @@ pub(super) fn render_menubar(
         .into_any_element()
 }
 
+/// Compute `(margin_right, panel_width, panel_max_height)` for top-bar dropdown panels so
+/// narrow viewports (e.g. 240px logical width at 150% DPI) never overflow left or clip vertically.
+pub fn top_panel_metrics(view_w: f32, view_h: f32, top_offset: f32) -> (f32, f32, f32) {
+    let safe_w = if view_w.is_finite() {
+        view_w.max(0.0)
+    } else {
+        1200.0
+    };
+    let safe_h = if view_h.is_finite() {
+        view_h.max(0.0)
+    } else {
+        800.0
+    };
+    let margin = if safe_w < 324.0 { 6.0 } else { 12.0 };
+    let panel_w = (safe_w - margin * 2.0).clamp(180.0, 300.0);
+    let panel_max_h = (safe_h - top_offset - 12.0).max(120.0);
+    (margin, panel_w, panel_max_h)
+}
+
 pub(super) fn render_active_top_panel(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
-    tr: &Translator,
-    palette: &ThemePalette,
+    params: ChromeFrameParams<'_>,
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
     let panel = ui.active_top_panel?;
+    let tr = params.translator;
+    let palette = params.palette;
     let top_offset = if snap.chrome.mini_title {
         TITLEBAR_HEIGHT + 4.0
     } else {
         TITLEBAR_HEIGHT + MENUBAR_HEIGHT + 4.0
     };
+    let (margin, panel_w, panel_max_h) =
+        top_panel_metrics(params.view_w, params.view_h, top_offset);
 
     let (title, body) = match panel {
         TopPanelKind::Bookmarks => (
@@ -311,8 +334,10 @@ pub(super) fn render_active_top_panel(
             .occlude()
             .absolute()
             .top(px(top_offset))
-            .right(px(12.0))
-            .w(px(300.0))
+            .right(px(margin))
+            .w(px(panel_w))
+            .max_h(px(panel_max_h))
+            .overflow_hidden()
             .p_3()
             .rounded_lg()
             .bg(rgb(palette.surface_bg))
@@ -328,6 +353,7 @@ pub(super) fn render_active_top_panel(
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
                     .justify_between()
@@ -345,7 +371,18 @@ pub(super) fn render_active_top_panel(
                         cx,
                     )),
             )
-            .child(body)
+            .child(
+                div()
+                    .id("rv-top-panel-scroll")
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .pr_1()
+                    .child(body),
+            )
             .into_any_element(),
     )
 }

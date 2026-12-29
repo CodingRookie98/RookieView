@@ -42,6 +42,32 @@ pub(crate) struct OffscreenTarget {
     pub(crate) staging: wgpu::Buffer,
 }
 
+/// Select a `wgpu` instance and high-performance adapter, preferring DX12 on Windows so Route A
+/// native HDR underlay surfaces share a compatible adapter (falling back to `PRIMARY` only when
+/// DX12 adapter selection fails).
+pub(crate) fn select_instance_and_adapter() -> Result<(wgpu::Instance, wgpu::Adapter), ImageError> {
+    let req_opts = wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: false,
+        ..Default::default()
+    };
+    #[cfg(target_os = "windows")]
+    {
+        let dx12 = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::DX12,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        if let Ok(adapter) = crate::d4::block_on(dx12.request_adapter(&req_opts)) {
+            return Ok((dx12, adapter));
+        }
+    }
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = crate::d4::block_on(instance.request_adapter(&req_opts))
+        .map_err(|e| ImageError::Decode(format!("no suitable GPU adapter: {e}")))?;
+    Ok((instance, adapter))
+}
+
 /// Byte width of supported offscreen/swapchain render target formats.
 pub(crate) fn texture_format_bytes_per_pixel(
     format: wgpu::TextureFormat,

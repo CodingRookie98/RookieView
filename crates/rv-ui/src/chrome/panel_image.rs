@@ -2,7 +2,7 @@
 //! Image & Display top-bar panel: fit/reading/resample/transform/theme plus the v0.3.0
 //! linear-light Filter, Color Effects & Adjustments, ICC Mode, HDR tone map and Exposure EV.
 
-use gpui::{AnyElement, Context, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, div, prelude::*, rgb};
 use rv_core::{
     ColorEffect, ColorManagementMode, Command, FitPolicy, ImageAdjustments, ImageFilterKind,
     ResampleFilterKind, ThemePreference, ToneMapOperator, ViewSnapshot,
@@ -395,14 +395,7 @@ pub(super) fn render_image_panel(
     cx: &mut Context<ViewerShell>,
 ) -> AnyElement {
     let adjustments = snap.effects.adjustments;
-    let mut root = div()
-        .id("rv-image-panel-body")
-        .flex()
-        .flex_col()
-        .gap_2()
-        .max_h(px(520.0))
-        .overflow_y_scroll()
-        .pr_1();
+    let mut root = div().id("rv-image-panel-body").flex().flex_col().gap_2();
 
     root = root
         .child(section_label(tr.t("panel-section-fit"), palette))

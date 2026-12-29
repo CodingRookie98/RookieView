@@ -339,3 +339,70 @@ fn wave_3b_ui_keys_exist_in_en_and_zh_cn_and_respect_line_budgets() {
         assert!(lines <= max, "{name} has {lines} lines (> {max})");
     }
 }
+
+#[test]
+fn hdr_button_is_active_only_when_native_hdr_pipeline_is_active() {
+    use rv_core::HdrDisplayCapabilities;
+    use rv_ui::chrome::hdr_button_is_active;
+
+    for mode in [HdrOutputMode::Off, HdrOutputMode::Auto, HdrOutputMode::On] {
+        let sdr = HdrDisplayCapabilities {
+            active_pipeline: ActiveHdrPipeline::SdrSrgb,
+            ..HdrDisplayCapabilities::default()
+        };
+        assert!(
+            !hdr_button_is_active(&sdr, mode),
+            "mode {mode:?} must not show active HDR when pipeline is SdrSrgb"
+        );
+        for active in [ActiveHdrPipeline::ScRgbLinear, ActiveHdrPipeline::Hdr10Pq] {
+            let caps = HdrDisplayCapabilities {
+                active_pipeline: active,
+                ..HdrDisplayCapabilities::default()
+            };
+            assert!(
+                hdr_button_is_active(&caps, mode),
+                "mode {mode:?} must show active HDR when pipeline is {active:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn top_panel_metrics_prevent_horizontal_overflow_and_bound_height() {
+    use rv_ui::chrome::top_panel_metrics;
+
+    for (vw, vh) in [
+        (240.0, 200.0),
+        (320.0, 240.0),
+        (360.0, 300.0),
+        (1200.0, 800.0),
+    ] {
+        let top_offset = 64.0;
+        let (margin, panel_w, panel_max_h) = top_panel_metrics(vw, vh, top_offset);
+        assert!(
+            panel_w + margin * 2.0 <= vw + 1e-4,
+            "vw={vw}: panel_w={panel_w} + 2*margin={} overflows viewport",
+            margin * 2.0
+        );
+        assert!(
+            (180.0..=300.0).contains(&panel_w),
+            "vw={vw}: panel_w={panel_w} out of [180, 300]"
+        );
+        assert!(
+            panel_max_h >= 120.0,
+            "vh={vh}: panel_max_h={panel_max_h} < 120"
+        );
+        if vh >= top_offset + 132.0 {
+            assert!(
+                top_offset + panel_max_h <= vh - 12.0 + 1e-4,
+                "vh={vh}: panel overflows bottom"
+            );
+        }
+    }
+    let (m240, w240, _) = top_panel_metrics(240.0, 200.0, 64.0);
+    assert_eq!(m240, 6.0);
+    assert_eq!(w240, 228.0);
+    let (m1200, w1200, _) = top_panel_metrics(1200.0, 800.0, 64.0);
+    assert_eq!(m1200, 12.0);
+    assert_eq!(w1200, 300.0);
+}

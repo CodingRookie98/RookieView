@@ -3,7 +3,7 @@
 //! telemetry, persisted output mode & luminance overrides, tone mapping, and session EV.
 
 use fluent_bundle::FluentValue;
-use gpui::{AnyElement, Context, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, div, prelude::*, rgb};
 use rv_core::{
     ActiveHdrPipeline, Command, GainMapStandard, HdrDisplayCapabilities, HdrOutputMode, LoadState,
     ToneMapOperator, TransferFunction, ViewSnapshot,
@@ -48,8 +48,8 @@ pub const HDR_SDR_WHITE_PRESETS: [(Option<f32>, &str); 6] = [
 ];
 
 /// Whether the top-bar HDR button should render its active state/label.
-pub fn hdr_button_is_active(caps: &HdrDisplayCapabilities, mode: HdrOutputMode) -> bool {
-    caps.active_pipeline != ActiveHdrPipeline::SdrSrgb || mode != HdrOutputMode::Auto
+pub fn hdr_button_is_active(caps: &HdrDisplayCapabilities, _mode: HdrOutputMode) -> bool {
+    caps.active_pipeline != ActiveHdrPipeline::SdrSrgb
 }
 
 /// Localized label for the top-bar / overflow HDR button (`HDR` vs `HDR (On)`).
@@ -313,9 +313,6 @@ pub(super) fn render_hdr_panel(
         .flex()
         .flex_col()
         .gap_2()
-        .max_h(px(520.0))
-        .overflow_y_scroll()
-        .pr_1()
         .child(section_label(tr.t("panel-hdr-section-status"), palette))
         .child(telemetry)
         .child(section_label(tr.t("panel-hdr-section-mode"), palette))

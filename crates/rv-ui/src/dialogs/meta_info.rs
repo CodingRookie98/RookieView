@@ -562,6 +562,7 @@ pub(crate) fn render_meta_info_sections<C: DialogActionHost>(
     }
 
     let footer = div()
+        .flex_shrink_0()
         .flex()
         .flex_row()
         .flex_wrap()

@@ -17,8 +17,8 @@ use crate::tile_source::TilePixelFormat;
 use crate::wgpu_pass::{
     GpuTile, OffscreenTarget, TileDrawCall, build_tile_draw_call, compute_page_visibility,
     encode_clear_color_for_output, readback_staging_buffer, record_render_pass,
-    record_render_pass_to_view, record_target_copy, texture_format_bytes_per_pixel,
-    validate_page_layer,
+    record_render_pass_to_view, record_target_copy, select_instance_and_adapter,
+    texture_format_bytes_per_pixel, validate_page_layer,
 };
 use crate::{RenderBudget, offscreen_texture_format, validate_target_dimensions};
 
@@ -170,14 +170,7 @@ pub struct WgpuGpuContext {
 impl WgpuGpuContext {
     /// Initialize a cross-platform `wgpu 31` device, queue, bind group layout, and render pipeline.
     pub fn new() -> Result<Self, ImageError> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-            ..Default::default()
-        }))
-        .map_err(|e| ImageError::Decode(format!("no suitable GPU adapter: {e}")))?;
+        let (instance, adapter) = select_instance_and_adapter()?;
 
         let raw_info = adapter.get_info();
         let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {

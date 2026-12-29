@@ -234,6 +234,37 @@ impl NativeHdrController {
         activate
     }
 
+    /// Lazily create a hidden underlay surface on HDR-enabled displays so read-only telemetry
+    /// (such as `detected_peak_nits`) reports real DXGI luminance even while displaying SDR images.
+    pub fn probe_surface_caps(&mut self, session: &mut ViewportRenderSession, main_hwnd: isize) {
+        if !self.last_caps.hdr_enabled || main_hwnd == 0 {
+            return;
+        }
+        if self.inner.is_none() && self.init_failed_for_hwnd != Some(main_hwnd) {
+            match surface::WindowsHdrPresenter::new(main_hwnd, session.gpu()) {
+                Ok(presenter) => {
+                    self.last_display_seq = presenter.display_change_seq();
+                    self.inner = Some(presenter);
+                }
+                Err(err) => {
+                    log::warn!(
+                        "native HDR underlay probe failed, keeping DisplayConfig caps: {err}"
+                    );
+                    self.init_failed_for_hwnd = Some(main_hwnd);
+                    return;
+                }
+            }
+        }
+        if let Some(inner) = self.inner.as_ref() {
+            let active = self.last_caps.active_pipeline;
+            self.last_caps = crate::platform::display_hdr::merge_surface_hdr_info(
+                self.last_caps.clone(),
+                inner.surface_max_nits(session.gpu().adapter()),
+                active,
+            );
+        }
+    }
+
     /// Synchronize underlay geometry, display HDR capabilities, and render a native HDR frame
     /// when activation conditions hold. Returns `ActiveHdrPipeline::SdrSrgb` when callers should
     /// fall back to the offscreen SDR presentation path.
@@ -376,6 +407,9 @@ impl NativeHdrController {
         false
     }
 
+    /// No-op on non-Windows hosts.
+    pub fn probe_surface_caps(&mut self, _session: &mut ViewportRenderSession, _main_hwnd: isize) {}
+
     /// Always returns `ActiveHdrPipeline::SdrSrgb` on non-Windows hosts.
     pub fn sync_and_render(
         &mut self,
@@ -384,5 +418,59 @@ impl NativeHdrController {
         _present_fingerprint: u64,
     ) -> ActiveHdrPipeline {
         ActiveHdrPipeline::SdrSrgb
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+    use rv_render::wgpu_engine::WgpuGpuContext;
+    use std::ptr;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, WS_OVERLAPPEDWINDOW,
+    };
+
+    #[test]
+    fn windows_gpu_context_prefers_dx12_and_supports_underlay_surface() {
+        let Ok(gpu) = WgpuGpuContext::new() else {
+            eprintln!("[v050 hdr presenter] skipping: no local GPU adapter");
+            return;
+        };
+        assert_eq!(
+            gpu.adapter_info().backend,
+            "Dx12",
+            "Windows WgpuGpuContext::new must prefer DX12 for HDR underlay compatibility"
+        );
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: Creating a hidden temporary host window strictly for this unit test.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                ptr::null(),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                64,
+                64,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                GetModuleHandleW(ptr::null()),
+                ptr::null(),
+            )
+        };
+        assert!(!hwnd.is_null(), "CreateWindowExW test host window failed");
+        let presenter = surface::WindowsHdrPresenter::new(hwnd as isize, &gpu);
+        assert!(
+            presenter.is_ok(),
+            "DX12 adapter must support the HDR underlay surface: {:?}",
+            presenter.err()
+        );
+        drop(presenter);
+        // SAFETY: `presenter` (surface + subclass) was dropped above.
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
     }
 }

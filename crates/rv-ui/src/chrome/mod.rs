@@ -38,8 +38,8 @@ pub use hover_bar::{
     scrubber_index_from_x, scrubber_jump_needed, visible_hover_bar_items,
 };
 pub use menubar::{
-    MenuOverflowItem, MenuVisibility, estimated_menubar_width, hidden_menu_items,
-    menu_overflow_position, visible_menu_items,
+    MenuOverflowItem, MenuVisibility, estimated_menubar_width, hdr_button_is_active,
+    hidden_menu_items, menu_overflow_position, top_panel_metrics, visible_menu_items,
 };
 pub use osd_and_status::{
     OSD_BELOW_BADGE_GAP, OSD_TOP_GAP, UPDATE_NOTICE_NARROW_WIDTH, UPDATE_NOTICE_TOP_GAP,
@@ -101,7 +101,7 @@ pub fn render_chrome_layers(
             layers.push(menubar::render_menubar(snap, ui, params, cx));
         }
     }
-    if let Some(panel_layer) = menubar::render_active_top_panel(snap, ui, tr, palette, cx) {
+    if let Some(panel_layer) = menubar::render_active_top_panel(snap, ui, params, cx) {
         layers.push(panel_layer);
     }
     if let Some(update_layer) =
