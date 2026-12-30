@@ -10,8 +10,13 @@
 
 pub mod builtin;
 mod common;
+pub mod composite;
+pub mod external_rar;
+pub mod rar_discovery;
+mod rar_list_parse;
 pub mod safety;
 pub mod sevenz_backend;
+pub mod solid_cache;
 pub mod tar_backend;
 /// Wave 2A compatibility facade pinning the D-02 container crates so production builds link
 /// and exercise them even before the Wave 2B/2C container decoders land.

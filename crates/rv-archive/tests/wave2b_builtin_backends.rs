@@ -605,13 +605,7 @@ fn sevenz_encrypted_header_and_member_passwords_are_distinct() {
             &cancel,
         )
         .expect_err("wrong encrypted 7z header password");
-    assert!(
-        matches!(
-            wrong,
-            ImageError::Archive(ArchiveErrorKind::WrongPassword, _) | ImageError::Io(_)
-        ),
-        "wrong 7z member password must be classified as WrongPassword (or dependency IO), got {wrong:?}"
-    );
+    assert_kind(wrong, ArchiveErrorKind::WrongPassword);
     let listing = backend
         .list_archive(
             &path,
@@ -649,13 +643,7 @@ fn sevenz_encrypted_header_and_member_passwords_are_distinct() {
     let wrong = backend
         .read_entry_bytes(&request(Some(b"wrong")), &limits(), &cancel)
         .expect_err("wrong 7z member password");
-    assert!(
-        matches!(
-            wrong,
-            ImageError::Archive(ArchiveErrorKind::WrongPassword, _) | ImageError::Io(_)
-        ),
-        "wrong 7z member password must be classified or surfaced as an IO authentication failure, got {wrong:?}"
-    );
+    assert_kind(wrong, ArchiveErrorKind::WrongPassword);
     let good = backend
         .read_entry_bytes(&request(Some(b"member-pass")), &limits(), &cancel)
         .unwrap_or_else(|_| panic!("correct 7z member password"));
@@ -836,4 +824,210 @@ fn nested_depth_limit_is_checked_before_opening_files() {
         .expect_err("nesting depth exceeds max");
     assert_kind(err, ArchiveErrorKind::NestingLimitExceeded);
     let _ = ArchivePassword::new(Vec::new());
+}
+
+#[test]
+fn sevenz_solid_block_is_scanned_once_for_sequential_member_reads() {
+    let bytes = make_solid_sevenz(&[
+        ("one.png", b"one-payload"),
+        ("two.jpg", b"two-payload"),
+        ("three.png", b"three-payload"),
+    ]);
+    let path = write_fixture("sevenz-solid-once.7z", &bytes);
+    rv_archive::sevenz_backend::reset_solid_block_cache();
+    let backend = BuiltinArchiveBackend::new();
+    let cancel = AtomicBool::new(false);
+    let listing = backend
+        .list_archive(&path, ArchiveFormat::SevenZ, &[], &[], &limits(), &cancel)
+        .unwrap_or_else(|_| panic!("list solid 7z"));
+    assert!(listing.is_solid);
+    let before = rv_archive::sevenz_backend::solid_block_scan_count_for(&path);
+    for (index, expected) in [
+        &b"one-payload"[..],
+        &b"two-payload"[..],
+        &b"three-payload"[..],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let data = backend
+            .read_entry_bytes(
+                &ArchiveReadRequest {
+                    archive_path: path.clone(),
+                    format: ArchiveFormat::SevenZ,
+                    nested_chain: Vec::new(),
+                    entry_id: listing.entries[index].id,
+                    raw_name: listing.entries[index].raw_name.clone(),
+                    password_chain: Vec::new(),
+                },
+                &limits(),
+                &cancel,
+            )
+            .unwrap_or_else(|_| panic!("read solid member {index}"));
+        assert_eq!(data, expected);
+    }
+    let after = rv_archive::sevenz_backend::solid_block_scan_count_for(&path);
+    assert_eq!(
+        after - before,
+        1,
+        "reading all members of one solid block must scan the block exactly once"
+    );
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn tar_dangerous_nodes_are_skipped_and_unreadable_by_entry_id() {
+    // Build a TAR containing a regular file, a symlink, a hardlink, and a GNU sparse entry.
+    let mut builder = tar::Builder::new(Vec::new());
+    let mut regular = tar::Header::new_gnu();
+    regular.set_size(b"good-payload".len() as u64);
+    regular.set_mode(0o644);
+    regular.set_mtime(1_704_150_246);
+    regular.set_cksum();
+    builder
+        .append_data(&mut regular, "pages/good.png", Cursor::new(b"good-payload"))
+        .unwrap_or_else(|_| panic!("append regular TAR entry"));
+    let mut symlink = tar::Header::new_gnu();
+    symlink.set_entry_type(tar::EntryType::Symlink);
+    symlink.set_size(0);
+    symlink.set_mode(0o777);
+    symlink.set_mtime(1_704_150_246);
+    symlink
+        .set_link_name("../outside.png")
+        .unwrap_or_else(|_| panic!("symlink target"));
+    symlink.set_cksum();
+    builder
+        .append_data(&mut symlink, "pages/link.png", Cursor::new(Vec::new()))
+        .unwrap_or_else(|_| panic!("append symlink TAR entry"));
+    let mut hardlink = tar::Header::new_gnu();
+    hardlink.set_entry_type(tar::EntryType::Link);
+    hardlink.set_size(0);
+    hardlink.set_mode(0o644);
+    hardlink.set_mtime(1_704_150_246);
+    hardlink
+        .set_link_name("pages/good.png")
+        .unwrap_or_else(|_| panic!("hardlink target"));
+    hardlink.set_cksum();
+    builder
+        .append_data(&mut hardlink, "pages/hard.png", Cursor::new(Vec::new()))
+        .unwrap_or_else(|_| panic!("append hardlink TAR entry"));
+    // GNU sparse entry: an old-style GNU `S` typeflag header whose `realsize` and sparse
+    // extents must be valid octal numbers (blank fields are rejected by the tar crate).
+    let mut sparse = tar::Header::new_gnu();
+    sparse.set_entry_type(tar::EntryType::GNUSparse);
+    sparse.set_size(0);
+    sparse.set_mode(0o644);
+    sparse.set_mtime(1_704_150_246);
+    if let Some(gnu) = sparse.as_gnu_mut() {
+        gnu.set_real_size(0);
+        for extent in gnu.sparse.iter_mut() {
+            extent.set_offset(0);
+            extent.set_length(0);
+        }
+        gnu.set_is_extended(false);
+    }
+    sparse.set_cksum();
+    builder
+        .append_data(&mut sparse, "pages/sparse.png", Cursor::new(Vec::new()))
+        .unwrap_or_else(|_| panic!("append GNU sparse TAR entry"));
+    let tar_bytes = builder
+        .into_inner()
+        .unwrap_or_else(|_| panic!("finish dangerous TAR"));
+    let path = write_fixture("dangerous-nodes.tar", &tar_bytes);
+    let backend = BuiltinArchiveBackend::new();
+    let cancel = AtomicBool::new(false);
+    let listing = backend
+        .list_archive(&path, ArchiveFormat::Tar, &[], &[], &limits(), &cancel)
+        .unwrap_or_else(|err| panic!("list dangerous TAR: {err:?}"));
+    assert_eq!(listing.entries.len(), 1);
+    assert_eq!(listing.entries[0].display_name, "good.png");
+    for forbidden in ["link.png", "hard.png", "sparse.png"] {
+        assert!(
+            listing
+                .entries
+                .iter()
+                .all(|entry| entry.display_name != forbidden),
+            "{forbidden} must never be exposed in listing.entries"
+        );
+    }
+    let good = backend
+        .read_entry_bytes(
+            &ArchiveReadRequest {
+                archive_path: path.clone(),
+                format: ArchiveFormat::Tar,
+                nested_chain: Vec::new(),
+                entry_id: listing.entries[0].id,
+                raw_name: listing.entries[0].raw_name.clone(),
+                password_chain: Vec::new(),
+            },
+            &limits(),
+            &cancel,
+        )
+        .unwrap_or_else(|_| panic!("read regular TAR entry"));
+    assert_eq!(good, b"good-payload");
+    // Ordinals: 0 = regular, 1 = symlink, 2 = hardlink, 3 = GNU sparse.
+    for ordinal in [1u64, 2, 3] {
+        let err = backend
+            .read_entry_bytes(
+                &ArchiveReadRequest {
+                    archive_path: path.clone(),
+                    format: ArchiveFormat::Tar,
+                    nested_chain: Vec::new(),
+                    entry_id: ArchiveEntryId(ordinal),
+                    raw_name: b"forbidden".to_vec(),
+                    password_chain: Vec::new(),
+                },
+                &limits(),
+                &cancel,
+            )
+            .expect_err("dangerous TAR node must be unreadable by entry id");
+        assert_kind(err, ArchiveErrorKind::UnsafeEntryPath);
+    }
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn nested_zip_cross_layer_decompression_budget_is_enforced() {
+    // outer.zip -> inner.zip -> payload.png. The inner layer's decompressed bytes count
+    // against the same session budget as the outer layer.
+    let inner_payload = vec![b'Z'; 8 * 1024];
+    let inner_zip = make_zip(&[("payload.png", &inner_payload)]);
+    let outer_zip = make_zip(&[("inner.zip", &inner_zip)]);
+    let path = write_fixture("cross-layer-bomb.zip", &outer_zip);
+    let backend = BuiltinArchiveBackend::new();
+    let cancel = AtomicBool::new(false);
+    let outer_listing = backend
+        .list_archive(&path, ArchiveFormat::Zip, &[], &[], &limits(), &cancel)
+        .unwrap_or_else(|_| panic!("outer zip listing"));
+    let inner_listing = backend
+        .list_archive(
+            &path,
+            ArchiveFormat::Zip,
+            &[outer_listing.entries[0].id],
+            &[],
+            &limits(),
+            &cancel,
+        )
+        .unwrap_or_else(|_| panic!("inner zip listing"));
+    // Session budget smaller than outer inner.zip bytes + inner payload bytes: each individual
+    // read fits its own member cap, but the cumulative sum exceeds the session budget.
+    let mut restricted = limits();
+    restricted.max_member_bytes = 64 * 1024;
+    restricted.max_total_session_bytes = 6 * 1024;
+    let err = backend
+        .read_entry_bytes(
+            &ArchiveReadRequest {
+                archive_path: path.clone(),
+                format: ArchiveFormat::Zip,
+                nested_chain: vec![outer_listing.entries[0].id],
+                entry_id: inner_listing.entries[0].id,
+                raw_name: inner_listing.entries[0].raw_name.clone(),
+                password_chain: Vec::new(),
+            },
+            &restricted,
+            &cancel,
+        )
+        .expect_err("cross-layer cumulative bytes must exceed max_total_session_bytes");
+    assert_kind(err, ArchiveErrorKind::BombOrQuotaExceeded);
+    let _ = std::fs::remove_file(path);
 }

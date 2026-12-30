@@ -2,6 +2,8 @@
 //! Pure-Rust 7Z / CB7 backend with bounded metadata parsing and solid-block serialization.
 
 use std::io::{Read, Seek};
+use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use rv_core::document_ref::{
@@ -12,6 +14,10 @@ use sevenz_rust2::{Archive, ArchiveEntry, Block, EncoderMethod, Error as SevenZE
 
 use crate::common::{archive_err, check_cancel, layer_message, redact_secret_text};
 use crate::safety::{SessionQuota, read_bounded, sanitize_archive_entry_path};
+
+use crate::solid_cache::{SolidBlockCache, solid_block_cache, solid_cache_key};
+
+pub use crate::solid_cache::{reset_solid_block_cache, solid_block_scan_count_for};
 
 #[derive(Debug)]
 pub(crate) struct SevenZEntry {
@@ -264,15 +270,57 @@ fn sevenz_modified_unix_secs(entry: &ArchiveEntry) -> Option<i64> {
     }
 }
 
-pub(crate) fn read_sevenz_entry<R: Read + Seek>(
-    mut reader: R,
-    limits: &ArchiveLimits,
-    entry_id: ArchiveEntryId,
-    password: Option<&[u8]>,
-    quota: &SessionQuota,
-    cancel: &AtomicBool,
-    layer: usize,
+pub(crate) struct SevenZReadEnv<'a> {
+    pub limits: &'a ArchiveLimits,
+    pub entry_id: ArchiveEntryId,
+    pub password: Option<&'a [u8]>,
+    pub quota: &'a SessionQuota,
+    pub cancel: &'a AtomicBool,
+    pub layer: usize,
+}
+
+/// Identity of the container when reading a member, enabling bounded solid-block caching.
+#[derive(Clone, Copy)]
+pub(crate) struct SolidCacheIdentity<'a> {
+    pub archive_path: &'a Path,
+    pub nested_chain: &'a [ArchiveEntryId],
+}
+
+/// Read one entry with optional solid-block caching keyed by archive identity.
+///
+/// `identity` identifies the container so two different archives (or the same archive at
+/// different nesting levels) never share a cached block.
+pub(crate) fn read_sevenz_entry_cached<R: Read + Seek>(
+    reader: R,
+    env: SevenZReadEnv<'_>,
+    identity: SolidCacheIdentity<'_>,
 ) -> Result<Vec<u8>, ImageError> {
+    if env.limits.max_solid_cache_bytes == 0 {
+        return read_sevenz_entry_inner(reader, env, None);
+    }
+    let cache = solid_block_cache();
+    read_sevenz_entry_inner(
+        reader,
+        env,
+        Some((identity.archive_path, identity.nested_chain, cache)),
+    )
+}
+
+type SolidCacheContext<'a> = Option<(&'a Path, &'a [ArchiveEntryId], &'static SolidBlockCache)>;
+
+fn read_sevenz_entry_inner<R: Read + Seek>(
+    mut reader: R,
+    env: SevenZReadEnv<'_>,
+    cache_context: SolidCacheContext<'_>,
+) -> Result<Vec<u8>, ImageError> {
+    let SevenZReadEnv {
+        limits,
+        entry_id,
+        password,
+        quota,
+        cancel,
+        layer,
+    } = env;
     check_cancel(cancel)?;
     let encrypted_header = detect_encoded_header(&mut reader)?;
     let pw = sevenz_password(password);
@@ -360,7 +408,9 @@ pub(crate) fn read_sevenz_entry<R: Read + Seek>(
             cancel,
             layer,
         };
-        return read_sevenz_block_entry(reader, archive, request);
+        // Cache lookup is only valid when the caller supplied an archive identity; when it is
+        // absent (legacy callers) we decode directly without caching.
+        return read_sevenz_block_entry(reader, archive, request, cache_context);
     }
     Err(archive_err(
         ArchiveErrorKind::Corrupt,
@@ -384,6 +434,7 @@ fn read_sevenz_block_entry<R: Read + Seek>(
     mut reader: R,
     archive: Archive,
     request: SevenZBlockRequest<'_>,
+    cache_context: SolidCacheContext<'_>,
 ) -> Result<Vec<u8>, ImageError> {
     let SevenZBlockRequest {
         block_index: _block_index,
@@ -396,6 +447,17 @@ fn read_sevenz_block_entry<R: Read + Seek>(
         cancel,
         layer,
     } = request;
+    // Cache hit: serve the already-decoded member from the bounded solid-block cache without
+    // re-running the block decoder.
+    let cache_key = cache_context.map(|(archive_path, nested_chain, _)| {
+        solid_cache_key(archive_path, nested_chain, _block_index, password, limits)
+    });
+    if let (Some(key), Some((_, _, cache))) = (&cache_key, cache_context)
+        && let Some(block) = cache.get(key)
+        && let Some((_, bytes)) = block.iter().find(|(index, _)| *index == target_index)
+    {
+        return Ok(bytes.clone());
+    }
     let pw = sevenz_password(password);
     let target_name = archive_name_for_index(&archive, target_index);
     let block_first = archive
@@ -414,6 +476,7 @@ fn read_sevenz_block_entry<R: Read + Seek>(
     let block_decoder =
         sevenz_rust2::BlockDecoder::new(1, _block_index, &archive, &pw, &mut reader);
     let mut wanted: Option<Vec<u8>> = None;
+    let mut collected: Vec<(usize, Vec<u8>)> = Vec::new();
     let mut seen_names = 0usize;
     let mut callback_error: Option<ImageError> = None;
     block_decoder
@@ -423,7 +486,9 @@ fn read_sevenz_block_entry<R: Read + Seek>(
             let is_target = entry.name == target_name
                 && occurrence < reader_length
                 && block_first + occurrence == target_index;
-            if is_target {
+            // Only collect siblings for caching when the caller supplied an archive identity.
+            let collect_for_cache = cache_context.is_some() && occurrence < reader_length;
+            if is_target || collect_for_cache {
                 if cancel.load(std::sync::atomic::Ordering::Acquire) {
                     callback_error = Some(ImageError::Cancelled);
                     return Err(to_sevenz_io_error(ImageError::Cancelled));
@@ -443,7 +508,12 @@ fn read_sevenz_block_entry<R: Read + Seek>(
                         return Err(to_sevenz_io_error(ImageError::Cancelled));
                     }
                 };
-                wanted = Some(bytes);
+                if is_target {
+                    wanted = Some(bytes.clone());
+                }
+                if collect_for_cache {
+                    collected.push((block_first + occurrence, bytes));
+                }
                 // Continue consuming this block if it is solid; the crate's callback contract
                 // requires unread entries to be drained so solid stream state and CRCs verify.
                 return Ok(true);
@@ -453,29 +523,42 @@ fn read_sevenz_block_entry<R: Read + Seek>(
             Ok(true)
         })
         .map_err(|err| {
+            let password_supplied = password.is_some_and(|value| !value.is_empty());
             if let Some(original) = callback_error.take() {
+                // A wrong member password surfaces inside the bounded read as an I/O error
+                // wrapping `ChecksumVerificationFailed`; reclassify it when a password was
+                // supplied so callers get WrongPassword rather than a generic IO error.
+                if password_supplied
+                    && format!("{original:?}").contains("ChecksumVerificationFailed")
+                {
+                    return archive_err(
+                        ArchiveErrorKind::WrongPassword,
+                        layer_message(
+                            layer,
+                            "7z member password check or checksum verification failed",
+                        ),
+                    );
+                }
                 return original;
             }
-            let mapped = map_sevenz_error(err, layer, false, password);
-            if password.is_some_and(|value| !value.is_empty()) {
-                match mapped {
-                    ImageError::Io(inner)
-                        if format!("{inner:?}").contains("ChecksumVerificationFailed") =>
-                    {
-                        archive_err(
-                            ArchiveErrorKind::WrongPassword,
-                            layer_message(
-                                layer,
-                                "7z member password check or checksum verification failed",
-                            ),
-                        )
-                    }
-                    other => other,
-                }
-            } else {
-                mapped
+            // A wrong member password in a solid block surfaces as a CRC/checksum failure
+            // inside the block decoder's I/O error. Classify it as WrongPassword whenever a
+            // password was supplied; without a password the same symptom is corruption.
+            if password_supplied && format!("{err:?}").contains("ChecksumVerificationFailed") {
+                return archive_err(
+                    ArchiveErrorKind::WrongPassword,
+                    layer_message(
+                        layer,
+                        "7z member password check or checksum verification failed",
+                    ),
+                );
             }
+            map_sevenz_error(err, layer, false, password)
         })?;
+    if let (Some(key), Some((archive_path, _, cache))) = (cache_key, cache_context) {
+        cache.record_scan(archive_path);
+        cache.insert(key, Arc::new(collected), limits.max_solid_cache_bytes);
+    }
     wanted.ok_or_else(|| {
         archive_err(
             ArchiveErrorKind::Corrupt,

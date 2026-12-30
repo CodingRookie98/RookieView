@@ -12,7 +12,7 @@ use rv_core::{ArchiveListing, ArchiveSessionBackend, ImageError};
 
 use crate::common::{archive_err, check_cancel, layer_message};
 use crate::safety::SessionQuota;
-use crate::sevenz_backend::{open_sevenz, read_sevenz_entry};
+use crate::sevenz_backend::open_sevenz;
 use crate::tar_backend::{open_tar, read_tar_entry};
 use crate::zip_backend::{open_zip, read_duplicate_zip_listing, read_zip_entry};
 
@@ -20,6 +20,8 @@ struct LayerReadContext<'a> {
     entry_id: ArchiveEntryId,
     password: Option<&'a [u8]>,
     layer: usize,
+    archive_path: &'a Path,
+    nested_chain: &'a [ArchiveEntryId],
 }
 
 /// Object-safe seekable reader used while chaining nested archives.
@@ -77,6 +79,8 @@ impl ArchiveSessionBackend for BuiltinArchiveBackend {
                     entry_id: *entry_id,
                     password,
                     layer,
+                    archive_path,
+                    nested_chain,
                 },
             )?;
             source = Box::new(Cursor::new(bytes));
@@ -129,6 +133,8 @@ impl ArchiveSessionBackend for BuiltinArchiveBackend {
                     entry_id: *entry_id,
                     password,
                     layer,
+                    archive_path: &req.archive_path,
+                    nested_chain: &req.nested_chain,
                 },
             )?;
             source = Box::new(Cursor::new(bytes));
@@ -143,6 +149,8 @@ impl ArchiveSessionBackend for BuiltinArchiveBackend {
                 entry_id: req.entry_id,
                 password,
                 layer,
+                archive_path: &req.archive_path,
+                nested_chain: &req.nested_chain,
             },
             LayerReadEnv {
                 limits,
@@ -258,6 +266,8 @@ fn read_layer_bytes(
         entry_id,
         password,
         layer,
+        archive_path,
+        nested_chain,
     } = context;
     let LayerReadEnv {
         limits,
@@ -268,9 +278,21 @@ fn read_layer_bytes(
         ArchiveFormat::Zip => {
             read_zip_entry(source, limits, entry_id, password, quota, cancel, layer)
         }
-        ArchiveFormat::SevenZ => {
-            read_sevenz_entry(source, limits, entry_id, password, quota, cancel, layer)
-        }
+        ArchiveFormat::SevenZ => crate::sevenz_backend::read_sevenz_entry_cached(
+            source,
+            crate::sevenz_backend::SevenZReadEnv {
+                limits,
+                entry_id,
+                password,
+                quota,
+                cancel,
+                layer,
+            },
+            crate::sevenz_backend::SolidCacheIdentity {
+                archive_path,
+                nested_chain,
+            },
+        ),
         ArchiveFormat::Tar => read_tar_entry(source, limits, entry_id, quota, cancel, layer),
         ArchiveFormat::TarGz => {
             let mut cursor =
