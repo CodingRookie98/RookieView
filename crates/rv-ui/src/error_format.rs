@@ -37,6 +37,19 @@ pub fn format_image_error_kind(kind: ImageErrorKind, tr: &Translator) -> String 
         ImageErrorKind::DecodeCorrupt => "error-kind-decode-corrupt",
         ImageErrorKind::DecodeUnsupportedVariant => "error-kind-decode-unsupported-variant",
         ImageErrorKind::Cancelled => "error-kind-cancelled",
+        ImageErrorKind::ArchivePasswordRequired => "error-kind-archive-password-required",
+        ImageErrorKind::ArchiveWrongPassword => "error-kind-archive-wrong-password",
+        ImageErrorKind::ArchiveEncryptedHeader => "error-kind-archive-encrypted-header",
+        ImageErrorKind::ArchiveNestingLimitExceeded => "error-kind-archive-nesting-limit",
+        ImageErrorKind::ArchiveBombOrQuotaExceeded => "error-kind-archive-bomb-or-quota",
+        ImageErrorKind::ArchiveUnsafeEntryPath => "error-kind-archive-unsafe-entry-path",
+        ImageErrorKind::ArchiveExternalToolMissing => "error-kind-archive-external-tool-missing",
+        ImageErrorKind::ArchiveExternalToolTooOld => "error-kind-archive-external-tool-too-old",
+        ImageErrorKind::ArchiveUnsupportedCompression => {
+            "error-kind-archive-unsupported-compression"
+        }
+        ImageErrorKind::ArchiveMultiVolumeUnsupported => "error-kind-archive-multi-volume",
+        ImageErrorKind::ArchiveCorrupt => "error-kind-archive-corrupt",
     };
     tr.t(key)
 }
@@ -68,7 +81,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_19_image_error_kinds_return_distinct_localized_copy() {
+    fn all_30_image_error_kinds_return_distinct_localized_copy() {
         let kinds = [
             ImageErrorKind::IoNotFound,
             ImageErrorKind::IoPermissionDenied,
@@ -89,14 +102,30 @@ mod tests {
             ImageErrorKind::DecodeCorrupt,
             ImageErrorKind::DecodeUnsupportedVariant,
             ImageErrorKind::Cancelled,
+            ImageErrorKind::ArchivePasswordRequired,
+            ImageErrorKind::ArchiveWrongPassword,
+            ImageErrorKind::ArchiveEncryptedHeader,
+            ImageErrorKind::ArchiveNestingLimitExceeded,
+            ImageErrorKind::ArchiveBombOrQuotaExceeded,
+            ImageErrorKind::ArchiveUnsafeEntryPath,
+            ImageErrorKind::ArchiveExternalToolMissing,
+            ImageErrorKind::ArchiveExternalToolTooOld,
+            ImageErrorKind::ArchiveUnsupportedCompression,
+            ImageErrorKind::ArchiveMultiVolumeUnsupported,
+            ImageErrorKind::ArchiveCorrupt,
         ];
-        assert_eq!(kinds.len(), 19);
+        assert_eq!(kinds.len(), 30);
         for locale in ["en", "zh-CN"] {
             let tr = Translator::new(locale);
+            let mut seen = std::collections::BTreeSet::new();
             for kind in kinds {
                 let text = format_image_error_kind(kind, &tr);
                 assert!(!text.is_empty());
                 assert!(!text.starts_with("error-kind-"));
+                assert!(
+                    seen.insert(text.clone()),
+                    "duplicate localized copy `{text}` for {kind:?} in {locale}"
+                );
             }
         }
     }

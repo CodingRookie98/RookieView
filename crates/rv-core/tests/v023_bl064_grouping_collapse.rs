@@ -162,10 +162,9 @@ fn sort_order_and_apply_config_and_bookmark_jump_stay_consistent_with_source_fil
         cfg,
     );
 
-    assert!(
-        session
-            .dispatch(Command::SetSortOrder(SortOrder::NameDesc))
-            .is_empty()
+    assert_eq!(
+        session.dispatch(Command::SetSortOrder(SortOrder::NameDesc)),
+        vec![Effect::PersistConfig]
     );
     assert_eq!(
         session.snapshot().document.files,

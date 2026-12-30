@@ -415,6 +415,17 @@ error-kind-decode-format-mismatch = file contents do not match its file extensio
 error-kind-decode-corrupt = image data is truncated or corrupted
 error-kind-decode-unsupported-variant = unsupported image color mode, bit depth, or compression variant
 error-kind-cancelled = image loading was cancelled
+error-kind-archive-password-required = this archive is password protected and needs a password
+error-kind-archive-wrong-password = the archive password is incorrect
+error-kind-archive-encrypted-header = the encrypted archive header needs a password
+error-kind-archive-nesting-limit = nested archives exceed the allowed depth limit
+error-kind-archive-bomb-or-quota = the archive exceeds decompression or quota safety limits
+error-kind-archive-unsafe-entry-path = the archive contains an unsafe entry path
+error-kind-archive-external-tool-missing = no external archive tool is available
+error-kind-archive-external-tool-too-old = the external archive tool version is too old
+error-kind-archive-unsupported-compression = the archive uses an unsupported compression method
+error-kind-archive-multi-volume = multi-volume archives are not supported
+error-kind-archive-corrupt = the archive is damaged or truncated
 
 settings-grouping-pref-label = RAW + JPEG Primary Preference
 settings-grouping-pref-jpeg-first = JPEG First

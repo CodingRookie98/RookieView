@@ -415,6 +415,17 @@ error-kind-decode-format-mismatch = 文件内容与扩展名格式不匹配
 error-kind-decode-corrupt = 图片数据已截断或损坏
 error-kind-decode-unsupported-variant = 不支持的图片色彩模式、位深或压缩子格式
 error-kind-cancelled = 已取消加载该图片
+error-kind-archive-password-required = 该压缩包已加密，需要输入密码
+error-kind-archive-wrong-password = 压缩包密码不正确
+error-kind-archive-encrypted-header = 加密的压缩包头需要输入密码
+error-kind-archive-nesting-limit = 嵌套压缩包层级超出允许上限
+error-kind-archive-bomb-or-quota = 压缩包超出解压安全或配额限制
+error-kind-archive-unsafe-entry-path = 压缩包包含不安全的条目路径
+error-kind-archive-external-tool-missing = 找不到可用的外部压缩包工具
+error-kind-archive-external-tool-too-old = 外部压缩包工具版本过低
+error-kind-archive-unsupported-compression = 压缩包使用了不支持的压缩算法
+error-kind-archive-multi-volume = 不支持多卷压缩包
+error-kind-archive-corrupt = 压缩包已损坏或被截断
 
 settings-grouping-pref-label = RAW+JPEG 主图优先
 settings-grouping-pref-jpeg-first = JPEG 优先

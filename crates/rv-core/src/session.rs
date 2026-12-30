@@ -124,8 +124,10 @@ impl ViewerSession {
 
     /// Create an empty session configured with `config` (honoring D-08 defaults).
     pub fn with_config(config: AppConfig) -> Self {
+        let sort_order = config.sort_order;
         Self {
             config,
+            sort_order,
             emit_metadata_on_load: true,
             ..Self::empty()
         }

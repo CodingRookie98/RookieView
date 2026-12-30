@@ -6,11 +6,12 @@ use std::fmt;
 use std::path::PathBuf;
 
 use rv_core::{
-    AppConfig, BookmarkEntry, ColorManagementMode, DEFAULT_SLIDESHOW_INTERVAL_SECS, DeleteMode,
-    EscAction, GroupingPreference, HdrOutputMode, ImageFilterKind, InputProfile,
-    LanguagePreference, NavBoundaryPolicy, ResampleFilterKind, SlideshowTransition,
-    ThemePreference, ToneMapOperator, TransparencyBgMode, UpdateChannel, UpdateMode,
-    normalize_hdr_peak_nits_override, normalize_hdr_sdr_white_nits_override,
+    AppConfig, ArchiveGroupMode, BookmarkEntry, ColorManagementMode,
+    DEFAULT_SLIDESHOW_INTERVAL_SECS, DeleteMode, EscAction, GroupingPreference, HdrOutputMode,
+    ImageFilterKind, InputProfile, LanguagePreference, NaturalSortMode, NavBoundaryPolicy,
+    ResampleFilterKind, SlideshowTransition, SortOrder, ThemePreference, ToneMapOperator,
+    TransparencyBgMode, UpdateChannel, UpdateMode, normalize_hdr_peak_nits_override,
+    normalize_hdr_sdr_white_nits_override,
 };
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -492,6 +493,117 @@ impl From<SlideshowTransitionDto> for SlideshowTransition {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SortOrderDto {
+    #[default]
+    NameAsc,
+    NameDesc,
+    ModifiedAsc,
+    ModifiedDesc,
+    SizeAsc,
+    SizeDesc,
+    TypeAsc,
+    TypeDesc,
+    TakenAsc,
+    TakenDesc,
+    CreatedAsc,
+    CreatedDesc,
+}
+
+impl From<SortOrder> for SortOrderDto {
+    fn from(value: SortOrder) -> Self {
+        match value {
+            SortOrder::NameAsc => Self::NameAsc,
+            SortOrder::NameDesc => Self::NameDesc,
+            SortOrder::ModifiedAsc => Self::ModifiedAsc,
+            SortOrder::ModifiedDesc => Self::ModifiedDesc,
+            SortOrder::SizeAsc => Self::SizeAsc,
+            SortOrder::SizeDesc => Self::SizeDesc,
+            SortOrder::TypeAsc => Self::TypeAsc,
+            SortOrder::TypeDesc => Self::TypeDesc,
+            SortOrder::TakenAsc => Self::TakenAsc,
+            SortOrder::TakenDesc => Self::TakenDesc,
+            SortOrder::CreatedAsc => Self::CreatedAsc,
+            SortOrder::CreatedDesc => Self::CreatedDesc,
+        }
+    }
+}
+
+impl From<SortOrderDto> for SortOrder {
+    fn from(value: SortOrderDto) -> Self {
+        match value {
+            SortOrderDto::NameAsc => Self::NameAsc,
+            SortOrderDto::NameDesc => Self::NameDesc,
+            SortOrderDto::ModifiedAsc => Self::ModifiedAsc,
+            SortOrderDto::ModifiedDesc => Self::ModifiedDesc,
+            SortOrderDto::SizeAsc => Self::SizeAsc,
+            SortOrderDto::SizeDesc => Self::SizeDesc,
+            SortOrderDto::TypeAsc => Self::TypeAsc,
+            SortOrderDto::TypeDesc => Self::TypeDesc,
+            SortOrderDto::TakenAsc => Self::TakenAsc,
+            SortOrderDto::TakenDesc => Self::TakenDesc,
+            SortOrderDto::CreatedAsc => Self::CreatedAsc,
+            SortOrderDto::CreatedDesc => Self::CreatedDesc,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum NaturalSortModeDto {
+    Unicode,
+    #[default]
+    ExplorerLogical,
+}
+
+impl From<NaturalSortMode> for NaturalSortModeDto {
+    fn from(value: NaturalSortMode) -> Self {
+        match value {
+            NaturalSortMode::Unicode => Self::Unicode,
+            NaturalSortMode::ExplorerLogical => Self::ExplorerLogical,
+        }
+    }
+}
+
+impl From<NaturalSortModeDto> for NaturalSortMode {
+    fn from(value: NaturalSortModeDto) -> Self {
+        match value {
+            NaturalSortModeDto::Unicode => Self::Unicode,
+            NaturalSortModeDto::ExplorerLogical => Self::ExplorerLogical,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ArchiveGroupModeDto {
+    Mixed,
+    #[default]
+    FoldersAndArchivesFirst,
+    ArchiveGrouping,
+}
+
+impl From<ArchiveGroupMode> for ArchiveGroupModeDto {
+    fn from(value: ArchiveGroupMode) -> Self {
+        match value {
+            ArchiveGroupMode::Mixed => Self::Mixed,
+            ArchiveGroupMode::FoldersAndArchivesFirst => Self::FoldersAndArchivesFirst,
+            ArchiveGroupMode::ArchiveGrouping => Self::ArchiveGrouping,
+        }
+    }
+}
+
+impl From<ArchiveGroupModeDto> for ArchiveGroupMode {
+    fn from(value: ArchiveGroupModeDto) -> Self {
+        match value {
+            ArchiveGroupModeDto::Mixed => Self::Mixed,
+            ArchiveGroupModeDto::FoldersAndArchivesFirst => Self::FoldersAndArchivesFirst,
+            ArchiveGroupModeDto::ArchiveGrouping => Self::ArchiveGrouping,
+        }
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -602,6 +714,14 @@ pub(super) struct AppConfigDto {
     slideshow_transition: SlideshowTransitionDto,
     #[serde(default)]
     external_editor_path: Option<PathBuf>,
+    #[serde(default)]
+    sort_order: SortOrderDto,
+    #[serde(default)]
+    natural_sort_mode: NaturalSortModeDto,
+    #[serde(default)]
+    archive_group_mode: ArchiveGroupModeDto,
+    #[serde(default)]
+    external_archive_tool_path: Option<PathBuf>,
     /// Unknown fields from newer/older config versions preserved across load/save.
     #[serde(flatten)]
     pub(super) extra: BTreeMap<String, serde_json::Value>,
@@ -647,6 +767,10 @@ impl Default for AppConfigDto {
             slideshow_shuffle: false,
             slideshow_transition: SlideshowTransitionDto::None,
             external_editor_path: None,
+            sort_order: SortOrderDto::NameAsc,
+            natural_sort_mode: NaturalSortModeDto::ExplorerLogical,
+            archive_group_mode: ArchiveGroupModeDto::FoldersAndArchivesFirst,
+            external_archive_tool_path: None,
             extra: BTreeMap::new(),
         }
     }
@@ -692,6 +816,10 @@ impl AppConfigDto {
             slideshow_shuffle: cfg.slideshow_shuffle,
             slideshow_transition: cfg.slideshow_transition.into(),
             external_editor_path: cfg.external_editor_path.clone(),
+            sort_order: cfg.sort_order.into(),
+            natural_sort_mode: cfg.natural_sort_mode.into(),
+            archive_group_mode: cfg.archive_group_mode.into(),
+            external_archive_tool_path: cfg.external_archive_tool_path.clone(),
             extra: BTreeMap::new(),
         }
     }
@@ -738,6 +866,10 @@ impl AppConfigDto {
             slideshow_shuffle: self.slideshow_shuffle,
             slideshow_transition: self.slideshow_transition.into(),
             external_editor_path: self.external_editor_path,
+            sort_order: self.sort_order.into(),
+            natural_sort_mode: self.natural_sort_mode.into(),
+            archive_group_mode: self.archive_group_mode.into(),
+            external_archive_tool_path: self.external_archive_tool_path,
         }
     }
 }

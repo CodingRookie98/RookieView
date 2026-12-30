@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rv_core::{
-    AppConfig, ColorManagementMode, DeleteMode, EscAction, GroupingPreference, ImageFilterKind,
-    InputProfile, LanguagePreference, NavBoundaryPolicy, ResampleFilterKind, ThemePreference,
-    ToneMapOperator, UpdateChannel, UpdateMode,
+    AppConfig, ArchiveGroupMode, ColorManagementMode, DeleteMode, EscAction, GroupingPreference,
+    ImageFilterKind, InputProfile, LanguagePreference, NaturalSortMode, NavBoundaryPolicy,
+    ResampleFilterKind, SortOrder, ThemePreference, ToneMapOperator, UpdateChannel, UpdateMode,
 };
 use serde::Serialize;
 use zip::write::SimpleFileOptions;
@@ -61,6 +61,10 @@ struct SanitizedConfigSummary<'a> {
     tone_map_operator: &'static str,
     monitor_icc_available: bool,
     monitor_icc_status: &'static str,
+    sort_order: &'static str,
+    natural_sort_mode: &'static str,
+    archive_group_mode: &'static str,
+    external_archive_tool_path: Option<String>,
 }
 
 /// Export a sanitized local diagnostics `.zip` archive into `req.logs_dir`.
@@ -265,6 +269,18 @@ fn build_summary_text(req: &DiagnosticsExportRequest) -> String {
         req.config.gpu_tile_budget_mib, req.config.prefetch_budget_mib
     ));
     out.push_str(&format!("Debug Log: {}\n", req.config.debug_log));
+    out.push_str(&format!(
+        "Archive Group Mode: {}\n",
+        format_archive_group_mode(req.config.archive_group_mode)
+    ));
+    out.push_str(&format!(
+        "Natural Sort Mode: {}\n",
+        format_natural_sort_mode(req.config.natural_sort_mode)
+    ));
+    out.push_str(&format!(
+        "External Archive Tool: {}\n",
+        format_redacted_optional_path(req.config.external_archive_tool_path.as_deref())
+    ));
     out
 }
 
@@ -324,7 +340,53 @@ fn build_sanitized_config<'a>(
         tone_map_operator: format_tone_map_operator(cfg.tone_map_operator),
         monitor_icc_available: monitor_icc.available(),
         monitor_icc_status: monitor_icc.state().as_str(),
+        sort_order: format_sort_order(cfg.sort_order),
+        natural_sort_mode: format_natural_sort_mode(cfg.natural_sort_mode),
+        archive_group_mode: format_archive_group_mode(cfg.archive_group_mode),
+        external_archive_tool_path: cfg
+            .external_archive_tool_path
+            .as_deref()
+            .map(|path| super::redact_path_for_log(path, false)),
     }
+}
+
+fn format_sort_order(order: SortOrder) -> &'static str {
+    match order {
+        SortOrder::NameAsc => "name_asc",
+        SortOrder::NameDesc => "name_desc",
+        SortOrder::ModifiedAsc => "modified_asc",
+        SortOrder::ModifiedDesc => "modified_desc",
+        SortOrder::SizeAsc => "size_asc",
+        SortOrder::SizeDesc => "size_desc",
+        SortOrder::TypeAsc => "type_asc",
+        SortOrder::TypeDesc => "type_desc",
+        SortOrder::TakenAsc => "taken_asc",
+        SortOrder::TakenDesc => "taken_desc",
+        SortOrder::CreatedAsc => "created_asc",
+        SortOrder::CreatedDesc => "created_desc",
+    }
+}
+
+fn format_natural_sort_mode(mode: NaturalSortMode) -> &'static str {
+    match mode {
+        NaturalSortMode::Unicode => "unicode",
+        NaturalSortMode::ExplorerLogical => "explorer_logical",
+    }
+}
+
+fn format_archive_group_mode(mode: ArchiveGroupMode) -> &'static str {
+    match mode {
+        ArchiveGroupMode::Mixed => "mixed",
+        ArchiveGroupMode::FoldersAndArchivesFirst => "folders_and_archives_first",
+        ArchiveGroupMode::ArchiveGrouping => "archive_grouping",
+    }
+}
+
+fn format_redacted_optional_path(path: Option<&Path>) -> String {
+    path.map_or_else(
+        || "<unset>".to_owned(),
+        |path| super::redact_path_for_log(path, false),
+    )
 }
 
 fn format_color_management_mode(mode: ColorManagementMode) -> &'static str {
@@ -529,5 +591,25 @@ mod diagnostics_color_tests {
         let unsupported = MonitorIccProfile::unavailable(MonitorIccState::Unsupported);
         let summary = build_summary_text(&request_with_profile(unsupported));
         assert!(summary.contains("Monitor ICC: unsupported"), "{summary}");
+    }
+
+    #[test]
+    fn sanitized_diagnostics_redact_external_archive_tool_path() {
+        let mut req =
+            request_with_profile(MonitorIccProfile::unavailable(MonitorIccState::Missing));
+        req.config.external_archive_tool_path =
+            Some(PathBuf::from(r"C:\Users\SecretArchiveUser\Tools\7z.exe"));
+        let summary = build_summary_text(&req);
+        assert!(summary.contains("<redacted>.exe"), "{summary}");
+        assert!(!summary.contains("SecretArchiveUser"), "{summary}");
+        assert!(!summary.contains("SecretArchiveUser"), "{summary}");
+
+        let sanitized = build_sanitized_config(&req.config, &req.monitor_icc);
+        let json = serde_json::to_value(&sanitized).unwrap_or_else(|error| panic!("json: {error}"));
+        let tool = json["external_archive_tool_path"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(tool.ends_with(".exe"), "{json}");
+        assert!(!json.to_string().contains("SecretArchiveUser"), "{json}");
     }
 }

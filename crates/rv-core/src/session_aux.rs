@@ -383,6 +383,8 @@ impl ViewerSession {
 
     pub(super) fn set_sort_order(&mut self, order: SortOrder) -> Vec<Effect> {
         self.sort_order = order;
+        self.config.sort_order = order;
+        let mut effects = vec![Effect::PersistConfig];
         let prev_spread = self.resolve_spread_paths();
         let anchor = self.current_path();
         if let Some(source_files) = self.source_files.take() {
@@ -394,10 +396,9 @@ impl ViewerSession {
             list.sort_by_with_provider(order, self.date_taken_provider.as_deref());
         }
         if self.reading_mode != ReadingMode::Single && prev_spread != self.resolve_spread_paths() {
-            self.begin_spread_load()
-        } else {
-            Vec::new()
+            effects.extend(self.begin_spread_load());
         }
+        effects
     }
 
     pub(super) fn set_reading_mode(&mut self, mode: ReadingMode) -> Vec<Effect> {

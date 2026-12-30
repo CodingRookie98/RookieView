@@ -111,6 +111,7 @@ pub(crate) fn format_image_error_for_log(err: &ImageError, debug_log: bool) -> S
         ImageError::Decode(msg) => format!("decode error: {msg}"),
         ImageError::TooLarge(msg) => format!("image too large: {msg}"),
         ImageError::Cancelled => "decode cancelled".to_owned(),
+        ImageError::Archive(kind, detail) => format!("archive error ({kind:?}): {detail}"),
     }
 }
 
