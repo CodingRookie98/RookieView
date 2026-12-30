@@ -23,10 +23,11 @@ use gpui::{
 };
 use gpui_platform::application;
 use host_adapters::{
-    AppHostPlatform, AppRestarter, AppUpdateService, BookmarksPersister, ConfigPersister,
-    LogsDirOpener, UpdateApplier, UpdateCheck, UpdateDownloadStarter, UpdateServiceDeps,
-    embedded_release_notes, media_pipeline_ports,
+    AppArchiveServicePort, AppHostPlatform, AppRestarter, AppUpdateService, BookmarksPersister,
+    ConfigPersister, LogsDirOpener, UpdateApplier, UpdateCheck, UpdateDownloadStarter,
+    UpdateServiceDeps, build_archive_service, embedded_release_notes, media_pipeline_ports,
 };
+use rv_app::archive_service::ArchiveService;
 use rv_app::logging::{init_logging, install_panic_hook, redact_path_for_log};
 use rv_app::persistence::{ConfigStore, SharedWindowConfig, record_last_seen_version};
 use rv_app::platform::paths::resolve_app_paths;
@@ -77,18 +78,38 @@ fn timing_env_enabled() -> bool {
     }
 }
 
-fn open_document_list(path: &Path) -> Result<DocumentList, ImageError> {
+fn open_document_list_with_service(
+    path: &Path,
+    config: &AppConfig,
+    archive_service: &ArchiveService,
+) -> Result<DocumentList, ImageError> {
     match classify_open_path(path, path.is_dir()) {
         OpenTargetKind::Directory => DocumentList::from_dir(path),
         OpenTargetKind::ImageFile(_) => DocumentList::from_file(path),
-        OpenTargetKind::ArchiveFile(_) => Err(ImageError::Unsupported(
-            "archive open support is pending the rv-archive adapter (Wave 3A)".to_owned(),
-        )),
+        OpenTargetKind::ArchiveFile(format) => {
+            let cancel = std::sync::atomic::AtomicBool::new(false);
+            let outcome = archive_service.list_archive_docs_with_config(
+                path,
+                format,
+                &[],
+                &[],
+                &cancel,
+                config,
+            )?;
+            Ok(DocumentList::from_documents(outcome.documents, None))
+        }
         OpenTargetKind::Unsupported => Err(ImageError::Unsupported(format!(
             "unsupported open target: {}",
             path.display()
         ))),
     }
+}
+
+#[cfg(test)]
+fn open_document_list(path: &Path) -> Result<DocumentList, ImageError> {
+    let config = AppConfig::default();
+    let service = build_archive_service(&config);
+    open_document_list_with_service(path, &config, &service)
 }
 
 fn build_session_for_path(
@@ -97,9 +118,10 @@ fn build_session_for_path(
     debug_log: bool,
     cli_profile_overrides: Option<&SharedCliOverrides>,
 ) -> (ViewerSession, Vec<Effect>) {
+    let archive_service = build_archive_service(cfg);
     let (mut session, effects) = match target_path {
         None => (ViewerSession::with_config(cfg.clone()), Vec::new()),
-        Some(path) => match open_document_list(path) {
+        Some(path) => match open_document_list_with_service(path, cfg, &archive_service) {
             Ok(list) => {
                 log::info!(
                     "opening startup target path={}",
@@ -232,6 +254,7 @@ struct AppRuntime {
     shared_config: Arc<SharedWindowConfig>,
     store: Arc<ConfigStore>,
     decoder: Arc<dyn ImageDecoder>,
+    archive_service: Arc<ArchiveService>,
     prefetch_pool: Arc<dyn NeighborPrefetcher>,
     thumbnail_pool: Arc<dyn ThumbnailProvider>,
     metadata_extractor: Arc<dyn MetadataExtractor>,
@@ -340,6 +363,9 @@ fn open_viewer_window(
             Some(Arc::clone(&runtime.thumbnail_pool)),
             Some(Arc::clone(&runtime.metadata_extractor)),
             Some(Arc::clone(&runtime.animation_opener)),
+            Some(Arc::new(AppArchiveServicePort::new(Arc::clone(
+                &runtime.archive_service,
+            )))),
         ),
         host,
         update_service: Some(update_service),
@@ -543,6 +569,7 @@ fn main() {
     );
     let decoder: Arc<dyn ImageDecoder> =
         Arc::new(rv_app::platform::raw_host::RawHostDecoder::new(wic_decoder));
+    let archive_service = build_archive_service(&cfg);
     let (session, initial_effects) = build_session_for_path(
         cli.target_path.as_deref(),
         &cfg,
@@ -697,6 +724,7 @@ fn main() {
         shared_config,
         store,
         decoder,
+        archive_service,
         prefetch_pool,
         thumbnail_pool,
         metadata_extractor,

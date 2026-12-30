@@ -5019,6 +5019,7 @@ dependencies = [
  "raw-window-handle",
  "ring",
  "rv-codec-host",
+ "rv-archive",
  "rv-core",
  "rv-image",
  "rv-render",

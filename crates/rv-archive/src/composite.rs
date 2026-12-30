@@ -13,8 +13,6 @@ use crate::common::archive_err;
 use crate::external_rar::{ExternalChildGuard, ExternalRarBackend};
 use crate::rar_discovery::{ExternalToolInfo, discover_external_tools};
 
-/// Routes built-in formats (ZIP/CBZ, 7Z/CB7, TAR, `.tar.gz`) to [`BuiltinArchiveBackend`] and
-/// RAR/CBR to [`ExternalRarBackend`].
 pub struct CompositeArchiveBackend {
     builtin: BuiltinArchiveBackend,
     external: Option<ExternalRarBackend>,
@@ -80,6 +78,27 @@ impl CompositeArchiveBackend {
     pub fn with_tool_override(mut self, tool: ExternalToolInfo) -> Self {
         self.external = Some(ExternalRarBackend::with_tool(tool));
         self
+    }
+
+    /// The explicit external tool path configured on this backend, if any.
+    pub fn explicit_tool_path(&self) -> Option<&Path> {
+        self.explicit_tool_path.as_deref()
+    }
+
+    /// Registry-derived candidate tool paths configured on this backend.
+    pub fn registry_candidates(&self) -> &[PathBuf] {
+        &self.registry_candidates
+    }
+
+    /// Build an independent backend sharing the same discovery configuration and guard.
+    pub fn clone_for_service(&self) -> Self {
+        Self {
+            builtin: BuiltinArchiveBackend::new(),
+            external: self.external.clone(),
+            explicit_tool_path: self.explicit_tool_path.clone(),
+            registry_candidates: self.registry_candidates.clone(),
+            guard: self.guard.clone(),
+        }
     }
 
     fn external_rar(&self) -> Result<ExternalRarBackend, ImageError> {

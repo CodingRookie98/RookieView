@@ -9,14 +9,16 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use gpui::{App, Window};
 use rv_codec_host::CodecHostClient;
+use rv_core::ArchiveSessionBackend;
 use rv_core::ports::{AnimationOpener, ImageDecoder, MetadataExtractor};
 use rv_core::{
-    AppConfig, BookmarkEntry, ColorInfo, ColorManagementMode, DeleteFileError, DeleteMode,
-    LocalizedReleaseNotes, UpdateCheckOutcome, UpdateInfo, UpdateNotes,
+    AppConfig, ArchiveEntryId, ArchiveFormat, ArchiveListing, ArchivePassword, BookmarkEntry,
+    ColorInfo, ColorManagementMode, DecodedImage, DeleteFileError, DeleteMode, DocumentList,
+    DocumentRef, ImageError, LocalizedReleaseNotes, UpdateCheckOutcome, UpdateInfo, UpdateNotes,
 };
 use rv_ui::shell::{
-    HostPlatform, MediaPipelinePorts, MoveFileFailure, NeighborPrefetcher, ThumbnailProvider,
-    UpdateDownloadHandle, UpdateService,
+    ArchiveServicePort, ExternalToolStatus, HostPlatform, MediaPipelinePorts, MoveFileFailure,
+    NeighborPrefetcher, ThumbnailProvider, UpdateDownloadHandle, UpdateService,
 };
 use serde::Deserialize;
 
@@ -456,6 +458,16 @@ impl HostPlatform for AppHostPlatform {
     }
 }
 
+/// Build the real archive runtime service configured from `config`.
+pub fn build_archive_service(config: &AppConfig) -> Arc<rv_app::archive_service::ArchiveService> {
+    Arc::new(rv_app::archive_service::ArchiveService::new(
+        rv_app::archive_service::ArchiveServiceConfig {
+            external_tool_path: config.external_archive_tool_path.clone(),
+            ..Default::default()
+        },
+    ))
+}
+
 /// Assemble the media pipeline ports used by `rv-ui` from rv-app backends.
 pub fn media_pipeline_ports(
     decoder: Arc<dyn ImageDecoder>,
@@ -463,6 +475,7 @@ pub fn media_pipeline_ports(
     thumbnail_pool: Option<Arc<dyn ThumbnailProvider>>,
     metadata_extractor: Option<Arc<dyn MetadataExtractor>>,
     animation_opener: Option<Arc<dyn AnimationOpener>>,
+    archive: Option<Arc<dyn ArchiveServicePort>>,
 ) -> MediaPipelinePorts {
     MediaPipelinePorts {
         decoder,
@@ -471,6 +484,80 @@ pub fn media_pipeline_ports(
         thumbnail_pool,
         metadata_extractor,
         animation_opener,
+        archive,
+    }
+}
+
+/// `rv-app` adapter for the `rv-ui` [`ArchiveServicePort`].
+pub struct AppArchiveServicePort {
+    service: Arc<rv_app::archive_service::ArchiveService>,
+}
+
+impl AppArchiveServicePort {
+    pub fn new(service: Arc<rv_app::archive_service::ArchiveService>) -> Self {
+        Self { service }
+    }
+}
+
+impl ArchiveServicePort for AppArchiveServicePort {
+    fn list_archive(
+        &self,
+        archive_path: &Path,
+        format: ArchiveFormat,
+        nested_chain: &[ArchiveEntryId],
+        passwords: &[ArchivePassword],
+        cancel: &AtomicBool,
+    ) -> Result<ArchiveListing, ImageError> {
+        self.service.list_archive(
+            archive_path,
+            format,
+            nested_chain,
+            passwords,
+            &rv_core::ArchiveLimits::default(),
+            cancel,
+        )
+    }
+
+    fn decode_member(
+        &self,
+        doc: &DocumentRef,
+        passwords: &[ArchivePassword],
+        cancel: &AtomicBool,
+    ) -> Result<DecodedImage, ImageError> {
+        self.service.decode_archive_member(doc, passwords, cancel)
+    }
+
+    fn update_external_tool_path(&self, path: Option<PathBuf>) {
+        self.service.set_external_tool_path(path);
+    }
+
+    fn probe_external_tool(&self) -> Result<ExternalToolStatus, ImageError> {
+        let info = self.service.probe_external_rar_tool()?;
+        Ok(ExternalToolStatus {
+            flavor: format!("{:?}", info.flavor),
+            version: format!("{}.{:02}", info.version.0, info.version.1),
+            path: info.path,
+        })
+    }
+
+    fn open_archive_list(
+        &self,
+        archive_path: &Path,
+        format: ArchiveFormat,
+        nested_chain: &[ArchiveEntryId],
+        passwords: &[ArchivePassword],
+        config: &AppConfig,
+        cancel: &AtomicBool,
+    ) -> Result<DocumentList, ImageError> {
+        let outcome = self.service.list_archive_docs_with_config(
+            archive_path,
+            format,
+            nested_chain,
+            passwords,
+            cancel,
+            config,
+        )?;
+        Ok(DocumentList::from_documents(outcome.documents, None))
     }
 }
 

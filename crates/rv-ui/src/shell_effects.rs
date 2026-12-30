@@ -19,10 +19,10 @@ use crate::error_format::{format_diagnostics_export_error_toast, format_diagnost
 mod shell_effects_types;
 pub(crate) use shell_effects_types::{ActiveAnimation, SurfaceRenderKey};
 pub use shell_effects_types::{
-    HostPlatform, MediaPipelinePorts, NeighborPrefetcher, NoopHostPlatform, NoopTelemetry,
-    PixelTransformFn, PrefetchedDecode, ShellConfig, ShellTelemetry, SurfaceProviderInit,
-    SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider,
-    UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig,
+    ArchiveServicePort, ExternalToolStatus, HostPlatform, MediaPipelinePorts, NeighborPrefetcher,
+    NoopHostPlatform, NoopTelemetry, PixelTransformFn, PrefetchedDecode, ShellConfig,
+    ShellTelemetry, SurfaceProviderInit, SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome,
+    ThumbnailProvider, UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig,
 };
 
 #[cfg(test)]

@@ -13,6 +13,91 @@ use rv_core::{EscAction, ImageError, InputProfile, NavBoundaryPolicy, ReadingMod
 use rv_render::TilePixelSource;
 use rv_render::tile_cache::split_dual_page_rects;
 
+fn write_test_cbz(path: &Path) -> std::io::Result<()> {
+    use std::io::{Cursor, Write};
+    use zip::write::SimpleFileOptions;
+    let mut png = Vec::new();
+    png.extend_from_slice(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&1u32.to_be_bytes());
+    ihdr.extend_from_slice(&1u32.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let crc32 = |bytes: &[u8]| -> u32 {
+        let mut crc = 0xFFFF_FFFFu32;
+        for &b in bytes {
+            crc ^= u32::from(b);
+            for _ in 0..8 {
+                crc = if crc & 1 != 0 {
+                    (crc >> 1) ^ 0xEDB8_8320
+                } else {
+                    crc >> 1
+                };
+            }
+        }
+        !crc
+    };
+    let mut chunk = |kind: &[u8; 4], data: &[u8]| {
+        png.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        png.extend_from_slice(kind);
+        png.extend_from_slice(data);
+        let start = png.len() - 4 - data.len();
+        let crc = crc32(&png[start..]);
+        png.extend_from_slice(&crc.to_be_bytes());
+    };
+    chunk(b"IHDR", &ihdr);
+    chunk(
+        b"IDAT",
+        &[
+            0x78, 0x01, 0x01, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x23,
+            0x45, 0x67,
+        ],
+    );
+    chunk(b"IEND", &[]);
+
+    let mut cursor = Cursor::new(Vec::new());
+    {
+        let mut writer = zip::ZipWriter::new(&mut cursor);
+        let options = SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .last_modified_time(zip::DateTime::default());
+        writer.start_file("001.png", options)?;
+        writer.write_all(&png)?;
+        writer.finish()?;
+    }
+    std::fs::write(path, cursor.into_inner())
+}
+
+#[test]
+fn open_document_list_opens_real_cbz_as_archive_session_and_rejects_plain_gz() {
+    let dir = std::env::temp_dir().join(format!("rv-wave3a-main-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let cbz = dir.join("sample.cbz");
+    write_test_cbz(&cbz).expect("write sample cbz");
+
+    let archive_before = std::fs::read(&cbz).expect("read archive bytes");
+    let list = open_document_list(&cbz).expect("open cbz document list");
+    let archive_after = std::fs::read(&cbz).expect("read archive bytes after");
+    assert_eq!(
+        archive_before, archive_after,
+        "opening .cbz must be read-only"
+    );
+
+    assert!(list.is_archive_session());
+    assert_eq!(list.current_path(), None);
+    assert_eq!(list.len(), 1);
+    assert!(
+        list.current_doc()
+            .is_some_and(|doc| doc.is_archive_member())
+    );
+
+    let plain_gz = dir.join("plain.gz");
+    std::fs::write(&plain_gz, b"not an archive").expect("write plain gz");
+    let err = open_document_list(&plain_gz).expect_err("plain .gz stays unsupported");
+    assert!(matches!(err, ImageError::Unsupported(_)));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn parse_cli_args_handles_version_profiles_unknown_flags_and_positional_path() {
     let parse = |args: &[&str]| parse_cli_args(args.iter().map(|s| (*s).to_owned()));

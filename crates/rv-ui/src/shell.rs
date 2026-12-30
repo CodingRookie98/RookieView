@@ -64,10 +64,11 @@ use shell_effects::{
     format_image_error_for_log, open_path_in_session, rotate_180, rv_timing_enabled,
 };
 pub use shell_effects::{
-    HostPlatform, MediaPipelinePorts, NeighborPrefetcher, NoopHostPlatform, NoopTelemetry,
-    PixelTransformFn, PrefetchedDecode, ShellConfig, ShellTelemetry, SurfaceProviderInit,
-    SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider,
-    UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig, redact_path_for_log,
+    ArchiveServicePort, ExternalToolStatus, HostPlatform, MediaPipelinePorts, NeighborPrefetcher,
+    NoopHostPlatform, NoopTelemetry, PixelTransformFn, PrefetchedDecode, ShellConfig,
+    ShellTelemetry, SurfaceProviderInit, SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome,
+    ThumbnailProvider, UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig,
+    redact_path_for_log,
 };
 use shell_thumbnails::{PrefetchCacheScope, ThumbnailIdleTracker};
 pub use shell_update_runtime::apply_update_check_persistence;
