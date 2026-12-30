@@ -443,11 +443,21 @@ fn installer_adds_localized_slideshow_subcommands_for_every_extension_and_direct
             }
         }
     }
+    let archive_exts: BTreeSet<String> = ["zip", "cbz", "7z", "cb7", "tar", "tgz"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
     assert_eq!(
         extensions.len(),
-        47,
-        "installer must keep all 47 supported extension aliases"
+        53,
+        "installer must keep all 47 image aliases plus 6 native built-in archive extensions"
     );
+    for excluded in ["rar", "cbr", "gz"] {
+        assert!(
+            !extensions.contains(excluded),
+            "installer must not register .{excluded}"
+        );
+    }
 
     for ext in &extensions {
         let open_label = format!(
@@ -457,6 +467,13 @@ fn installer_adds_localized_slideshow_subcommands_for_every_extension_and_direct
         let slideshow_label = format!(
             r#"Subkey: "Software\Classes\SystemFileAssociations\.{ext}\shell\RookieView\shell\slideshow";"#
         );
+        if archive_exts.contains(ext) {
+            assert!(
+                find_line(INSTALLER_SRC, &slideshow_label).is_none(),
+                "native archive .{ext} must not register slideshow subcommand"
+            );
+            continue;
+        }
         let label_line =
             required_line(INSTALLER_SRC, &slideshow_label, "extension slideshow label");
         assert!(label_line.contains(r#"ValueData: "{cm:StartSlideshowInRookieView}""#));
