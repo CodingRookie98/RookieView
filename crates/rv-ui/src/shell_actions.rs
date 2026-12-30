@@ -27,7 +27,10 @@ impl ViewerShell {
         cx: &mut Context<Self>,
     ) {
         match action {
-            UiAction::Dispatch(cmd) => self.dispatch_command(cmd, window, cx),
+            UiAction::Dispatch(cmd) => {
+                let _ = self.close_overflow_menus(cx);
+                self.dispatch_command(cmd, window, cx);
+            }
             UiAction::Rotate180 => self.dispatch_rotate_180(window, cx),
             UiAction::ToggleTopPanel(panel) => {
                 let _ = self.close_overflow_menus(cx);
@@ -229,7 +232,10 @@ impl ViewerShell {
                 }
             }
             UiAction::OpenExternalEditor => self.open_in_external_editor(cx),
-            UiAction::ShowToast(msg) => self.show_ui_toast(msg, cx),
+            UiAction::ShowToast(msg) => {
+                let _ = self.close_overflow_menus(cx);
+                self.show_ui_toast(msg, cx);
+            }
             UiAction::MinimizeWindow => window.minimize_window(),
             UiAction::ToggleWindowMaximize => {
                 self.host.toggle_maximize(window);
@@ -246,6 +252,7 @@ impl ViewerShell {
                 }
             }
             UiAction::OpenMap { lat, lon } => {
+                let _ = self.close_overflow_menus(cx);
                 if let Some(url) = open_map_url(lat, lon) {
                     self.open_external_target_in_os(&url);
                 } else {

@@ -288,6 +288,7 @@ mod transform_decoded_tests {
             }),
             icc_profile: None,
             icc_description: None,
+            gain_map: None,
         };
         let words = vec![0x3c00, 0, 0, 0x3c00, 0x3800, 0, 0, 0x3c00];
         let image =

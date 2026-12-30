@@ -34,6 +34,7 @@ impl CicpFields {
             hdr_metadata: None,
             icc_profile: None,
             icc_description: None,
+            gain_map: None,
         }
     }
 }

@@ -70,6 +70,14 @@ pub trait TilePixelSource {
     fn color_info(&self) -> ColorInfo {
         ColorInfo::srgb()
     }
+
+    /// Optional 3x3 row-major linear-light source-to-Rec.709 gamut conversion matrix.
+    ///
+    /// When `Some`, overrides [`crate::RenderEffects::gamut_matrix`] for this page so dual-page
+    /// views can display heterogeneous wide-gamut `Rgba16Float` images without CPU copies.
+    fn gamut_matrix(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
 }
 
 /// Helper tile source wrapping a flat RGBA8 image with on-demand mip subsampling.
@@ -264,7 +272,7 @@ fn linear_to_unorm_u8(bits: u16) -> u8 {
 }
 
 /// Convert a linear f32 to IEEE 754 binary16 (round-to-nearest-even).
-fn f32_to_f16(value: f32) -> u16 {
+pub(crate) fn f32_to_f16(value: f32) -> u16 {
     let bits = value.to_bits();
     let sign = ((bits >> 16) & 0x8000) as u16;
     let exponent = ((bits >> 23) & 0xff) as i32;

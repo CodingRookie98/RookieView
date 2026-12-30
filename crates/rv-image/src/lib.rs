@@ -23,6 +23,7 @@ pub mod color;
 mod color_metadata;
 pub mod date_taken;
 pub mod encode;
+pub mod gain_map;
 pub mod jpeg_guard;
 pub mod metadata;
 pub mod prefetch;

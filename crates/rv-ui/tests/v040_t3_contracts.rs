@@ -1308,6 +1308,7 @@ fn presenter_capture_surface_frame_forwards_effects_without_replacing_active_ima
         tone_map_operator: ToneMapOperator::Reinhard,
         color_management_mode: ColorManagementMode::Monitor,
         monitor_icc: Some(Arc::from(vec![4_u8, 5, 6])),
+        ..SurfaceRenderEffects::default()
     };
     let frame = presenter
         .capture_surface_frame(&request, &effects)
@@ -1416,7 +1417,7 @@ fn v040_ui_wiring_uses_host_services_background_executor_and_localized_rename_mo
         "surface_effects_from_snapshot(&snap, monitor_icc)",
         "self.host.monitor_icc_profile()",
         "capture_primary_gpu_surface_frame(",
-        "compose_visible_cpu(",
+        "compose_visible_cpu_with_bg(",
         "self.media.transformer",
     ] {
         assert!(

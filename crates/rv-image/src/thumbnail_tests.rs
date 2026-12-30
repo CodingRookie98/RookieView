@@ -221,6 +221,7 @@ fn thumbnails_carry_real_or_effective_source_color_info() {
         }),
         icc_profile: Some(Arc::from(vec![9_u8, 8, 7])),
         icc_description: Some("wide gamut".to_owned()),
+        gain_map: None,
     };
     let rgba16f = DecodedImage::from_rgba16f(
         2,

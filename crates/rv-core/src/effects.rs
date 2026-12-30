@@ -14,6 +14,43 @@ pub enum ImageFilterKind {
     SoftenAndSharpen,
 }
 
+/// Backdrop drawn behind transparent pixels (persisted preference in [`crate::AppConfig`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum TransparencyBgMode {
+    /// Classic alternating checkerboard backdrop (default).
+    #[default]
+    Checkerboard,
+    /// Solid black backdrop.
+    Black,
+    /// Solid white backdrop.
+    White,
+    /// Follow the active UI theme background color.
+    ThemeBg,
+}
+
+/// Isolated color-channel inspection mode (session-only, never persisted to `AppConfig`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ColorChannelView {
+    /// Normal full-color RGB presentation (default).
+    #[default]
+    Rgb,
+    /// Red channel rendered as grayscale.
+    Red,
+    /// Green channel rendered as grayscale.
+    Green,
+    /// Blue channel rendered as grayscale.
+    Blue,
+    /// Alpha mask rendered as linear grayscale (ignores transparency backdrop).
+    Alpha,
+}
+
+impl ColorChannelView {
+    /// Return `true` when displaying normal full-color RGB output.
+    pub const fn is_rgb(self) -> bool {
+        matches!(self, Self::Rgb)
+    }
+}
+
 /// Color style applied on top of the linear-light image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ColorEffect {

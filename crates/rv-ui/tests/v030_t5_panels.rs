@@ -171,14 +171,16 @@ fn t5_image_panel_exposes_filter_effects_adjustments_reset_icc_and_tone_map() {
         "Command::ResetImageAdjustments",
         "Command::SetColorManagementMode",
         "Command::SetToneMapOperator",
-        "max_h",
-        "overflow_y_scroll",
     ] {
         assert!(
             PANEL_IMAGE_SRC.contains(needle),
             "panel_image.rs must render/wire {needle}"
         );
     }
+    // Scrolling and viewport-aware max height are owned by the shared top-panel container.
+    assert!(MENUBAR_SRC.contains("rv-top-panel-scroll"));
+    assert!(MENUBAR_SRC.contains("max_h"));
+    assert!(MENUBAR_SRC.contains("overflow_y_scroll"));
     // Existing controls stay intact after the split from menubar.rs.
     for preserved in [
         "rv-fit-win",
@@ -448,13 +450,14 @@ fn t5_zoom_panel_exposes_fine_steps_presets_fit_and_locks() {
         "rv-zoom-fix-scroll",
         "Command::ToggleFixZoomLevel",
         "Command::ToggleFixScrollPosition",
-        "overflow_y_scroll",
     ] {
         assert!(
             PANEL_ZOOM_SRC.contains(needle),
             "panel_zoom.rs missing {needle}"
         );
     }
+    assert!(MENUBAR_SRC.contains("rv-top-panel-scroll"));
+    assert!(MENUBAR_SRC.contains("overflow_y_scroll"));
     assert!(MENUBAR_SRC.contains("panel_zoom::render_zoom_panel"));
     assert!(MENUBAR_SRC.contains("rv-menu-zoom-active-dot"));
     assert!(zoom_percent_label(1.25) == 125);

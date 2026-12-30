@@ -9,6 +9,169 @@ use std::sync::Arc;
 /// Maximum ICC profile size accepted from untrusted image files (4 MiB).
 pub const MAX_ICC_PROFILE_BYTES: usize = 4 * 1024 * 1024;
 
+/// Minimum accepted manual HDR peak luminance override in cd/m² (nits).
+pub const HDR_PEAK_NITS_MIN: u32 = 100;
+/// Maximum accepted manual HDR peak luminance override in cd/m² (nits).
+pub const HDR_PEAK_NITS_MAX: u32 = 10_000;
+/// Minimum accepted manual HDR SDR white-level override in cd/m² (nits).
+pub const HDR_SDR_WHITE_NITS_MIN: f32 = 80.0;
+/// Maximum accepted manual HDR SDR white-level override in cd/m² (nits).
+pub const HDR_SDR_WHITE_NITS_MAX: f32 = 1_000.0;
+
+/// Canonicalize an optional `f32` into bit form so `PartialEq`/`Eq` stay reflexive and treat `-0.0 == +0.0`.
+pub(crate) fn canonical_opt_f32_bits(value: Option<f32>) -> Option<u32> {
+    value.map(|v| {
+        if v.is_nan() {
+            f32::NAN.to_bits()
+        } else if v == 0.0 {
+            0.0_f32.to_bits()
+        } else {
+            v.to_bits()
+        }
+    })
+}
+
+/// Validate an optional manual HDR peak luminance override, returning `None` when out of range.
+pub const fn normalize_hdr_peak_nits_override(value: Option<u32>) -> Option<u32> {
+    match value {
+        Some(nits) if nits >= HDR_PEAK_NITS_MIN && nits <= HDR_PEAK_NITS_MAX => Some(nits),
+        _ => None,
+    }
+}
+
+/// Validate an optional manual SDR white-level override, returning `None` when non-finite or out of range.
+pub fn normalize_hdr_sdr_white_nits_override(value: Option<f32>) -> Option<f32> {
+    match value {
+        Some(nits)
+            if nits.is_finite()
+                && (HDR_SDR_WHITE_NITS_MIN..=HDR_SDR_WHITE_NITS_MAX).contains(&nits) =>
+        {
+            Some(nits)
+        }
+        _ => None,
+    }
+}
+
+/// Preferred HDR output presentation mode persisted in [`crate::AppConfig`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum HdrOutputMode {
+    /// Disable native HDR output and always present SDR sRGB.
+    Off,
+    /// Automatically enable native HDR output when the active display supports and enables HDR.
+    #[default]
+    Auto,
+    /// Request native HDR output when hardware/OS allows, falling back to SDR sRGB otherwise.
+    On,
+}
+
+/// Effective presentation pipeline reported by the presenter for read-only HDR Settings display.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ActiveHdrPipeline {
+    /// Standard 8-bit SDR sRGB output or fallback.
+    #[default]
+    SdrSrgb,
+    /// Windows scRGB extended linear float output (`Rgba16Float`, `1.0 = 80 nits`).
+    ScRgbLinear,
+    /// HDR10 ST.2084 PQ 10-bit output (`Rgb10a2Unorm`, BT.2020).
+    Hdr10Pq,
+}
+
+/// Read-only snapshot of the active monitor's HDR capabilities and effective output pipeline.
+#[derive(Debug, Clone, Default)]
+pub struct HdrDisplayCapabilities {
+    /// Friendly display/monitor name, when reported by the OS.
+    pub display_name: Option<String>,
+    /// Whether the monitor hardware supports HDR / Advanced Color.
+    pub hdr_supported: bool,
+    /// Whether HDR / Advanced Color is currently enabled in OS display settings.
+    pub hdr_enabled: bool,
+    /// Detected peak luminance in cd/m² (nits), when available.
+    pub detected_peak_nits: Option<u32>,
+    /// Detected SDR white reference level in cd/m² (nits), when available.
+    pub detected_sdr_white_nits: Option<f32>,
+    /// Currently active presentation pipeline.
+    pub active_pipeline: ActiveHdrPipeline,
+}
+
+impl PartialEq for HdrDisplayCapabilities {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            display_name,
+            hdr_supported,
+            hdr_enabled,
+            detected_peak_nits,
+            detected_sdr_white_nits,
+            active_pipeline,
+        } = self;
+        *display_name == other.display_name
+            && *hdr_supported == other.hdr_supported
+            && *hdr_enabled == other.hdr_enabled
+            && *detected_peak_nits == other.detected_peak_nits
+            && canonical_opt_f32_bits(*detected_sdr_white_nits)
+                == canonical_opt_f32_bits(other.detected_sdr_white_nits)
+            && *active_pipeline == other.active_pipeline
+    }
+}
+
+impl Eq for HdrDisplayCapabilities {}
+
+/// Gain map metadata standard detected in a JPEG container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum GainMapStandard {
+    /// ISO/TS 21496-1 binary gain map metadata (APP2 URN).
+    #[default]
+    Iso21496_1,
+    /// Google Ultra HDR v1 XMP `hdrgm:*` metadata (APP1 XMP + optional GContainer).
+    UltraHdrXmp,
+    /// Both ISO/TS 21496-1 and Ultra HDR XMP metadata were detected (ISO takes precedence).
+    Both,
+}
+
+/// Read-only summary of detected HDR Gain Map metadata (v0.5.0 probe-only; no synthesis yet).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GainMapInfo {
+    /// Detected gain map metadata standard.
+    pub standard: GainMapStandard,
+    /// Whether the gain map carries independent RGB channels (vs single luminance channel).
+    pub is_multichannel: bool,
+    /// Maximum positive gain in log2 stops (`GainMapMax`), when present and finite.
+    pub gain_map_max_stops: Option<f32>,
+    /// Minimum display HDR capacity in log2 stops (`HDRCapacityMin`), when present and finite.
+    pub hdr_capacity_min: Option<f32>,
+    /// Maximum display HDR capacity in log2 stops (`HDRCapacityMax`), when present and finite.
+    pub hdr_capacity_max: Option<f32>,
+    /// Whether the base rendition itself is HDR (`BaseRenditionIsHDR`).
+    pub base_rendition_is_hdr: bool,
+    /// Whether an APP2 MPF secondary image entry was validated.
+    pub has_mpf_secondary: bool,
+}
+
+impl PartialEq for GainMapInfo {
+    fn eq(&self, other: &Self) -> bool {
+        let Self {
+            standard,
+            is_multichannel,
+            gain_map_max_stops,
+            hdr_capacity_min,
+            hdr_capacity_max,
+            base_rendition_is_hdr,
+            has_mpf_secondary,
+        } = self;
+        *standard == other.standard
+            && *is_multichannel == other.is_multichannel
+            && canonical_opt_f32_bits(*gain_map_max_stops)
+                == canonical_opt_f32_bits(other.gain_map_max_stops)
+            && canonical_opt_f32_bits(*hdr_capacity_min)
+                == canonical_opt_f32_bits(other.hdr_capacity_min)
+            && canonical_opt_f32_bits(*hdr_capacity_max)
+                == canonical_opt_f32_bits(other.hdr_capacity_max)
+            && *base_rendition_is_hdr == other.base_rendition_is_hdr
+            && *has_mpf_secondary == other.has_mpf_secondary
+    }
+}
+
+impl Eq for GainMapInfo {}
+
 /// CIE chromaticity primaries (color gamut) of an image or working color space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ColorPrimaries {
@@ -81,6 +244,8 @@ pub struct ColorInfo {
     pub icc_profile: Option<Arc<[u8]>>,
     /// Human-readable ICC profile description, if the container provides one.
     pub icc_description: Option<String>,
+    /// Read-only HDR Gain Map metadata summary (Ultra HDR XMP / ISO 21496-1), if detected.
+    pub gain_map: Option<GainMapInfo>,
 }
 
 impl ColorInfo {

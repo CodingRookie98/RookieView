@@ -11,23 +11,33 @@ struct TileUniforms {
     // resample_filter_mode: 0 = Bilinear, 1 = Bicubic, 2 = Lanczos3
     // d4_transform_code: rotation_steps (0..3) | (flip_h << 2) | (flip_v << 3)
     params: vec4<f32>,
-    // (checkerboard_enabled, checkerboard_cell_px, 0.0, 0.0)
+    // (backdrop_mode, checkerboard_cell_px, lut_size, lut_enabled)
+    // backdrop_mode: 0 = disabled, 1 = Checkerboard, 2 = Black, 3 = White, 4 = ThemeBg
     extra: vec4<f32>,
     // (brightness/100, contrast/100, saturation/100, gamma)
     adjustments: vec4<f32>,
     // (image_filter_code, tone_map_code, output_color_space_code, flags)
     // image_filter: 0 = None, 1 = Soften, 2 = SoftenAndSharpen
     // tone_map: 0 = BT.2408, 1 = Reinhard, 2 = Clip
-    // output: 0 = SdrSrgb (v0.3.0 active), 1 = Hdr10Pq (v0.3.1), 2 = ScRgbLinear (v0.3.1)
-    // flags: 1 invert, 2 grayscale, 4 sepia, 8 HDR source, 16 float/texture linear input, 32 fast path
+    // output: 0 = SdrSrgb (active), 1 = Hdr10Pq (BT.2020 + ST.2084), 2 = ScRgbLinear (1.0 = 80 nits)
+    // flags: 1 invert, 2 grayscale, 4 sepia, 8 HDR source, 16 float/texture linear input,
+    //        32 fast path, 64 apply monitor LUT, 128 has non-identity gamut matrix
     effects: vec4<f32>,
-    // (exposure_ev, display_headroom, sdr_white_scale, reserved)
+    // (exposure_ev, display_headroom [reserved], sdr_white_scale [sdr_white_nits / 80.0], channel_view)
+    // channel_view: 0 = Rgb, 1 = Red, 2 = Green, 3 = Blue, 4 = Alpha
     hdr: vec4<f32>,
+    // Scene clear color used by TransparencyBgMode::ThemeBg
+    bg_color: vec4<f32>,
+    // Row-major optional 3x3 linear gamut matrix (row0.w = 1.0 when active)
+    gamut_row0: vec4<f32>,
+    gamut_row1: vec4<f32>,
+    gamut_row2: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u_tile: TileUniforms;
 @group(0) @binding(1) var t_tile: texture_2d<f32>;
 @group(0) @binding(2) var s_linear: sampler;
+@group(0) @binding(3) var t_lut3d: texture_3d<f32>;
 
 struct VertexOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -272,8 +282,11 @@ fn apply_adjustments(rgb_in: vec3<f32>, adjustments: vec4<f32>, flags: u32) -> v
     let luma = dot(max(rgb, vec3<f32>(0.0)), vec3<f32>(0.2126, 0.7152, 0.0722));
     rgb = mix(vec3<f32>(luma), rgb, 1.0 + adjustments.z);
     // Gamma: linear value ^ (1/gamma), gamma 1.0 is identity.
+    // Skip pow() at identity so 0.0 avoids undefined pow(0, 1) and HDR values stay exact.
     let gamma = max(adjustments.w, 0.2);
-    rgb = pow(max(rgb, vec3<f32>(0.0)), vec3<f32>(1.0 / gamma));
+    if abs(gamma - 1.0) > 1e-6 {
+        rgb = pow(max(rgb, vec3<f32>(0.0)), vec3<f32>(1.0 / gamma));
+    }
     if (flags & 1u) != 0u {
         rgb = vec3<f32>(1.0) - rgb;
     }
@@ -318,8 +331,26 @@ fn tone_map(rgb: vec3<f32>, operator_code: u32) -> vec3<f32> {
     return vec3<f32>(bt2408_channel(x.r), bt2408_channel(x.g), bt2408_channel(x.b));
 }
 
+const SCRGB_REFERENCE_WHITE_NITS: f32 = 80.0;
+const PQ_MAX_LUMINANCE_NITS: f32 = 10000.0;
+const F16_MAX_FINITE: f32 = 65504.0;
+
+fn bt709_to_bt2020(rgb: vec3<f32>) -> vec3<f32> {
+    // WGSL mat3x3<f32> is column-major: each vec3 is one basis column (BT.2020 image of
+    // Rec.709 R, G, B primaries). Derived from D65 CIE 1931 xy primaries; each row sums to 1.0.
+    let m = mat3x3<f32>(
+        vec3<f32>(0.6274039, 0.0690973, 0.0163914),
+        vec3<f32>(0.3292830, 0.9195404, 0.0880133),
+        vec3<f32>(0.0433131, 0.0113623, 0.8955953),
+    );
+    return m * rgb;
+}
+
 fn pq_oetf_channel(linear: f32) -> f32 {
     let x = clamp(linear, 0.0, 1.0);
+    if x <= 0.0 {
+        return 0.0;
+    }
     let m1 = 2610.0 / 16384.0;
     let m2 = (2523.0 / 4096.0) * 128.0;
     let c1 = 3424.0 / 4096.0;
@@ -339,10 +370,16 @@ fn encode_output(
     display_headroom: f32,
     sdr_white_scale: f32,
 ) -> vec3<f32> {
+    let safe_rgb = max(linear_rgb, vec3<f32>(0.0));
     if output_code == 1u {
-        // Reserved Hdr10Pq seam (v0.3.1 native HDR presenter): normalize by display headroom.
+        // Hdr10Pq (BT.2100 PQ, ST.2084): convert Rec.709 -> Rec.2020 linear primaries, then
+        // encode absolute luminance ((bt2020 * sdr_white_nits) / 10000.0).
+        // `sdr_white_scale` is `sdr_white_nits / 80.0`; `display_headroom` is reserved for
+        // future display-referred tone mapping and must not divide absolute PQ luminance.
+        let sdr_white_nits = sdr_white_scale * SCRGB_REFERENCE_WHITE_NITS;
+        let bt2020 = max(bt709_to_bt2020(safe_rgb), vec3<f32>(0.0));
         let normalized = clamp(
-            linear_rgb * (sdr_white_scale / max(display_headroom, 1e-4)),
+            (bt2020 * sdr_white_nits) / PQ_MAX_LUMINANCE_NITS,
             vec3<f32>(0.0),
             vec3<f32>(1.0),
         );
@@ -353,9 +390,11 @@ fn encode_output(
         );
     }
     if output_code == 2u {
-        // Reserved ScRgbLinear seam (v0.3.1 wide-color linear presentation).
-        let scaled = linear_rgb * sdr_white_scale;
-        return clamp(scaled, vec3<f32>(0.0), vec3<f32>(1.0));
+        // ScRgbLinear (DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709): 1.0 == 80 nits, so linear
+        // SDR white 1.0 scales by sdr_white_scale (= sdr_white_nits / 80.0). Keep highlights
+        // unclipped above 1.0, bounded only by [0.0, 65504.0] (max finite binary16).
+        let scaled = safe_rgb * sdr_white_scale;
+        return clamp(scaled, vec3<f32>(0.0), vec3<f32>(F16_MAX_FINITE));
     }
     var rgb = linear_rgb;
     if is_hdr {
@@ -367,6 +406,85 @@ fn encode_output(
         srgb_oetf_channel(rgb.g),
         srgb_oetf_channel(rgb.b),
     );
+}
+
+fn apply_gamut_matrix(rgb: vec3<f32>, row0: vec4<f32>, row1: vec4<f32>, row2: vec4<f32>) -> vec3<f32> {
+    // Convert row-major uniform rows into WGSL column-major mat3x3<f32>.
+    let m = mat3x3<f32>(
+        vec3<f32>(row0.x, row1.x, row2.x),
+        vec3<f32>(row0.y, row1.y, row2.y),
+        vec3<f32>(row0.z, row1.z, row2.z),
+    );
+    return max(m * rgb, vec3<f32>(0.0));
+}
+
+fn sample_monitor_lut(srgb: vec3<f32>, lut_size: f32) -> vec3<f32> {
+    let n = max(lut_size, 1.0);
+    // Exact half-voxel shift maps [0, 1] directly onto voxel centers [0.5/N, (N-0.5)/N].
+    let uvw = clamp(srgb, vec3<f32>(0.0), vec3<f32>(1.0)) * ((n - 1.0) / n) + vec3<f32>(0.5 / n);
+    return textureSampleLevel(t_lut3d, s_linear, uvw, 0.0).rgb;
+}
+
+fn extract_channel(rgb: vec3<f32>, channel_code: u32) -> vec3<f32> {
+    if channel_code == 1u {
+        return vec3<f32>(rgb.r);
+    }
+    if channel_code == 2u {
+        return vec3<f32>(rgb.g);
+    }
+    if channel_code == 3u {
+        return vec3<f32>(rgb.b);
+    }
+    return rgb;
+}
+
+fn srgb_vec_to_linear(srgb: vec3<f32>) -> vec3<f32> {
+    let clamped = clamp(srgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec3<f32>(
+        srgb_to_linear_channel(clamped.r),
+        srgb_to_linear_channel(clamped.g),
+        srgb_to_linear_channel(clamped.b),
+    );
+}
+
+fn backdrop_srgb(mode: u32, frag_pos: vec2<f32>, cell_px: f32) -> vec3<f32> {
+    if mode == 1u {
+        return checker_color(frag_pos, cell_px);
+    }
+    if mode == 3u {
+        return vec3<f32>(1.0);
+    }
+    if mode == 4u {
+        return clamp(u_tile.bg_color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    return vec3<f32>(0.0);
+}
+
+fn composite_backdrop(
+    fg_rgb: vec3<f32>,
+    alpha: f32,
+    frag_pos: vec2<f32>,
+    output_code: u32,
+) -> vec4<f32> {
+    let mode = u32(u_tile.extra.x + 0.5);
+    if mode == 0u {
+        return vec4<f32>(fg_rgb, alpha);
+    }
+    let bg_srgb = backdrop_srgb(mode, frag_pos, u_tile.extra.y);
+    var bg = bg_srgb;
+    if output_code != 0u {
+        // Non-SDR paths convert sRGB backdrop colors through EOTF into the output color space
+        // without passing through the monitor 3D LUT.
+        bg = encode_output(
+            srgb_vec_to_linear(bg_srgb),
+            false,
+            0u,
+            output_code,
+            1.0,
+            u_tile.hdr.z,
+        );
+    }
+    return vec4<f32>(mix(bg, fg_rgb, alpha), 1.0);
 }
 
 @fragment
@@ -383,6 +501,15 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let is_hdr = (flags & 8u) != 0u;
     let is_float_input = (flags & 16u) != 0u;
     let fast_path = (flags & 32u) != 0u;
+    let has_gamut = (flags & 128u) != 0u;
+    let channel_code = u32(u_tile.hdr.w + 0.5);
+
+    if channel_code == 4u {
+        // Alpha mask bypasses EOTF, adjustments, tone mapping, OETF, LUT, and backdrops.
+        let raw = sample_raw(uv, tex_size, filter_mode);
+        let a = clamp(raw.a, 0.0, 1.0);
+        return vec4<f32>(a, a, a, 1.0);
+    }
 
     if fast_path {
         // Identity SDR fast path: Rgba8 keeps the legacy raw path byte-for-byte; linear
@@ -396,11 +523,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
                 srgb_oetf_channel(raw.b),
             );
         }
-        if u_tile.extra.x > 0.5 {
-            let bg = checker_color(in.clip_pos.xy, u_tile.extra.y);
-            return vec4<f32>(mix(bg, rgb, raw.a), 1.0);
-        }
-        return vec4<f32>(rgb, raw.a);
+        return composite_backdrop(rgb, raw.a, in.clip_pos.xy, output_code);
     }
 
     let filtered = apply_spatial_filter(uv, tex_size, filter_mode, filter_code);
@@ -412,19 +535,48 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             srgb_to_linear_channel(filtered.b),
         );
     }
+    if has_gamut {
+        linear_in = apply_gamut_matrix(
+            linear_in,
+            u_tile.gamut_row0,
+            u_tile.gamut_row1,
+            u_tile.gamut_row2,
+        );
+    }
     let adjusted = apply_adjustments(linear_in, u_tile.adjustments, flags);
     let exposed = adjusted * exp2(u_tile.hdr.x);
-    let out_rgb = encode_output(
-        exposed,
+    let channel_rgb = extract_channel(exposed, channel_code);
+    let backdrop_mode = u32(u_tile.extra.x + 0.5);
+    if output_code != 0u && channel_code == 0u && backdrop_mode != 0u {
+        // Composite translucent foreground against linearized sRGB backdrop in linear Rec.709
+        // light before PQ/scRGB output encoding (and never through the monitor 3D LUT).
+        let linear_bg = srgb_vec_to_linear(backdrop_srgb(backdrop_mode, in.clip_pos.xy, u_tile.extra.y));
+        let blended = mix(linear_bg, max(channel_rgb, vec3<f32>(0.0)), filtered.a);
+        let hdr_rgb = encode_output(
+            blended,
+            is_hdr,
+            tone_code,
+            output_code,
+            u_tile.hdr.y,
+            u_tile.hdr.z,
+        );
+        return vec4<f32>(hdr_rgb, 1.0);
+    }
+    var out_rgb = encode_output(
+        channel_rgb,
         is_hdr,
         tone_code,
         output_code,
         u_tile.hdr.y,
         u_tile.hdr.z,
     );
-    if u_tile.extra.x > 0.5 {
-        let bg = checker_color(in.clip_pos.xy, u_tile.extra.y);
-        return vec4<f32>(mix(bg, out_rgb, filtered.a), 1.0);
+    if output_code == 0u && u_tile.extra.w > 0.5 {
+        // Apply monitor 3D LUT strictly to the foreground after sRGB OETF, never to the backdrop.
+        out_rgb = sample_monitor_lut(out_rgb, u_tile.extra.z);
     }
-    return vec4<f32>(out_rgb, filtered.a);
+    if channel_code != 0u {
+        // Isolated R/G/B channels render as opaque grayscale so alpha blending never attenuates them.
+        return vec4<f32>(out_rgb, 1.0);
+    }
+    return composite_backdrop(out_rgb, filtered.a, in.clip_pos.xy, output_code);
 }

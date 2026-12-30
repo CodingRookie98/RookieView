@@ -309,7 +309,7 @@ fn overflow_menus_wire_triggers_dismissal_grace_and_hygiene() {
         "TopPanelKind::Bookmarks",
         "TopPanelKind::GroupSort",
         "TopPanelKind::Zoom",
-        "UiAction::ToggleHdrPreview",
+        "TopPanelKind::Hdr",
         "TopPanelKind::Image",
         "TopPanelKind::Slideshow",
         "TopPanelKind::CopyToFolder",
@@ -321,7 +321,7 @@ fn overflow_menus_wire_triggers_dismissal_grace_and_hygiene() {
         "P::Bookmarks",
         "P::GroupSort",
         "P::Zoom",
-        "UiAction::ToggleHdrPreview",
+        "P::Hdr",
         "P::Image",
         "P::Slideshow",
         "P::CopyToFolder",
@@ -484,4 +484,75 @@ fn r1_f5_menubar_fits_window_min_size_240px_and_hdr_width() {
     // Reflects MENU_W_HDR bumped from 72.0 to 78.0 while staying comfortably inside 560px.
     assert_eq!(estimated_menubar_width(560.0), 520.0);
     assert!(estimated_menubar_width(560.0) <= 560.0);
+}
+
+#[test]
+fn f8_and_f9_overflow_menus_dismiss_on_delete_dialog_and_sibling_actions() {
+    let shell_delete_src = include_str!("../src/shell_delete.rs");
+    let present_start = shell_delete_src
+        .find("fn present_delete_dialog(")
+        .unwrap_or_else(|| panic!("missing present_delete_dialog"));
+    let present_rest = &shell_delete_src[present_start..];
+    let present_window = present_rest
+        .split("fn execute_delete(")
+        .next()
+        .unwrap_or(present_rest);
+    assert!(
+        present_window.contains("close_overflow_menus: true"),
+        "present_delete_dialog must request closing overflow menus"
+    );
+    let finish_start = shell_delete_src
+        .find("fn finish_delete_follow_up(")
+        .unwrap_or_else(|| panic!("missing finish_delete_follow_up"));
+    let finish_rest = &shell_delete_src[finish_start..];
+    let finish_window = finish_rest
+        .split("pub(super) fn handle_delete_effect(")
+        .next()
+        .unwrap_or(finish_rest);
+    assert!(
+        finish_window.contains("if follow_up.close_overflow_menus")
+            && finish_window.contains("self.close_overflow_menus(cx)"),
+        "finish_delete_follow_up must delegate overflow dismissal to close_overflow_menus(cx)"
+    );
+    let delete_prod = shell_delete_src
+        .split("#[cfg(test)]")
+        .next()
+        .unwrap_or(shell_delete_src);
+    assert!(!delete_prod.contains(".unwrap()"));
+    assert!(!delete_prod.contains(".expect("));
+    assert!(!delete_prod.contains("#[allow(clippy::"));
+
+    for (marker, action_call) in [
+        (
+            "UiAction::Dispatch(cmd) => {",
+            "self.dispatch_command(cmd, window, cx);",
+        ),
+        (
+            "UiAction::ShowToast(msg) => {",
+            "self.show_ui_toast(msg, cx);",
+        ),
+        (
+            "UiAction::OpenMap { lat, lon } => {",
+            "open_map_url(lat, lon)",
+        ),
+    ] {
+        let start = SHELL_ACTIONS_SRC
+            .find(marker)
+            .unwrap_or_else(|| panic!("missing {marker} in shell_actions.rs"));
+        let window = &SHELL_ACTIONS_SRC[start..SHELL_ACTIONS_SRC.len().min(start + 260)];
+        let close_pos = window
+            .find("self.close_overflow_menus(cx)")
+            .unwrap_or_else(|| panic!("{marker} must call self.close_overflow_menus(cx)"));
+        let act_pos = window
+            .find(action_call)
+            .unwrap_or_else(|| panic!("{marker} missing {action_call}"));
+        assert!(
+            close_pos < act_pos,
+            "{marker} must close overflow menus before executing {action_call}"
+        );
+    }
+
+    assert!(SHELL_ACTIONS_SRC.lines().count() <= 700);
+    assert!(CHROME_MOD_SRC.lines().count() <= 700);
+    assert!(HOVER_BAR_SRC.lines().count() < 750);
 }

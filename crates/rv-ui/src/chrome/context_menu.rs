@@ -199,7 +199,11 @@ pub(super) fn render_context_menu(
                 )),
         );
 
-    let hdr_label = if ui.hdr_preview_checked {
+    let hdr_active = super::menubar::panel_hdr::hdr_button_is_active(
+        &ui.hdr_display_caps,
+        snap.config.hdr_output_mode,
+    );
+    let hdr_label = if hdr_active {
         tr.t("ctx-hdr-checked")
     } else {
         tr.t("ctx-hdr")
@@ -288,9 +292,9 @@ pub(super) fn render_context_menu(
             .child(menu_row(
                 "rv-cm-hdr",
                 hdr_label,
-                "",
+                "Alt+H",
                 palette,
-                UiAction::ToggleHdrPreview,
+                UiAction::ToggleTopPanel(TopPanelKind::Hdr),
                 cx,
             ))
             .child(menu_row(

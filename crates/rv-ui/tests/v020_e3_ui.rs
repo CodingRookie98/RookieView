@@ -114,6 +114,7 @@ fn full_metadata() -> ImageMetadata {
         bit_depth: Some(14),
         pixel_format: Some("RGB".to_owned()),
         orientation: Some(6),
+        gain_map: None,
     }
 }
 

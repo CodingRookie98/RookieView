@@ -30,6 +30,7 @@ rv-codec-host = { path = "../rv-codec-host" }
 rv-image = { path = "../rv-image" }
 rv-render = { path = "../rv-render" }
 rv-ui = { path = "../rv-ui" }
+wgpu = { workspace = true }
 gpui = { workspace = true }
 gpui_platform = { workspace = true }
 serde = { workspace = true }
@@ -48,6 +49,7 @@ trash = { version = "=5.4.2", default-features = false, features = ["coinit_apar
 
 [dev-dependencies]
 moxcms = { workspace = true }
+raw-window-handle = "=0.6.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { workspace = true, features = ["wayland", "x11"] }

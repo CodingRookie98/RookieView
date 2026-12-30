@@ -1,6 +1,6 @@
 # RookieView UI 布局与交互规格（ui-spec）
 
-> **状态**：§1 UI-1 `READY`（2026-12-17）｜ §2 UI-2 `READY`（2026-12-17）｜ §3–§4 待采集（`UI-3`/`UI-4`）｜ §5 `v0.2.0` 洁净室增补规格 `DRAFT`（2026-12-20，待 `v0.2.0` 实施对齐）｜ §7 `v0.4.0` 洁净室增补规格 `DRAFT`（2026-12-27，实现已落盘，待 Windows CUA / WSL2 复验与 release-prep 对齐；见 [v0.4.0 实施计划](./plans/2026-12-27-v0.4.0-plan.md)）
+> **状态**：§1 UI-1 `READY`（2026-12-17）｜ §2 UI-2 `READY`（2026-12-17）｜ §3–§4 待采集（`UI-3`/`UI-4`）｜ §5 `v0.2.0` 洁净室增补规格 `DRAFT`（2026-12-20）｜ §7 `v0.4.0` 洁净室增补规格 `DRAFT`（2026-12-27，见 [v0.4.0 实施计划](./plans/2026-12-27-v0.4.0-plan.md)）｜ §8 `v0.5.0` 洁净室增补规格 `DRAFT`（2026-12-29，已批准待实施；见 [ADR-0013](./decisions/0013-v0.5.0-native-hdr-3d-lut-and-ultrahdr-probe.md) 与 [v0.5.0 实施计划](./plans/2026-12-29-v0.5.0-plan.md)）
 > **性质**：洁净室规格。只抽象区域划分、控件功能分组、显隐规则、快捷键与状态转换；不复制原版图形资源、图标、品牌名或文案措辞。
 > **来源**：`bandiview-craft/docs/reference/ui-survey/batch-1-core-viewer/`（UI-1 原始黑盒采集，2026-12-17）。本文件为其原创语言提炼；实现人员只读本文件，不读原始采集与截图。
 
@@ -281,3 +281,57 @@
 ### 7.9 本地化、反馈与验证边界
 - 新增可见文案（菜单行、弹窗、按钮、Settings、Toast、OSD、徽章）全部使用 Fluent `en` / `zh-CN` 键；错误 Toast 为本地化前缀 + 错误详情；无裸英文硬编码 UI 文案。`en`/`zh-CN` 键集合、占位符与语法由 `i18n_contracts` 门禁约束。
 - **验证边界**：T-1..T-5 实现、T-6 Windows 本地门禁（84 groups / 755 passed / 0 failed / 3 ignored）、T-7 独立只读终审（Zero P0/P1）、Windows CUA Pass 1 + `02d3f5f` 修复（D-01 alpha 复制、D-02 徽章/OSD、O-2 内存图标题）+ 3/3 定向复测 PASS、WSL2 `ubuntu_dev` K1/K2/K3 核心 + Linux clippy 单行修复 `553e61d` 与 `0.4.0` release-prep 打包验证均已完成（详见 [acceptance-v0.4.0.md](./acceptance-v0.4.0.md)）。真实宿主 HKCU 安装/卸载与安装器/注册表 harness 延后；WSLg 受限的 Portal/指针/`wl-copy` GUI 项标 BLOCKED（`BL-081` X11 偶发屏外落位）。已知非阻断延后：捕获 UI 线程与 50MP 内存峰值（`BL-078`）、重命名边角（`BL-079`）、窄窗顶/底栏响应式裁切（`BL-080`）。
+
+---
+
+## 8. v0.5.0 洁净室增补规格（DRAFT — `HDR Settings`、透明背景 4 档、R/G/B/A 通道视图与 Ultra HDR 只读元数据）
+
+> **来源与性质**：本节为 RookieView 原创洁净室规格，依据 [ADR-0013](./decisions/0013-v0.5.0-native-hdr-3d-lut-and-ultrahdr-probe.md) 与 [v0.5.0 实施计划](./plans/2026-12-29-v0.5.0-plan.md) 提炼；不含第三方商标、图形资源或原话文案。全部可见文字须经根 `locales/{en,zh-CN}/main.ftl` 双语键驱动并通过 `i18n_contracts` 门禁。
+
+### 8.1 `HDR Settings` 顶栏控制面板（`TopPanelKind::Hdr`，`Alt+H`）
+- **入口与布局**：点击顶栏 / 右键菜单 / 窄窗溢出菜单中的 `HDR` 入口，或按 **`Alt+H`** 展开独立浮层面板（`chrome/panel_hdr.rs`），支持点击画布空白处或按 `Esc` 收起；保留紧凑分段布局与垂直滚动保护。原空占位布尔开关 `hdr_preview_checked` 替换为真实面板状态与输出模式联动。
+- **持久化控件（写入 `AppConfig`）**：
+  - **HDR 输出模式**（3 档单选）：`关闭（Off）` / `自动（Auto，默认）` / `开启（On）`；
+  - **目标峰值亮度覆盖**（可选数值，单位 `nits`）：默认跟随当前显示器探测值，允许用户显式覆写或一键恢复自动；
+  - **SDR 白电平覆盖**（可选数值，单位 `nits`）：默认跟随系统滑块探测值，允许用户显式覆写或一键恢复自动；
+  - **色调映射算法**（复用既有 `ToneMapOperator`）：`BT.2408` / `Reinhard` / `裁切（Clip）`（在 SDR 回退与超过目标峰值时生效）。
+- **会话态控件（不落盘）**：
+  - **曝光微调（Exposure EV）**：复用既有 `ImageAdjustments.exposure_ev`（`-3.0` 至 `+3.0`，默认 `0.0`，步进 `0.25`）。
+- **只读探测状态区**：
+  - 当前显示器名称、硬件 HDR 支持状态（含「支持但系统未开启」区分）与系统 HDR 开关；
+  - 探测到的峰值亮度（`nits`）与 SDR 白电平（`nits`）；
+  - 当前生效输出管线标识：`scRGB` / `HDR10 PQ` / `SDR sRGB Fallback`（若处于非 HDR 屏、系统 HDR 关闭或路线 B 浮层覆盖回退态，清晰标注当前回退原因）；
+  - 当前源图色彩摘要：转移函数、`MaxCLL` / `MaxFALL`（若有）及 Ultra HDR Gain Map 探测摘要（若有）。
+- **窄窗兼容**：窄窗折叠入顶栏 `...` 溢出菜单的既有 HDR 槽位仍可触发本面板，不增加 `chrome/mod.rs` / `hover_bar.rs` 的常驻宽度压力。
+
+### 8.2 透明通道背景模式（4 档，持久化）
+- **位置**：嵌入顶栏 `Image` 控制面板（`chrome/panel_image.rs`），当打开含 Alpha 通道图像时生效（亦可提前配置作为全局偏好）。
+- **可选档位（`TransparencyBgMode`，写入 `AppConfig`）**：
+  1. `棋盘格（Checkerboard，默认）`；
+  2. `纯黑（Black）`；
+  3. `纯白（White）`；
+  4. `跟随主题背景（ThemeBg）`。
+- **渲染与捕获一致性**：
+  - 透明背景仅在显示器色彩管理（`3D LUT`）**之后**合成，确保棋盘格/纯色背景不被 Monitor ICC 误变换；
+  - `Ctrl+Alt+S` 另存可见图时，GPU 捕获与 CPU 回退（`compose_visible_cpu`）须输出等价的所选透明背景（含棋盘格）；
+  - `Ctrl+C` 全分辨率复制对含透明像素图像继续走直通 Alpha 路径（无背景混合），保留透明度。
+
+### 8.3 独立通道视图（5 档，会话态）
+- **位置**：嵌入顶栏 `Image` 控制面板（`chrome/panel_image.rs`）色彩效果区；提供一键复位。
+- **可选档位（`ColorChannelView`，仅会话态不落盘）**：
+  1. `RGB（默认，正常彩色）`；
+  2. `R（红色通道灰度）`；
+  3. `G（绿色通道灰度）`；
+  4. `B（蓝色通道灰度）`；
+  5. `A（Alpha 遮罩灰度，忽略透明背景棋盘格）`。
+- **管线与反馈**：
+  - `R`/`G`/`B` 以 `(c, c, c, 1.0)` 灰度显示，位于线性色彩调整与曝光之后、色调映射与 OETF 之前；`A` 绕过 EOTF/调整/OETF 直接输出线性灰度；
+  - 当处于非 `RGB` 通道时，顶栏 `Image` 按钮激活指示点亮起（与既有临时色彩调整一致），关闭应用自动恢复 `RGB`；
+  - **复制与保存语义**：`Ctrl+C`（复制图像）与 `Ctrl+Alt+S`（另存可见图）**均跟随当前所见通道输出**。
+- **快捷键约束**：本版本默认通过面板操作切换独立通道（暂不占用易冲突的裸字母键），后续按用户反馈与快捷键自定义能力（`BL-033`）评估组合键绑定。
+
+### 8.4 `Meta information` 弹窗 Ultra HDR 只读字段
+- **分组位置**：在 `Meta information` 弹窗「图像」分组（紧邻既有 `MaxCLL` / `MaxFALL` 行）增量展示只读探测结果（仅当图像检出 Gain Map 载荷时显示，无载荷时整行隐藏）：
+  - **HDR 增益图（HDR Gain Map）**：标准类型（如 `ISO 21496-1` / `Ultra HDR XMP`）、双标准共存时优先标示 `ISO 21496-1`；
+  - **最大增益 / 容量范围**：按探测到的 `GainMapMax` 与 `HDRCapacityMax` 显示只读数值摘要（如 stops），并注明当前版本为**仅探测元数据（暂未合成高光）**，避免用户误判画面未生效。
+- **安全边界**：载荷损坏、越界或嵌套 MPF 时安全忽略并记 `WARN`，不阻塞主图 SDR 展示，也不在弹窗中展示原始未验证二进制内容。

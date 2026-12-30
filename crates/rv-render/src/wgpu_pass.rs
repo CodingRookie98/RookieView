@@ -6,7 +6,10 @@ use bytemuck::{Pod, Zeroable};
 use rv_core::{ImageError, ResampleFilterKind};
 
 use crate::d4::{d4_disp_to_src, d4_src_to_disp, encode_d4, encode_filter};
-use crate::effects::{RenderEffects, TileEffectUniforms};
+use crate::effects::{
+    F16_MAX_FINITE, OutputColorSpace, PQ_MAX_LUMINANCE_NITS, RenderEffects, TileEffectUniforms,
+    encode_backdrop_mode,
+};
 use crate::tile_cache::{TileRect, mip_dimensions};
 use crate::tile_source::TilePixelFormat;
 use crate::wgpu_engine::{PageLayer, RenderScene, WgpuGpuContext};
@@ -31,10 +34,53 @@ pub(crate) struct GpuTile {
 pub(crate) struct OffscreenTarget {
     pub(crate) width: u32,
     pub(crate) height: u32,
+    pub(crate) format: wgpu::TextureFormat,
+    pub(crate) bytes_per_pixel: u32,
     pub(crate) bytes_per_row: u32,
     pub(crate) texture: wgpu::Texture,
     pub(crate) view: wgpu::TextureView,
     pub(crate) staging: wgpu::Buffer,
+}
+
+/// Select a `wgpu` instance and high-performance adapter, preferring DX12 on Windows so Route A
+/// native HDR underlay surfaces share a compatible adapter (falling back to `PRIMARY` only when
+/// DX12 adapter selection fails).
+pub(crate) fn select_instance_and_adapter() -> Result<(wgpu::Instance, wgpu::Adapter), ImageError> {
+    let req_opts = wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::HighPerformance,
+        compatible_surface: None,
+        force_fallback_adapter: false,
+        ..Default::default()
+    };
+    #[cfg(target_os = "windows")]
+    {
+        let dx12 = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::DX12,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        if let Ok(adapter) = crate::d4::block_on(dx12.request_adapter(&req_opts)) {
+            return Ok((dx12, adapter));
+        }
+    }
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = crate::d4::block_on(instance.request_adapter(&req_opts))
+        .map_err(|e| ImageError::Decode(format!("no suitable GPU adapter: {e}")))?;
+    Ok((instance, adapter))
+}
+
+/// Byte width of supported offscreen/swapchain render target formats.
+pub(crate) fn texture_format_bytes_per_pixel(
+    format: wgpu::TextureFormat,
+) -> Result<u32, ImageError> {
+    match format {
+        wgpu::TextureFormat::Bgra8Unorm
+        | wgpu::TextureFormat::Rgba8Unorm
+        | wgpu::TextureFormat::Rgb10a2Unorm => Ok(4),
+        wgpu::TextureFormat::Rgba16Float => Ok(8),
+        other => Err(ImageError::Decode(format!(
+            "unsupported render target format: {other:?}"
+        ))),
+    }
 }
 
 pub(crate) struct TileDrawCall {
@@ -147,6 +193,10 @@ pub(crate) fn compute_page_visibility(
     })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tile draw call builder binds GPU context, scene, effects, page, visibility, tile rect, tile texture and optional 3D LUT"
+)]
 pub(crate) fn build_tile_draw_call(
     gpu: &WgpuGpuContext,
     scene: &RenderScene<'_>,
@@ -155,6 +205,9 @@ pub(crate) fn build_tile_draw_call(
     vis: &PageVisibility,
     rect: TileRect,
     gpu_tile: &GpuTile,
+    lut_view: &wgpu::TextureView,
+    lut_size: u32,
+    has_monitor_lut: bool,
 ) -> TileDrawCall {
     let su0 = rect.x as f32 / vis.lvl_dims.0 as f32;
     let sv0 = rect.y as f32 / vis.lvl_dims.1 as f32;
@@ -173,6 +226,10 @@ pub(crate) fn build_tile_draw_call(
     let vh = scene.viewport_height as f32;
     let source_is_hdr = page.source.color_info().is_hdr;
     let source_is_float = gpu_tile.format == TilePixelFormat::Rgba16Float;
+    let gamut_matrix = page.source.gamut_matrix().or(effects.gamut_matrix);
+    let lut_active = has_monitor_lut
+        && effects.apply_monitor_lut
+        && effects.output_color_space == OutputColorSpace::SdrSrgb;
     let uniforms = TileUniforms {
         ndc_rect: [
             (px_x0 / vw) * 2.0 - 1.0,
@@ -187,16 +244,22 @@ pub(crate) fn build_tile_draw_call(
             encode_d4(page.transform) as f32,
         ],
         extra: [
-            if scene.checkerboard { 1.0 } else { 0.0 },
+            encode_backdrop_mode(scene.checkerboard, effects.transparency_bg_mode),
             if scene.checkerboard_size_px.is_finite() {
                 scene.checkerboard_size_px.max(2.0)
             } else {
                 8.0
             },
-            0.0,
-            0.0,
+            lut_size.max(1) as f32,
+            if lut_active { 1.0 } else { 0.0 },
         ],
-        effects: TileEffectUniforms::from_effects(effects, source_is_hdr, source_is_float),
+        effects: TileEffectUniforms::from_effects_with_scene(
+            effects,
+            source_is_hdr,
+            source_is_float,
+            gamut_matrix,
+            scene.clear_color,
+        ),
     };
 
     let ubuf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
@@ -224,12 +287,78 @@ pub(crate) fn build_tile_draw_call(
                 binding: 2,
                 resource: wgpu::BindingResource::Sampler(&gpu.sampler),
             },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(lut_view),
+            },
         ],
     });
     TileDrawCall {
         bind_group,
         scissor: vis.scissor,
     }
+}
+
+/// Convert an sRGB-encoded canvas clear color into the active render pass output space.
+///
+/// `SdrSrgb` returns `clear_color` unchanged; `ScRgbLinear` and `Hdr10Pq` apply exact sRGB EOTF
+/// first so letterbox bars match `TransparencyBgMode::ThemeBg` inside `shader.wgsl`.
+pub(crate) fn encode_clear_color_for_output(
+    clear_color: [f32; 4],
+    effects: &RenderEffects,
+) -> [f32; 4] {
+    if effects.output_color_space == OutputColorSpace::SdrSrgb {
+        return clear_color;
+    }
+    let srgb_to_linear = |v: f32| {
+        let c = v.clamp(0.0, 1.0);
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lin = [
+        srgb_to_linear(clear_color[0]),
+        srgb_to_linear(clear_color[1]),
+        srgb_to_linear(clear_color[2]),
+    ];
+    let rgb = match effects.output_color_space {
+        OutputColorSpace::SdrSrgb => lin,
+        OutputColorSpace::ScRgbLinear => {
+            let scale = if effects.sdr_white_scale.is_finite() && effects.sdr_white_scale > 0.0 {
+                effects.sdr_white_scale
+            } else {
+                1.0
+            };
+            lin.map(|c| (c * scale).clamp(0.0, F16_MAX_FINITE))
+        }
+        OutputColorSpace::Hdr10Pq => {
+            let white_nits = effects.sdr_white_nits();
+            let bt2020 = [
+                (0.627_403_9 * lin[0] + 0.329_283 * lin[1] + 0.043_313_1 * lin[2]).max(0.0),
+                (0.069_097_3 * lin[0] + 0.919_540_4 * lin[1] + 0.011_362_3 * lin[2]).max(0.0),
+                (0.016_391_4 * lin[0] + 0.088_013_3 * lin[1] + 0.895_595_3 * lin[2]).max(0.0),
+            ];
+            let m1 = 2610.0_f32 / 16384.0;
+            let m2 = (2523.0_f32 / 4096.0) * 128.0;
+            let c1 = 3424.0_f32 / 4096.0;
+            let c2 = (2413.0_f32 / 4096.0) * 32.0;
+            let c3 = (2392.0_f32 / 4096.0) * 32.0;
+            bt2020.map(|c| {
+                let x = ((c * white_nits) / PQ_MAX_LUMINANCE_NITS).clamp(0.0, 1.0);
+                if x <= 0.0 {
+                    0.0
+                } else {
+                    let xm1 = x.powf(m1);
+                    ((c1 + c2 * xm1) / (1.0 + c3 * xm1))
+                        .clamp(0.0, 1.0)
+                        .powf(m2)
+                }
+            })
+        }
+    };
+    [rgb[0], rgb[1], rgb[2], clear_color[3]]
 }
 
 pub(crate) fn record_render_pass(
@@ -239,10 +368,20 @@ pub(crate) fn record_render_pass(
     draw_calls: &[TileDrawCall],
     encoder: &mut wgpu::CommandEncoder,
 ) {
+    record_render_pass_to_view(pipeline, &target.view, clear_color, draw_calls, encoder);
+}
+
+pub(crate) fn record_render_pass_to_view(
+    pipeline: &wgpu::RenderPipeline,
+    view: &wgpu::TextureView,
+    clear_color: [f32; 4],
+    draw_calls: &[TileDrawCall],
+    encoder: &mut wgpu::CommandEncoder,
+) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("rv-tile-pass"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: &target.view,
+            view,
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {
@@ -320,22 +459,22 @@ pub(crate) fn readback_staging_buffer(
     let mapped = slice
         .get_mapped_range()
         .map_err(|e| ImageError::Decode(format!("failed to read mapped staging buffer: {e}")))?;
-    let row_bytes = (target.width as usize).saturating_mul(4);
+    let row_bytes = (target.width as usize).saturating_mul(target.bytes_per_pixel as usize);
     let stride = target.bytes_per_row as usize;
     let total_bytes = row_bytes.saturating_mul(target.height as usize);
-    let mut bgra8 = Vec::with_capacity(total_bytes);
+    let mut pixels = Vec::with_capacity(total_bytes);
     if stride == row_bytes {
-        bgra8.extend_from_slice(&mapped[..total_bytes]);
+        pixels.extend_from_slice(&mapped[..total_bytes]);
     } else {
         for row in 0..target.height as usize {
             let start = row * stride;
-            bgra8.extend_from_slice(&mapped[start..start + row_bytes]);
+            pixels.extend_from_slice(&mapped[start..start + row_bytes]);
         }
     }
-    // Read back tightly packed BGRA8 rows without padding.
+    // Read back tightly packed rows without COPY_BYTES_PER_ROW_ALIGNMENT padding.
     drop(mapped);
     target.staging.unmap();
-    Ok(bgra8)
+    Ok(pixels)
 }
 
 #[cfg(test)]
@@ -388,5 +527,27 @@ mod tests {
         let mut nan_rect_h = valid_page(&src);
         nan_rect_h.target_rect.height = f32::NAN;
         assert!(validate_page_layer(&nan_rect_h).is_err());
+    }
+
+    #[test]
+    fn texture_format_bytes_per_pixel_supports_sdr_and_hdr_targets() {
+        assert_eq!(std::mem::size_of::<TileUniforms>(), 160);
+        assert_eq!(
+            texture_format_bytes_per_pixel(wgpu::TextureFormat::Bgra8Unorm).ok(),
+            Some(4)
+        );
+        assert_eq!(
+            texture_format_bytes_per_pixel(wgpu::TextureFormat::Rgba8Unorm).ok(),
+            Some(4)
+        );
+        assert_eq!(
+            texture_format_bytes_per_pixel(wgpu::TextureFormat::Rgb10a2Unorm).ok(),
+            Some(4)
+        );
+        assert_eq!(
+            texture_format_bytes_per_pixel(wgpu::TextureFormat::Rgba16Float).ok(),
+            Some(8)
+        );
+        assert!(texture_format_bytes_per_pixel(wgpu::TextureFormat::R8Unorm).is_err());
     }
 }

@@ -66,7 +66,7 @@ fn surface_tile_source_keeps_rgba16f_words_without_downsampling() {
         });
     let effects = SurfaceRenderEffects::default();
     let owned = prepare_owned_surface(&image, &effects);
-    let source = cached_tile_source(&image, owned.as_ref());
+    let source = cached_tile_source(&image, owned.as_ref(), false, effects.color_management_mode);
     assert_eq!(source.pixel_format(), TilePixelFormat::Rgba16Float);
     assert!(source.color_info().is_hdr);
     let rect = TileRect {
@@ -87,7 +87,12 @@ fn surface_tile_source_keeps_rgba16f_words_without_downsampling() {
 
     let rgba8 = DecodedImage::from_rgba8(1, 1, vec![10, 20, 30, 255], FormatKind::Png);
     let owned8 = prepare_owned_surface(&rgba8, &effects);
-    let source8 = cached_tile_source(&rgba8, owned8.as_ref());
+    let source8 = cached_tile_source(
+        &rgba8,
+        owned8.as_ref(),
+        false,
+        effects.color_management_mode,
+    );
     assert_eq!(source8.pixel_format(), TilePixelFormat::Rgba8Unorm);
     let mut out8 = Vec::new();
     source8.read_tile_rgba8(
@@ -390,7 +395,7 @@ fn recognized_srgb_icc_uses_zero_copy_fast_path_and_renders_identity_sdr() {
         "recognized sRGB ICC must remain borrowed in Srgb mode"
     );
     let owned = prepare_owned_surface(&image, &effects);
-    let source = cached_tile_source(&image, owned.as_ref());
+    let source = cached_tile_source(&image, owned.as_ref(), false, effects.color_management_mode);
     assert!(matches!(source, SurfaceTileSource::Rgba8(_)));
     assert_eq!(
         source.color_info().icc_profile.as_deref(),
@@ -727,10 +732,192 @@ fn rgba16f_hdr_monitor_applies_profile_after_tone_mapping() {
         rv_image::color::ColorTransformOutcome::ConvertedMonitor
     );
     let actual = bgra_rgb(&monitor_frame, 0);
-    assert_eq!(
-        actual,
-        [expected_rgba[0], expected_rgba[1], expected_rgba[2]],
-        "Monitor profile must be applied to the tone-mapped SDR output"
-    );
+    let expected = [expected_rgba[0], expected_rgba[1], expected_rgba[2]];
+    // 33^3 Rgba16Float 3D LUT trilinear sampling vs 8-bit moxcms CPU reference allows <= 1 LSB.
+    for channel in 0..3 {
+        assert!(
+            actual[channel].abs_diff(expected[channel]) <= 1,
+            "Monitor profile after tone-map channel {channel}: got {actual:?}, expected {expected:?}"
+        );
+    }
     assert_ne!(actual, srgb);
+}
+
+#[test]
+fn monitor_lut_3d_caches_per_icc_and_keeps_checkerboard_clean() {
+    let Ok(context) = WgpuGpuContext::new() else {
+        eprintln!("[rv-app surface test] skipping monitor LUT checkerboard test: no adapter");
+        return;
+    };
+    let adobe_icc = encode_profile(moxcms::ColorProfile::new_adobe_rgb(), "Adobe RGB monitor");
+    let transparent =
+        DecodedImage::from_rgba8(16, 16, [0, 0, 0, 0].repeat(16 * 16), FormatKind::Png);
+    let mut req = request_for(&transparent, 51);
+    req.checkerboard = true;
+    let mut provider = WgpuSurfaceProvider::new(ViewportRenderSession::new(
+        Arc::new(context),
+        RenderBudget {
+            tile_size_px: 512,
+            gpu_cache_bytes: 8 * 1024 * 1024,
+        },
+    ));
+    let srgb_frame = provider
+        .render_surface_with_effects(&req, SurfaceRenderEffects::default())
+        .expect("sRGB checkerboard");
+    let monitor_effects = SurfaceRenderEffects {
+        color_management_mode: ColorManagementMode::Monitor,
+        monitor_icc: Some(Arc::from(adobe_icc)),
+        ..SurfaceRenderEffects::default()
+    };
+    let mon_first = provider
+        .render_surface_with_effects(&req, monitor_effects.clone())
+        .expect("monitor checkerboard first");
+    let mon_second = provider
+        .render_surface_with_effects(&req, monitor_effects)
+        .expect("monitor checkerboard second");
+    assert_eq!(
+        provider.monitor_lut_builds, 1,
+        "identical monitor ICC must reuse cached 33^3 3D LUT"
+    );
+    assert_eq!(
+        srgb_frame.bgra8, mon_first.bgra8,
+        "checkerboard backing must not be tinted by monitor 3D LUT"
+    );
+    assert_eq!(mon_first.bgra8, mon_second.bgra8);
+}
+
+#[test]
+fn evict_image_and_release_offscreen_target_clear_prepared_color_cache() {
+    let Ok(context) = WgpuGpuContext::new() else {
+        eprintln!("[rv-app surface test] skipping color cache eviction test: no adapter");
+        return;
+    };
+    let p3_icc = encode_profile(moxcms::ColorProfile::new_display_p3(), "Display P3");
+    let color = ColorInfo {
+        primaries: ColorPrimaries::DisplayP3,
+        icc_profile: Some(Arc::from(p3_icc)),
+        icc_description: Some("Display P3".to_owned()),
+        ..ColorInfo::srgb()
+    };
+    let primary =
+        DecodedImage::from_rgba8(16, 16, [200, 100, 50, 255].repeat(256), FormatKind::Png)
+            .with_color(color.clone());
+    let secondary =
+        DecodedImage::from_rgba8(16, 16, [50, 100, 200, 255].repeat(256), FormatKind::Png)
+            .with_color(color);
+    let mut provider = WgpuSurfaceProvider::new(ViewportRenderSession::new(
+        Arc::new(context),
+        RenderBudget {
+            tile_size_px: 512,
+            gpu_cache_bytes: 8 * 1024 * 1024,
+        },
+    ));
+    let mut req = request_for(&primary, 61);
+    req.reading_mode = ReadingMode::DualLtr {
+        cover_separate: false,
+    };
+    req.secondary = Some((LoadId::new(62), &secondary));
+    req.phys_width = 64;
+    req.phys_height = 32;
+    let _ = provider
+        .render_surface_with_effects(&req, SurfaceRenderEffects::default())
+        .expect("dual spread color prep");
+    assert_eq!(provider.color_prep_byte_len(), 16 * 16 * 4 * 2);
+
+    provider.evict_image(LoadId::new(62));
+    assert_eq!(
+        provider.color_prep_byte_len(),
+        16 * 16 * 4,
+        "evicting secondary must release secondary prepared buffer"
+    );
+    provider.release_offscreen_target();
+    assert_eq!(
+        provider.color_prep_byte_len(),
+        0,
+        "release_offscreen_target must drop remaining prepared color buffers"
+    );
+}
+
+#[test]
+fn wide_gamut_rgba16f_uses_gpu_gamut_matrix_with_zero_cpu_prep() {
+    let half = |value: f32| rv_image::color::f32_to_f16(value);
+    for primaries in [
+        ColorPrimaries::DisplayP3,
+        ColorPrimaries::AdobeRgb,
+        ColorPrimaries::Bt2020,
+    ] {
+        let image = DecodedImage::from_rgba16f(
+            4,
+            4,
+            [half(0.4), half(0.6), half(0.2), half(1.0)].repeat(16),
+            FormatKind::Hdr,
+        )
+        .with_color(ColorInfo {
+            primaries,
+            transfer: TransferFunction::Linear,
+            is_hdr: true,
+            ..ColorInfo::srgb()
+        });
+        let effects = SurfaceRenderEffects::default();
+        assert!(
+            prepare_owned_surface(&image, &effects).is_none(),
+            "wide-gamut Rgba16F ({primaries:?}) must require zero CPU prep copy"
+        );
+        let source = cached_tile_source(&image, None, false, ColorManagementMode::Srgb);
+        assert_eq!(
+            source.gamut_matrix(),
+            rv_image::color::primaries_to_rec709_matrix(primaries)
+        );
+        assert!(source.gamut_matrix().is_some());
+        let off_source = cached_tile_source(&image, None, false, ColorManagementMode::Off);
+        assert!(off_source.gamut_matrix().is_none());
+    }
+}
+
+#[test]
+fn oversized_rgba8_icc_degrades_to_on_demand_tile_conversion() {
+    let Ok(context) = WgpuGpuContext::new() else {
+        eprintln!("[rv-app surface test] skipping on-demand tile ICC test: no adapter");
+        return;
+    };
+    let p3_icc = encode_profile(moxcms::ColorProfile::new_display_p3(), "Display P3");
+    let raw = [180_u8, 120, 60, 255].repeat(16 * 16);
+    let color = ColorInfo {
+        primaries: ColorPrimaries::DisplayP3,
+        icc_profile: Some(Arc::from(p3_icc)),
+        icc_description: Some("Display P3".to_owned()),
+        ..ColorInfo::srgb()
+    };
+    let image =
+        DecodedImage::from_rgba8(16, 16, raw.clone(), FormatKind::Png).with_color(color.clone());
+    let mut provider = WgpuSurfaceProvider::new(ViewportRenderSession::new(
+        Arc::new(context),
+        RenderBudget {
+            tile_size_px: 512,
+            gpu_cache_bytes: 8 * 1024 * 1024,
+        },
+    ));
+    provider.set_color_prep_budget_bytes(8);
+    let req = request_for(&image, 71);
+    let frame = provider
+        .render_surface_with_effects(&req, SurfaceRenderEffects::default())
+        .expect("on-demand tile ICC surface");
+    assert_eq!(provider.color_prep_byte_len(), 0);
+    assert!(provider.color_prep.primary_on_demand);
+
+    let mut expected = raw;
+    let _ = rv_image::color::apply_color_management_rgba8(
+        &mut expected,
+        &color,
+        ColorManagementMode::Srgb,
+        None,
+    );
+    let actual = bgra_rgb(&frame, 0);
+    for ch in 0..3 {
+        assert!(
+            actual[ch].abs_diff(expected[ch]) <= 2,
+            "on-demand tile ICC channel {ch}: got {actual:?}, expected {:?}",
+            &expected[..3]
+        );
+    }
 }

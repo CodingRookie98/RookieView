@@ -6,8 +6,9 @@ use std::sync::Arc;
 use gpui::{RenderImage, Window};
 use image::{Frame, RgbaImage};
 use rv_core::{
-    ColorInfo, ColorManagementMode, DecodedImage, ImageAdjustments, ImageError, ImageFilterKind,
-    ImageTransform, LoadId, ReadingMode, ResampleFilterKind, ToneMapOperator,
+    ActiveHdrPipeline, ColorChannelView, ColorInfo, ColorManagementMode, DecodedImage,
+    HdrDisplayCapabilities, HdrOutputMode, ImageAdjustments, ImageError, ImageFilterKind,
+    ImageTransform, LoadId, ReadingMode, ResampleFilterKind, ToneMapOperator, TransparencyBgMode,
 };
 
 use crate::viewport_lite::RenderImageCache;
@@ -54,6 +55,10 @@ pub struct SurfaceRenderEffects {
     /// Active monitor ICC profile bytes (only loaded for Monitor mode; identity participates
     /// in surface cache invalidation and is validated again by the color engine).
     pub monitor_icc: Option<Arc<[u8]>>,
+    /// Persisted transparency backdrop mode (`Checkerboard` / `Black` / `White` / `ThemeBg`).
+    pub transparency_bg_mode: TransparencyBgMode,
+    /// Session-only isolated RGBA channel view mode (`Rgb` / `Red` / `Green` / `Blue` / `Alpha`).
+    pub channel_view: ColorChannelView,
 }
 
 impl Default for SurfaceRenderEffects {
@@ -64,8 +69,27 @@ impl Default for SurfaceRenderEffects {
             tone_map_operator: ToneMapOperator::Bt2408,
             color_management_mode: ColorManagementMode::Srgb,
             monitor_icc: None,
+            transparency_bg_mode: TransparencyBgMode::Checkerboard,
+            channel_view: ColorChannelView::Rgb,
         }
     }
+}
+
+/// Request passed to [`ViewportSurfaceProvider::sync_native_hdr_state`] for Route A underlay sync.
+#[derive(Debug, Clone, Copy)]
+pub struct NativeHdrSyncRequest<'a> {
+    /// Whether the host window currently has a presentable image and is not hidden/empty.
+    pub window_visible: bool,
+    /// Current viewport scene description (primary/secondary, geometry, filter, backdrop).
+    pub scene: &'a SurfaceRenderRequest<'a>,
+    /// Active effects, color management mode, transparency backdrop, and channel view.
+    pub effects: &'a SurfaceRenderEffects,
+    /// User's HDR presentation preference (`Off` / `Auto` / `On`).
+    pub hdr_output_mode: HdrOutputMode,
+    /// Optional manual peak luminance override in nits.
+    pub hdr_peak_nits_override: Option<u32>,
+    /// Optional manual SDR white reference override in nits.
+    pub hdr_sdr_white_nits_override: Option<f32>,
 }
 
 /// Port implemented by `rv-render` (via `rv-app`) to render viewports without leaking `wgpu` into
@@ -93,6 +117,20 @@ pub trait ViewportSurfaceProvider: Send {
 
     /// Release the offscreen render target and staging buffer; recreated on the next render.
     fn release_offscreen_target(&mut self) {}
+
+    /// Read-only HDR capability snapshot of the active monitor and effective pipeline.
+    fn hdr_display_capabilities(&self) -> HdrDisplayCapabilities {
+        HdrDisplayCapabilities::default()
+    }
+
+    /// Synchronize the optional native HDR underlay surface (Route A) and return the active
+    /// presentation pipeline. Providers without native HDR support keep `SdrSrgb`.
+    fn sync_native_hdr_state(&mut self, _req: NativeHdrSyncRequest<'_>) -> ActiveHdrPipeline {
+        ActiveHdrPipeline::SdrSrgb
+    }
+
+    /// Immediately hide any native HDR underlay window (e.g. empty/error screen).
+    fn hide_native_hdr_underlay(&mut self) {}
 }
 
 /// Compute non-zero physical pixel dimensions from logical viewport size and HiDPI scale factor.
@@ -160,6 +198,7 @@ pub struct GpuiFramePresenter {
     active: Option<Arc<RenderImage>>,
     provider: Option<Box<dyn ViewportSurfaceProvider>>,
     fallback_cache: RenderImageCache,
+    active_hdr_pipeline: ActiveHdrPipeline,
 }
 
 impl GpuiFramePresenter {
@@ -169,7 +208,40 @@ impl GpuiFramePresenter {
             active: None,
             provider,
             fallback_cache: RenderImageCache::default(),
+            active_hdr_pipeline: ActiveHdrPipeline::SdrSrgb,
         }
+    }
+
+    /// Current effective HDR presentation pipeline driving main-window transparency.
+    pub fn active_hdr_pipeline(&self) -> ActiveHdrPipeline {
+        self.active_hdr_pipeline
+    }
+
+    /// Read-only HDR capability snapshot from the attached provider, or SDR default.
+    pub fn hdr_display_capabilities(&self) -> HdrDisplayCapabilities {
+        self.provider
+            .as_ref()
+            .map_or_else(HdrDisplayCapabilities::default, |p| {
+                p.hdr_display_capabilities()
+            })
+    }
+
+    /// Synchronize the attached provider's native HDR underlay and record the active pipeline.
+    pub fn sync_native_hdr_state(&mut self, req: NativeHdrSyncRequest<'_>) -> ActiveHdrPipeline {
+        let next = self
+            .provider
+            .as_mut()
+            .map_or(ActiveHdrPipeline::SdrSrgb, |p| p.sync_native_hdr_state(req));
+        self.active_hdr_pipeline = next;
+        next
+    }
+
+    /// Hide any native HDR underlay window and reset the effective pipeline to `SdrSrgb`.
+    pub fn hide_native_hdr_underlay(&mut self) {
+        if let Some(provider) = &mut self.provider {
+            provider.hide_native_hdr_underlay();
+        }
+        self.active_hdr_pipeline = ActiveHdrPipeline::SdrSrgb;
     }
 
     /// Install or replace the offscreen [`ViewportSurfaceProvider`] (e.g. after async GPU init).

@@ -3,7 +3,7 @@
 //! session-only Fix zoom level (Ctrl+K) / Fix scroll position page-turn locks.
 
 use fluent_bundle::FluentValue;
-use gpui::{AnyElement, Context, div, prelude::*, px};
+use gpui::{AnyElement, Context, div, prelude::*};
 use rv_core::{Command, FitPolicy, ViewSnapshot, ZoomLockState};
 
 use super::action_button;
@@ -112,9 +112,6 @@ pub(super) fn render_zoom_panel(
         .flex()
         .flex_col()
         .gap_2()
-        .max_h(px(520.0))
-        .overflow_y_scroll()
-        .pr_1()
         .child(zoom_label)
         .child(section_label(tr.t("panel-zoom-section-fine"), palette))
         .child(button_row(vec![

@@ -2,22 +2,35 @@
 //! GPU surface provider and dual-spread layout extracted from `main.rs`.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use rv_app::platform::hdr_presenter::{NativeHdrController, NativeHdrFrameParams};
 use rv_core::{
-    ColorInfo, ColorManagementMode, ColorPrimaries, DecodedImage, ImageError, LoadId, PixelBuffer,
-    ReadingMode, TransferFunction,
+    ActiveHdrPipeline, ColorInfo, ColorManagementMode, DecodedImage, HdrDisplayCapabilities,
+    ImageError, LoadId, PixelBuffer,
 };
-use rv_render::TilePixelFormat;
-use rv_render::tile_cache::{TileRect, ViewportRect, split_dual_page_rects_for_pages};
-use rv_render::wgpu_engine::{
-    PageLayer, RenderScene, TilePixelSource, ViewportRenderSession, WgpuGpuContext,
-};
-use rv_render::{RenderBudget, RenderEffects};
+use rv_render::tile_cache::{TileRect, split_dual_page_rects_for_pages};
+use rv_render::wgpu_engine::{RenderScene, TilePixelSource, ViewportRenderSession, WgpuGpuContext};
+use rv_render::{ColorLut3D, RenderBudget, RenderEffects, TilePixelFormat};
 use rv_ui::presenter::{
-    SurfaceFrame, SurfaceRenderEffects, SurfaceRenderRequest, ViewportSurfaceProvider,
+    NativeHdrSyncRequest, SurfaceFrame, SurfaceRenderEffects, SurfaceRenderRequest,
+    ViewportSurfaceProvider,
 };
 use rv_ui::shell::{SurfaceProviderInit, SurfaceProviderPoller};
+
+#[path = "surface_provider_layout.rs"]
+mod layout;
+use layout::build_page_layers;
+#[cfg(test)]
+pub(crate) use layout::{DualSpreadParams, compute_dual_spread_layout};
+
+/// Edge length of the GPU `Rgba16Float` 3D LUT baked for `ColorManagementMode::Monitor`.
+pub(crate) const MONITOR_LUT_3D_SIZE: u32 = 33;
+
+/// Hard byte ceiling for full-frame CPU-prepared `Rgba8` ICC buffers inside `PreparedColorCache`.
+/// Over-budget pages degrade to on-demand per-tile (`512x512`) ICC conversion with zero full copy.
+pub(crate) const MAX_PREPARED_COLOR_CACHE_BYTES: usize = 256 * 1024 * 1024;
 
 pub(crate) struct BorrowedRgbaTileSource<'a> {
     pub(crate) width: u32,
@@ -37,11 +50,13 @@ impl TilePixelSource for BorrowedRgbaTileSource<'_> {
 }
 
 /// Borrowed linear-light RGBA16F tile source (zero copy, zero 8-bit downsampling).
+/// Wide-gamut primaries are transformed on the GPU via `gamut_matrix()` with zero CPU copy.
 pub(crate) struct BorrowedRgba16FTileSource<'a> {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) rgba16f: &'a [u16],
     pub(crate) color: ColorInfo,
+    pub(crate) gamut_matrix: Option<[[f32; 3]; 3]>,
 }
 
 impl TilePixelSource for BorrowedRgba16FTileSource<'_> {
@@ -59,6 +74,10 @@ impl TilePixelSource for BorrowedRgba16FTileSource<'_> {
 
     fn color_info(&self) -> ColorInfo {
         self.color.clone()
+    }
+
+    fn gamut_matrix(&self) -> Option<[[f32; 3]; 3]> {
+        self.gamut_matrix
     }
 }
 
@@ -94,17 +113,12 @@ fn linear_half_to_unorm_u8(bits: u16) -> u8 {
 /// Borrowed tile source over one decoded image, preserving Rgba16F pixels losslessly.
 enum SurfaceTileSource<'a> {
     Rgba8(BorrowedRgbaTileSource<'a>),
+    Rgba8OnDemandSrgb(BorrowedRgbaTileSource<'a>),
     Rgba16F(BorrowedRgba16FTileSource<'a>),
     OwnedRgba8 {
         width: u32,
         height: u32,
         rgba8: &'a [u8],
-        color: ColorInfo,
-    },
-    OwnedRgba16F {
-        width: u32,
-        height: u32,
-        rgba16f: &'a [u16],
         color: ColorInfo,
     },
 }
@@ -204,6 +218,15 @@ impl TilePixelSource for SurfaceTileSource<'_> {
     fn read_tile_rgba8(&self, rect: TileRect, dst: &mut Vec<u8>) {
         match self {
             Self::Rgba8(source) => source.read_tile_rgba8(rect, dst),
+            Self::Rgba8OnDemandSrgb(source) => {
+                source.read_tile_rgba8(rect, dst);
+                let _ = rv_image::color::apply_color_management_rgba8(
+                    dst,
+                    &source.color,
+                    ColorManagementMode::Srgb,
+                    None,
+                );
+            }
             Self::Rgba16F(source) => source.read_tile_rgba8(rect, dst),
             Self::OwnedRgba8 {
                 width,
@@ -211,34 +234,23 @@ impl TilePixelSource for SurfaceTileSource<'_> {
                 rgba8,
                 ..
             } => read_rgba8_owned(*width, *height, rgba8, rect, dst),
-            Self::OwnedRgba16F {
-                width,
-                height,
-                rgba16f,
-                ..
-            } => read_rgba16f_as_rgba8(*width, *height, rgba16f, rect, dst),
         }
     }
 
     fn pixel_format(&self) -> TilePixelFormat {
         match self {
-            Self::Rgba8(source) => source.pixel_format(),
+            Self::Rgba8(source) | Self::Rgba8OnDemandSrgb(source) => source.pixel_format(),
             Self::Rgba16F(source) => source.pixel_format(),
             Self::OwnedRgba8 { .. } => TilePixelFormat::Rgba8Unorm,
-            Self::OwnedRgba16F { .. } => TilePixelFormat::Rgba16Float,
         }
     }
 
     fn read_tile_rgba16f(&self, rect: TileRect, dst: &mut Vec<u16>) {
         match self {
-            Self::Rgba8(source) => source.read_tile_rgba16f(rect, dst),
+            Self::Rgba8(source) | Self::Rgba8OnDemandSrgb(source) => {
+                source.read_tile_rgba16f(rect, dst);
+            }
             Self::Rgba16F(source) => source.read_tile_rgba16f(rect, dst),
-            Self::OwnedRgba16F {
-                width,
-                height,
-                rgba16f,
-                ..
-            } => read_rgba16f_owned(*width, *height, rgba16f, rect, dst),
             Self::OwnedRgba8 { .. } => {
                 dst.clear();
                 dst.resize(rect.width as usize * rect.height as usize * 4, 0);
@@ -248,9 +260,16 @@ impl TilePixelSource for SurfaceTileSource<'_> {
 
     fn color_info(&self) -> ColorInfo {
         match self {
-            Self::Rgba8(source) => source.color_info(),
+            Self::Rgba8(source) | Self::Rgba8OnDemandSrgb(source) => source.color_info(),
             Self::Rgba16F(source) => source.color_info(),
-            Self::OwnedRgba8 { color, .. } | Self::OwnedRgba16F { color, .. } => color.clone(),
+            Self::OwnedRgba8 { color, .. } => color.clone(),
+        }
+    }
+
+    fn gamut_matrix(&self) -> Option<[[f32; 3]; 3]> {
+        match self {
+            Self::Rgba16F(source) => source.gamut_matrix(),
+            _ => None,
         }
     }
 }
@@ -262,12 +281,14 @@ enum OwnedSurfaceBuffer {
         rgba8: Vec<u8>,
         color: ColorInfo,
     },
-    Rgba16F {
-        width: u32,
-        height: u32,
-        rgba16f: Vec<u16>,
-        color: ColorInfo,
-    },
+}
+
+impl OwnedSurfaceBuffer {
+    fn byte_len(&self) -> usize {
+        match self {
+            Self::Rgba8 { rgba8, .. } => rgba8.len(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -366,38 +387,85 @@ struct PreparedColorCache {
     key: Option<PreparedColorKey>,
     primary: Option<OwnedSurfaceBuffer>,
     secondary: Option<OwnedSurfaceBuffer>,
+    primary_on_demand: bool,
+    secondary_on_demand: bool,
 }
 
-fn working_linear_rec709_color(source: &ColorInfo) -> ColorInfo {
-    let mut working = source.clone();
-    working.primaries = ColorPrimaries::Bt709;
-    working.transfer = TransferFunction::Linear;
-    working.icc_profile = None;
-    working.icc_description = None;
-    working
+impl PreparedColorCache {
+    fn byte_len(&self) -> usize {
+        self.primary
+            .as_ref()
+            .map_or(0, OwnedSurfaceBuffer::byte_len)
+            + self
+                .secondary
+                .as_ref()
+                .map_or(0, OwnedSurfaceBuffer::byte_len)
+    }
+
+    fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn evict_image(&mut self, id: u64) {
+        let Some(key) = &self.key else {
+            return;
+        };
+        if key.primary_id == id {
+            self.primary = None;
+            self.primary_on_demand = false;
+        }
+        if key.secondary_id == Some(id) {
+            self.secondary = None;
+            self.secondary_on_demand = false;
+        }
+        if self.primary.is_none()
+            && self.secondary.is_none()
+            && !self.primary_on_demand
+            && !self.secondary_on_demand
+        {
+            self.key = None;
+        }
+    }
 }
 
-/// Build one owned transformed buffer for a frame key. Returns None when the raw decoded pixels
-/// can be borrowed zero-copy (Off, plain/recognized-sRGB Srgb, or already-Rec.709 Off paths).
-fn prepare_owned_surface(
+enum PreparedSurfaceOutcome {
+    ZeroCopy,
+    Owned(OwnedSurfaceBuffer),
+    OnDemandSrgbTile,
+}
+
+/// Prepare one image for the working linear-Rec.709 / sRGB space.
+///
+/// - `Rgba16F` is ALWAYS zero-copy (`M_prep = 0`): wide primaries apply on GPU via `gamut_matrix`.
+/// - `Rgba8` converts non-sRGB sources to `sRGB` working space once when within `budget_bytes`;
+///   Monitor ICC is applied afterward on GPU via the 33³ 3D LUT so sRGB `Rgba8` stays zero-copy
+///   even in Monitor mode. Oversized or allocation-failed `Rgba8` falls back to per-tile ICC.
+fn prepare_owned_surface_with_budget(
     image: &DecodedImage,
     effects: &SurfaceRenderEffects,
-) -> Option<OwnedSurfaceBuffer> {
+    budget_bytes: usize,
+) -> PreparedSurfaceOutcome {
     let mode = effects.color_management_mode;
     match &image.pixels {
         PixelBuffer::Rgba8(bytes) => {
             if mode == ColorManagementMode::Off
-                || (mode == ColorManagementMode::Srgb
-                    && rv_image::color::is_srgb_unchanged_color(&image.color))
+                || rv_image::color::is_srgb_unchanged_color(&image.color)
             {
-                return None;
+                return PreparedSurfaceOutcome::ZeroCopy;
             }
-            let mut managed = bytes.clone();
+            if bytes.len() > budget_bytes {
+                return PreparedSurfaceOutcome::OnDemandSrgbTile;
+            }
+            let mut managed = Vec::new();
+            if managed.try_reserve_exact(bytes.len()).is_err() {
+                return PreparedSurfaceOutcome::OnDemandSrgbTile;
+            }
+            managed.extend_from_slice(bytes);
             let report = rv_image::color::apply_color_management_rgba8(
                 &mut managed,
                 &image.color,
-                mode,
-                effects.monitor_icc.as_deref(),
+                ColorManagementMode::Srgb,
+                None,
             );
             if matches!(
                 report.outcome,
@@ -405,36 +473,35 @@ fn prepare_owned_surface(
                     | rv_image::color::ColorTransformOutcome::BypassedOff
                     | rv_image::color::ColorTransformOutcome::FallbackSrgb
             ) {
-                return None;
+                return PreparedSurfaceOutcome::ZeroCopy;
             }
-            Some(OwnedSurfaceBuffer::Rgba8 {
+            PreparedSurfaceOutcome::Owned(OwnedSurfaceBuffer::Rgba8 {
                 width: image.width,
                 height: image.height,
                 rgba8: managed,
                 color: image.color.clone(),
             })
         }
-        PixelBuffer::Rgba16F(words) => {
-            // Off bypasses color management entirely (raw linear source primaries, no matrix).
-            if mode == ColorManagementMode::Off {
-                return None;
-            }
-            // Srgb and Monitor both need the linear Rec.709 working space before the WGSL
-            // pipeline; Monitor additionally transforms the tone-mapped SDR output below.
-            let converted = rv_image::color::convert_linear_rgba16f_to_rec709(words, &image.color)?;
-            Some(OwnedSurfaceBuffer::Rgba16F {
-                width: image.width,
-                height: image.height,
-                rgba16f: converted,
-                color: working_linear_rec709_color(&image.color),
-            })
-        }
+        PixelBuffer::Rgba16F(_) => PreparedSurfaceOutcome::ZeroCopy,
+    }
+}
+
+#[cfg(test)]
+fn prepare_owned_surface(
+    image: &DecodedImage,
+    effects: &SurfaceRenderEffects,
+) -> Option<OwnedSurfaceBuffer> {
+    match prepare_owned_surface_with_budget(image, effects, MAX_PREPARED_COLOR_CACHE_BYTES) {
+        PreparedSurfaceOutcome::Owned(buf) => Some(buf),
+        PreparedSurfaceOutcome::ZeroCopy | PreparedSurfaceOutcome::OnDemandSrgbTile => None,
     }
 }
 
 fn cached_tile_source<'a>(
     image: &'a DecodedImage,
     owned: Option<&'a OwnedSurfaceBuffer>,
+    on_demand_srgb: bool,
+    mode: ColorManagementMode,
 ) -> SurfaceTileSource<'a> {
     if let Some(owned) = owned {
         return match owned {
@@ -449,111 +516,35 @@ fn cached_tile_source<'a>(
                 rgba8,
                 color: color.clone(),
             },
-            OwnedSurfaceBuffer::Rgba16F {
-                width,
-                height,
-                rgba16f,
-                color,
-            } => SurfaceTileSource::OwnedRgba16F {
-                width: *width,
-                height: *height,
-                rgba16f,
-                color: color.clone(),
-            },
         };
     }
     match &image.pixels {
-        PixelBuffer::Rgba8(bytes) => SurfaceTileSource::Rgba8(BorrowedRgbaTileSource {
-            width: image.width,
-            height: image.height,
-            rgba8: bytes,
-            color: image.color.clone(),
-        }),
-        PixelBuffer::Rgba16F(words) => SurfaceTileSource::Rgba16F(BorrowedRgba16FTileSource {
-            width: image.width,
-            height: image.height,
-            rgba16f: words,
-            color: image.color.clone(),
-        }),
-    }
-}
-
-/// Displayed region of one Rgba16F page in viewport pixels, clipped to its slot and the frame.
-fn monitor_page_region(
-    page: &PageLayer<'_>,
-    frame_w: u32,
-    frame_h: u32,
-) -> Option<(u32, u32, u32, u32)> {
-    let (disp_w, disp_h) = page
-        .transform
-        .size_after(page.image_width, page.image_height);
-    let rect = page.target_rect;
-    let x0 = (rect.x + page.offset_x).max(rect.x).max(0.0).floor();
-    let y0 = (rect.y + page.offset_y).max(rect.y).max(0.0).floor();
-    let x1 = (rect.x + page.offset_x + disp_w as f32 * page.zoom)
-        .min(rect.x + rect.width)
-        .min(frame_w as f32)
-        .ceil();
-    let y1 = (rect.y + page.offset_y + disp_h as f32 * page.zoom)
-        .min(rect.y + rect.height)
-        .min(frame_h as f32)
-        .ceil();
-    if x1 <= x0 || y1 <= y0 {
-        return None;
-    }
-    let left = x0.max(0.0) as u32;
-    let top = y0.max(0.0) as u32;
-    let right = (x1.max(0.0) as u32).min(frame_w);
-    let bottom = (y1.max(0.0) as u32).min(frame_h);
-    (right > left && bottom > top).then_some((left, top, right - left, bottom - top))
-}
-
-/// Monitor mode for Rgba16F: apply the monitor ICC to the already tone-mapped sRGB SDR output.
-/// Only displayed Rgba16F page regions are transformed; checkerboard/transparency within those
-/// regions is treated as part of the SDR surface (documented reduced scope for alpha overlays).
-fn transform_monitor_region(
-    bgra8: &mut [u8],
-    frame_w: u32,
-    region: (u32, u32, u32, u32),
-    monitor_icc: &[u8],
-) {
-    let (x, y, w, h) = region;
-    let row_bytes = (w as usize).saturating_mul(4);
-    let mut rgba = Vec::with_capacity(row_bytes.saturating_mul(h as usize));
-    for row in y..y + h {
-        let start = ((row as usize) * (frame_w as usize) + x as usize) * 4;
-        let Some(slice) = bgra8.get(start..start + row_bytes) else {
-            return;
-        };
-        for px in slice.as_chunks::<4>().0 {
-            rgba.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
+        PixelBuffer::Rgba8(bytes) => {
+            let src = BorrowedRgbaTileSource {
+                width: image.width,
+                height: image.height,
+                rgba8: bytes,
+                color: image.color.clone(),
+            };
+            if on_demand_srgb {
+                SurfaceTileSource::Rgba8OnDemandSrgb(src)
+            } else {
+                SurfaceTileSource::Rgba8(src)
+            }
         }
-    }
-    let report = rv_image::color::apply_color_management_rgba8(
-        &mut rgba,
-        &ColorInfo::srgb(),
-        ColorManagementMode::Monitor,
-        Some(monitor_icc),
-    );
-    if report.outcome != rv_image::color::ColorTransformOutcome::ConvertedMonitor {
-        return;
-    }
-    for (row_offset, row) in (y..y + h).enumerate() {
-        let start = ((row as usize) * (frame_w as usize) + x as usize) * 4;
-        let Some(dst) = bgra8.get_mut(start..start + row_bytes) else {
-            return;
-        };
-        let src = &rgba[row_offset * row_bytes..(row_offset + 1) * row_bytes];
-        for (target, pixel) in dst
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(src.as_chunks::<4>().0.iter())
-        {
-            target[0] = pixel[2];
-            target[1] = pixel[1];
-            target[2] = pixel[0];
-            target[3] = pixel[3];
+        PixelBuffer::Rgba16F(words) => {
+            let gamut_matrix = if mode == ColorManagementMode::Off {
+                None
+            } else {
+                rv_image::color::primaries_to_rec709_matrix(image.color.primaries)
+            };
+            SurfaceTileSource::Rgba16F(BorrowedRgba16FTileSource {
+                width: image.width,
+                height: image.height,
+                rgba16f: words,
+                color: image.color.clone(),
+                gamut_matrix,
+            })
         }
     }
 }
@@ -565,12 +556,27 @@ pub(crate) struct WgpuSurfaceProvider {
     uploaded_primary_source: Option<(u64, SourceIdentity)>,
     uploaded_secondary_source: Option<(u64, SourceIdentity)>,
     color_prep: PreparedColorCache,
+    color_prep_budget_bytes: usize,
+    monitor_lut_cache: Option<(Arc<[u8]>, u64)>,
+    next_lut_id: u64,
+    main_hwnd: Arc<AtomicIsize>,
+    hdr_controller: NativeHdrController,
     #[cfg(test)]
     color_prep_builds: u64,
+    #[cfg(test)]
+    monitor_lut_builds: u64,
 }
 
 impl WgpuSurfaceProvider {
+    #[cfg(test)]
     pub(crate) fn new(session: ViewportRenderSession) -> Self {
+        Self::with_main_hwnd(session, Arc::new(AtomicIsize::new(0)))
+    }
+
+    pub(crate) fn with_main_hwnd(
+        session: ViewportRenderSession,
+        main_hwnd: Arc<AtomicIsize>,
+    ) -> Self {
         Self {
             session,
             uploaded_color_identity: None,
@@ -578,107 +584,94 @@ impl WgpuSurfaceProvider {
             uploaded_primary_source: None,
             uploaded_secondary_source: None,
             color_prep: PreparedColorCache::default(),
+            color_prep_budget_bytes: MAX_PREPARED_COLOR_CACHE_BYTES,
+            monitor_lut_cache: None,
+            next_lut_id: 1,
+            main_hwnd,
+            hdr_controller: NativeHdrController::new(),
             #[cfg(test)]
             color_prep_builds: 0,
+            #[cfg(test)]
+            monitor_lut_builds: 0,
         }
     }
-}
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct DualSlotPlacement {
-    pub(crate) zoom: f32,
-    pub(crate) offset_x: f32,
-    pub(crate) offset_y: f32,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct DualSpreadLayout {
-    pub(crate) zoom_multiplier: f32,
-    pub(crate) primary: DualSlotPlacement,
-    pub(crate) secondary: Option<DualSlotPlacement>,
-}
-
-fn fit_page_into_slot(
-    disp_w: u32,
-    disp_h: u32,
-    rect: ViewportRect,
-    zoom_multiplier: f32,
-    pan_delta_x: f32,
-    pan_delta_y: f32,
-) -> DualSlotPlacement {
-    let iw = disp_w.max(1) as f32;
-    let ih = disp_h.max(1) as f32;
-    let slot_fit = (rect.width / iw).min(rect.height / ih).max(1e-4);
-    let page_zoom = slot_fit * zoom_multiplier.max(0.05);
-    let offset_x = (rect.width - iw * page_zoom) * 0.5 + pan_delta_x;
-    let offset_y = (rect.height - ih * page_zoom) * 0.5 + pan_delta_y;
-    DualSlotPlacement {
-        zoom: page_zoom,
-        offset_x,
-        offset_y,
+    #[cfg(test)]
+    pub(crate) fn color_prep_byte_len(&self) -> usize {
+        self.color_prep.byte_len()
     }
-}
 
-pub(crate) struct DualSpreadParams {
-    pub(crate) phys_width: u32,
-    pub(crate) phys_height: u32,
-    pub(crate) primary_dims: (u32, u32),
-    pub(crate) secondary_dims: Option<(u32, u32)>,
-    pub(crate) primary_rect: ViewportRect,
-    pub(crate) secondary_rect: Option<ViewportRect>,
-    pub(crate) req_zoom: f32,
-    pub(crate) req_pan_x: f32,
-    pub(crate) req_pan_y: f32,
-}
+    #[cfg(test)]
+    pub(crate) fn set_color_prep_budget_bytes(&mut self, budget_bytes: usize) {
+        self.color_prep_budget_bytes = budget_bytes;
+    }
 
-pub(crate) fn compute_dual_spread_layout(params: DualSpreadParams) -> DualSpreadLayout {
-    let (pw, ph) = params.primary_dims;
-    let (sw, sh) = params.secondary_dims.unwrap_or((0, 0));
-    let spread_w = pw.saturating_add(sw).max(1) as f32;
-    let spread_h = ph.max(sh).max(1) as f32;
-    let spread_fit = (params.phys_width as f32 / spread_w)
-        .min(params.phys_height as f32 / spread_h)
-        .max(1e-4);
-    let zoom_multiplier = (params.req_zoom / spread_fit).max(0.05);
-
-    let centered_x = (params.phys_width as f32 - spread_w * params.req_zoom) * 0.5;
-    let centered_y = (params.phys_height as f32 - spread_h * params.req_zoom) * 0.5;
-    let pan_delta_x = params.req_pan_x - centered_x;
-    let pan_delta_y = params.req_pan_y - centered_y;
-
-    let primary = fit_page_into_slot(
-        pw,
-        ph,
-        params.primary_rect,
-        zoom_multiplier,
-        pan_delta_x,
-        pan_delta_y,
-    );
-    let secondary = match (params.secondary_rect, params.secondary_dims) {
-        (Some(rect), Some((sec_w, sec_h))) => Some(fit_page_into_slot(
-            sec_w,
-            sec_h,
-            rect,
-            zoom_multiplier,
-            pan_delta_x,
-            pan_delta_y,
-        )),
-        _ => None,
-    };
-
-    DualSpreadLayout {
-        zoom_multiplier,
-        primary,
-        secondary,
+    fn ensure_monitor_lut(&mut self, effects: &SurfaceRenderEffects) -> bool {
+        if effects.color_management_mode != ColorManagementMode::Monitor {
+            return false;
+        }
+        let Some(monitor_icc) = effects.monitor_icc.as_ref() else {
+            return false;
+        };
+        if let Some((cached_icc, _)) = self.monitor_lut_cache.as_ref()
+            && (Arc::ptr_eq(cached_icc, monitor_icc) || cached_icc.as_ref() == monitor_icc.as_ref())
+        {
+            return true;
+        }
+        let words = match rv_image::color::bake_srgb_to_monitor_lut_3d_rgba16f(
+            monitor_icc,
+            MONITOR_LUT_3D_SIZE,
+        ) {
+            Ok(words) => words,
+            Err(err) => {
+                log::warn!("failed to bake monitor 3D LUT, falling back to sRGB: {err}");
+                self.monitor_lut_cache = None;
+                let _ = self.session.set_monitor_lut_3d(None);
+                return false;
+            }
+        };
+        let lut_id = self.next_lut_id;
+        self.next_lut_id = self.next_lut_id.wrapping_add(1).max(1);
+        let lut = match ColorLut3D::new(lut_id, MONITOR_LUT_3D_SIZE, Arc::from(words)) {
+            Ok(lut) => lut,
+            Err(err) => {
+                log::warn!(
+                    "failed to construct monitor 3D LUT descriptor, falling back to sRGB: {err}"
+                );
+                self.monitor_lut_cache = None;
+                let _ = self.session.set_monitor_lut_3d(None);
+                return false;
+            }
+        };
+        if let Err(err) = self.session.set_monitor_lut_3d(Some(lut)) {
+            log::warn!("failed to upload monitor 3D LUT, falling back to sRGB: {err}");
+            self.monitor_lut_cache = None;
+            return false;
+        }
+        self.monitor_lut_cache = Some((Arc::clone(monitor_icc), lut_id));
+        #[cfg(test)]
+        {
+            self.monitor_lut_builds += 1;
+        }
+        true
     }
 }
 
 impl WgpuSurfaceProvider {
-    fn render_surface_inner(
+    fn prepare_color_and_lut(
         &mut self,
         req: &SurfaceRenderRequest<'_>,
-        effects: SurfaceRenderEffects,
-    ) -> Result<SurfaceFrame, ImageError> {
+        effects: &SurfaceRenderEffects,
+    ) -> bool {
+        self.prepare_color_and_lut_inner(req, effects, true)
+    }
+
+    fn prepare_color_and_lut_inner(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: &SurfaceRenderEffects,
+        bake_monitor_lut: bool,
+    ) -> bool {
         let color_identity = (effects.color_management_mode, effects.monitor_icc.clone());
         if self
             .uploaded_color_identity
@@ -720,20 +713,67 @@ impl WgpuSurfaceProvider {
         } else {
             self.uploaded_secondary_source = None;
         }
-        let prep_key = PreparedColorKey::new(req, &effects);
+        let prep_key = PreparedColorKey::new(req, effects);
         if self.color_prep.key.as_ref() != Some(&prep_key) {
-            self.color_prep = PreparedColorCache {
+            let mut next_cache = PreparedColorCache {
                 key: Some(prep_key),
-                primary: prepare_owned_surface(req.primary, &effects),
-                secondary: req
-                    .secondary
-                    .and_then(|(_, image)| prepare_owned_surface(image, &effects)),
+                ..PreparedColorCache::default()
             };
+            match prepare_owned_surface_with_budget(
+                req.primary,
+                effects,
+                self.color_prep_budget_bytes,
+            ) {
+                PreparedSurfaceOutcome::ZeroCopy => {}
+                PreparedSurfaceOutcome::Owned(buf) => next_cache.primary = Some(buf),
+                PreparedSurfaceOutcome::OnDemandSrgbTile => next_cache.primary_on_demand = true,
+            }
+            if let Some((_, image)) = req.secondary {
+                let remaining = self
+                    .color_prep_budget_bytes
+                    .saturating_sub(next_cache.byte_len());
+                match prepare_owned_surface_with_budget(image, effects, remaining) {
+                    PreparedSurfaceOutcome::ZeroCopy => {}
+                    PreparedSurfaceOutcome::Owned(buf) => next_cache.secondary = Some(buf),
+                    PreparedSurfaceOutcome::OnDemandSrgbTile => {
+                        next_cache.secondary_on_demand = true;
+                    }
+                }
+            }
+            self.color_prep = next_cache;
             #[cfg(test)]
             {
                 self.color_prep_builds += 1;
             }
         }
+        if bake_monitor_lut {
+            self.ensure_monitor_lut(effects)
+        } else {
+            false
+        }
+    }
+
+    fn build_render_effects(
+        effects: &SurfaceRenderEffects,
+        apply_monitor_lut: bool,
+    ) -> RenderEffects {
+        RenderEffects {
+            image_filter: effects.image_filter,
+            adjustments: effects.adjustments,
+            tone_map_operator: effects.tone_map_operator,
+            apply_monitor_lut,
+            transparency_bg_mode: effects.transparency_bg_mode,
+            channel_view: effects.channel_view,
+            ..RenderEffects::default()
+        }
+    }
+
+    fn render_surface_inner(
+        &mut self,
+        req: &SurfaceRenderRequest<'_>,
+        effects: SurfaceRenderEffects,
+    ) -> Result<SurfaceFrame, ImageError> {
+        let apply_monitor_lut = self.prepare_color_and_lut(req, &effects);
         let rects = split_dual_page_rects_for_pages(
             req.phys_width,
             req.phys_height,
@@ -741,95 +781,27 @@ impl WgpuSurfaceProvider {
             req.reading_mode,
             req.secondary.is_some(),
         );
-        // Color prep is cached by (primary+secondary load/source identities, mode, monitor ICC)
-        // and kept alive here so tile reads borrow it across pan/zoom frames without rebuilding.
-        let primary_src = cached_tile_source(req.primary, self.color_prep.primary.as_ref());
+        let primary_src = cached_tile_source(
+            req.primary,
+            self.color_prep.primary.as_ref(),
+            self.color_prep.primary_on_demand,
+            effects.color_management_mode,
+        );
         let secondary_src = req.secondary.map(|(sec_id, sec_img)| {
             (
                 sec_id,
                 sec_img,
-                cached_tile_source(sec_img, self.color_prep.secondary.as_ref()),
+                cached_tile_source(
+                    sec_img,
+                    self.color_prep.secondary.as_ref(),
+                    self.color_prep.secondary_on_demand,
+                    effects.color_management_mode,
+                ),
             )
         });
-
-        let mut pages = Vec::with_capacity(2);
-        if req.reading_mode == ReadingMode::Single {
-            pages.push(PageLayer {
-                image_id: req.primary_id.get(),
-                image_width: req.primary.width,
-                image_height: req.primary.height,
-                target_rect: rects.primary,
-                zoom: req.zoom,
-                offset_x: req.pan_x,
-                offset_y: req.pan_y,
-                transform: req.transform,
-                source: &primary_src,
-            });
-        } else {
-            let primary_dims = req
-                .transform
-                .size_after(req.primary.width, req.primary.height);
-            let secondary_dims = secondary_src
-                .as_ref()
-                .map(|(_, simg, _)| req.transform.size_after(simg.width, simg.height));
-            let layout = compute_dual_spread_layout(DualSpreadParams {
-                phys_width: req.phys_width,
-                phys_height: req.phys_height,
-                primary_dims,
-                secondary_dims,
-                primary_rect: rects.primary,
-                secondary_rect: rects.secondary,
-                req_zoom: req.zoom,
-                req_pan_x: req.pan_x,
-                req_pan_y: req.pan_y,
-            });
-            pages.push(PageLayer {
-                image_id: req.primary_id.get(),
-                image_width: req.primary.width,
-                image_height: req.primary.height,
-                target_rect: rects.primary,
-                zoom: layout.primary.zoom,
-                offset_x: layout.primary.offset_x,
-                offset_y: layout.primary.offset_y,
-                transform: req.transform,
-                source: &primary_src,
-            });
-            if let (Some(sec_rect), Some((sec_id, sec_img, sec_src)), Some(sec_place)) =
-                (rects.secondary, secondary_src.as_ref(), layout.secondary)
-            {
-                pages.push(PageLayer {
-                    image_id: sec_id.get(),
-                    image_width: sec_img.width,
-                    image_height: sec_img.height,
-                    target_rect: sec_rect,
-                    zoom: sec_place.zoom,
-                    offset_x: sec_place.offset_x,
-                    offset_y: sec_place.offset_y,
-                    transform: req.transform,
-                    source: sec_src,
-                });
-            }
-        }
-
-        let render_effects = RenderEffects {
-            image_filter: effects.image_filter,
-            adjustments: effects.adjustments,
-            tone_map_operator: effects.tone_map_operator,
-            ..RenderEffects::default()
-        };
-        let monitor_regions: Vec<(u32, u32, u32, u32)> = if effects.color_management_mode
-            == ColorManagementMode::Monitor
-            && effects.monitor_icc.is_some()
-        {
-            pages
-                .iter()
-                .filter(|page| page.source.pixel_format() == TilePixelFormat::Rgba16Float)
-                .filter_map(|page| monitor_page_region(page, req.phys_width, req.phys_height))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        let mut frame = self.session.render_frame_with_effects(
+        let pages = build_page_layers(req, rects, &primary_src, secondary_src.as_ref());
+        let render_effects = Self::build_render_effects(&effects, apply_monitor_lut);
+        let frame = self.session.render_frame_with_effects(
             &RenderScene {
                 viewport_width: req.phys_width,
                 viewport_height: req.phys_height,
@@ -842,12 +814,6 @@ impl WgpuSurfaceProvider {
             },
             &render_effects,
         )?;
-        if let Some(monitor_icc) = effects.monitor_icc.as_deref() {
-            for region in monitor_regions {
-                transform_monitor_region(&mut frame.bgra8, frame.width, region, monitor_icc);
-            }
-        }
-
         Ok(SurfaceFrame {
             width: frame.width,
             height: frame.height,
@@ -873,11 +839,94 @@ impl ViewportSurfaceProvider for WgpuSurfaceProvider {
     }
 
     fn evict_image(&mut self, id: LoadId) {
+        self.color_prep.evict_image(id.get());
+        self.touched_image_ids.remove(&id.get());
         let _ = self.session.evict_image(id.get());
     }
 
     fn release_offscreen_target(&mut self) {
+        self.color_prep.clear();
         self.session.release_offscreen_target();
+    }
+
+    fn hdr_display_capabilities(&self) -> HdrDisplayCapabilities {
+        self.hdr_controller.hdr_display_capabilities()
+    }
+
+    fn sync_native_hdr_state(&mut self, hdr_req: NativeHdrSyncRequest<'_>) -> ActiveHdrPipeline {
+        let req = hdr_req.scene;
+        let image_is_hdr =
+            req.primary.color.is_hdr || req.secondary.is_some_and(|(_, img)| img.color.is_hdr);
+        let main_hwnd = self.main_hwnd.load(Ordering::Acquire);
+        if !self.hdr_controller.should_attempt_native_hdr(
+            main_hwnd,
+            hdr_req.window_visible,
+            true,
+            image_is_hdr,
+            hdr_req.hdr_output_mode,
+        ) {
+            self.hdr_controller
+                .probe_surface_caps(&mut self.session, main_hwnd);
+            return ActiveHdrPipeline::SdrSrgb;
+        }
+        // Native HDR never samples the SDR monitor 3D LUT; skip baking it here.
+        let _ = self.prepare_color_and_lut_inner(req, hdr_req.effects, false);
+        let rects = split_dual_page_rects_for_pages(
+            req.phys_width,
+            req.phys_height,
+            8,
+            req.reading_mode,
+            req.secondary.is_some(),
+        );
+        let primary_src = cached_tile_source(
+            req.primary,
+            self.color_prep.primary.as_ref(),
+            self.color_prep.primary_on_demand,
+            hdr_req.effects.color_management_mode,
+        );
+        let secondary_src = req.secondary.map(|(sec_id, sec_img)| {
+            (
+                sec_id,
+                sec_img,
+                cached_tile_source(
+                    sec_img,
+                    self.color_prep.secondary.as_ref(),
+                    self.color_prep.secondary_on_demand,
+                    hdr_req.effects.color_management_mode,
+                ),
+            )
+        });
+        let pages = build_page_layers(req, rects, &primary_src, secondary_src.as_ref());
+        let scene = RenderScene {
+            viewport_width: req.phys_width,
+            viewport_height: req.phys_height,
+            filter: req.filter,
+            is_interacting: req.is_interacting,
+            checkerboard: req.checkerboard,
+            checkerboard_size_px: 8.0,
+            clear_color: rv_ui::theme::rgb_u32_to_rgba_f32(req.canvas_bg),
+            pages: &pages,
+        };
+        let render_effects = Self::build_render_effects(hdr_req.effects, false);
+        let fingerprint = layout::hdr_present_fingerprint(req, hdr_req.effects);
+        self.hdr_controller.sync_and_render(
+            &mut self.session,
+            NativeHdrFrameParams {
+                main_hwnd,
+                window_visible: hdr_req.window_visible,
+                image_is_hdr,
+                hdr_output_mode: hdr_req.hdr_output_mode,
+                hdr_peak_nits_override: hdr_req.hdr_peak_nits_override,
+                hdr_sdr_white_nits_override: hdr_req.hdr_sdr_white_nits_override,
+                scene: &scene,
+                effects: render_effects,
+            },
+            fingerprint,
+        )
+    }
+
+    fn hide_native_hdr_underlay(&mut self) {
+        self.hdr_controller.hide();
     }
 }
 
@@ -886,6 +935,7 @@ pub(crate) type GpuInitCell = Arc<OnceLock<Result<Arc<WgpuGpuContext>, String>>>
 pub(crate) fn make_surface_poller(
     gpu_cell: GpuInitCell,
     gpu_budget_bytes: usize,
+    main_hwnd: Arc<AtomicIsize>,
 ) -> SurfaceProviderPoller {
     Box::new(move || {
         let result = gpu_cell.get()?;
@@ -900,7 +950,10 @@ pub(crate) fn make_surface_poller(
                 );
                 let backend_name = gpu.adapter_info().backend.clone();
                 Some(Ok(SurfaceProviderInit {
-                    provider: Box::new(WgpuSurfaceProvider::new(session)),
+                    provider: Box::new(WgpuSurfaceProvider::with_main_hwnd(
+                        session,
+                        Arc::clone(&main_hwnd),
+                    )),
                     backend_name,
                 }))
             }

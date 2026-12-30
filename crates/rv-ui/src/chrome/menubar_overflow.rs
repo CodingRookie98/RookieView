@@ -6,9 +6,9 @@ use gpui::{AnyElement, Context, div, prelude::*, px, rgb};
 use rv_core::{Command, ViewSnapshot};
 
 use super::context_menu::clamp_menu_position;
-use super::menubar::{MENUBAR_HEIGHT, visible_menu_items};
+use super::menubar::{MENUBAR_HEIGHT, panel_hdr, visible_menu_items};
 use super::titlebar::TITLEBAR_HEIGHT;
-use super::{ChromeFrameParams, overflow_button_base, panel_image, panel_zoom, stop_mouse_down};
+use super::{ChromeFrameParams, overflow_button_base, panel_zoom, stop_mouse_down};
 use crate::i18n::Translator;
 use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
@@ -164,7 +164,7 @@ fn overflow_spec(
         (id, tr.t(key), active, dot, UiAction::ToggleTopPanel(kind))
     };
     let z_dot = panel_zoom::zoom_lock_indicator_visible(snap.effects.zoom_lock);
-    let i_dot = panel_image::image_adjustments_indicator_visible(snap.effects.adjustments);
+    let i_dot = !snap.effects.is_identity();
     match item {
         M::Bookmarks => panel(
             "rv-menu-ov-bookmarks",
@@ -190,17 +190,20 @@ fn overflow_spec(
             false,
             false,
         ),
-        M::HdrToggle => (
-            "rv-menu-ov-hdr",
-            tr.t(if ui.hdr_preview_checked {
-                "menu-hdr-checked"
-            } else {
-                "menu-hdr-unchecked"
-            }),
-            ui.hdr_preview_checked,
-            false,
-            UiAction::ToggleHdrPreview,
-        ),
+        M::HdrToggle => {
+            let active =
+                panel_hdr::hdr_button_is_active(&ui.hdr_display_caps, snap.config.hdr_output_mode)
+                    || ui.active_top_panel == Some(P::Hdr);
+            let label =
+                panel_hdr::hdr_menu_label(&ui.hdr_display_caps, snap.config.hdr_output_mode, tr);
+            (
+                "rv-menu-ov-hdr",
+                label,
+                active,
+                false,
+                UiAction::ToggleTopPanel(P::Hdr),
+            )
+        }
         M::Pin => (
             "rv-menu-ov-pin",
             tr.t("menu-pin"),

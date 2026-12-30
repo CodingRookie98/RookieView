@@ -12,6 +12,8 @@ pub use super::menubar_overflow::{
 };
 use super::panel_image;
 use super::panel_zoom;
+#[path = "panel_hdr.rs"]
+pub(super) mod panel_hdr;
 use super::titlebar::TITLEBAR_HEIGHT;
 use super::{
     ChromeFrameParams, action_button, icon_action_button, stop_mouse_down, with_active_dot,
@@ -22,6 +24,7 @@ use crate::shell::ViewerShell;
 use crate::theme::ThemePalette;
 use crate::ui_actions::{ShellUiState, TopPanelKind, UiAction};
 use crate::widgets::checkbox::checkbox_row;
+pub use panel_hdr::hdr_button_is_active;
 
 pub(super) const MENUBAR_HEIGHT: f32 = 28.0;
 
@@ -127,17 +130,16 @@ pub(super) fn render_menubar(
         ));
     }
     if vis.hdr {
-        let hdr_label = if ui.hdr_preview_checked {
-            tr.t("menu-hdr-checked")
-        } else {
-            tr.t("menu-hdr-unchecked")
-        };
+        let hdr_active =
+            panel_hdr::hdr_button_is_active(&ui.hdr_display_caps, snap.config.hdr_output_mode);
+        let hdr_label =
+            panel_hdr::hdr_menu_label(&ui.hdr_display_caps, snap.config.hdr_output_mode, tr);
         right = right.child(action_button(
             "rv-menu-hdr",
             hdr_label,
-            ui.hdr_preview_checked,
+            ui.active_top_panel == Some(TopPanelKind::Hdr) || hdr_active,
             palette,
-            UiAction::ToggleHdrPreview,
+            UiAction::ToggleTopPanel(TopPanelKind::Hdr),
             cx,
         ));
     }
@@ -150,7 +152,8 @@ pub(super) fn render_menubar(
             UiAction::ToggleTopPanel(TopPanelKind::Image),
             cx,
         );
-        let show = panel_image::image_adjustments_indicator_visible(snap.effects.adjustments);
+        let show = panel_image::image_adjustments_indicator_visible(snap.effects.adjustments)
+            || !snap.effects.channel_view.is_rgb();
         right = right.child(with_active_dot(
             image_btn,
             "rv-menu-image-active-dot",
@@ -190,8 +193,7 @@ pub(super) fn render_menubar(
     }
     if !hidden.is_empty() {
         let show = (!vis.zoom && panel_zoom::zoom_lock_indicator_visible(snap.effects.zoom_lock))
-            || (!vis.image
-                && panel_image::image_adjustments_indicator_visible(snap.effects.adjustments))
+            || (!vis.image && !snap.effects.is_identity())
             || (!vis.slideshow && snap.playback.slideshow.active);
         let ov_btn = action_button(
             "rv-menu-overflow",
@@ -259,19 +261,41 @@ pub(super) fn render_menubar(
         .into_any_element()
 }
 
+/// Compute `(margin_right, panel_width, panel_max_height)` for top-bar dropdown panels so
+/// narrow viewports (e.g. 240px logical width at 150% DPI) never overflow left or clip vertically.
+pub fn top_panel_metrics(view_w: f32, view_h: f32, top_offset: f32) -> (f32, f32, f32) {
+    let safe_w = if view_w.is_finite() {
+        view_w.max(0.0)
+    } else {
+        1200.0
+    };
+    let safe_h = if view_h.is_finite() {
+        view_h.max(0.0)
+    } else {
+        800.0
+    };
+    let margin = if safe_w < 324.0 { 6.0 } else { 12.0 };
+    let panel_w = (safe_w - margin * 2.0).clamp(180.0, 300.0);
+    let panel_max_h = (safe_h - top_offset - 12.0).max(120.0);
+    (margin, panel_w, panel_max_h)
+}
+
 pub(super) fn render_active_top_panel(
     snap: &ViewSnapshot<'_>,
     ui: &ShellUiState,
-    tr: &Translator,
-    palette: &ThemePalette,
+    params: ChromeFrameParams<'_>,
     cx: &mut Context<ViewerShell>,
 ) -> Option<AnyElement> {
     let panel = ui.active_top_panel?;
+    let tr = params.translator;
+    let palette = params.palette;
     let top_offset = if snap.chrome.mini_title {
         TITLEBAR_HEIGHT + 4.0
     } else {
         TITLEBAR_HEIGHT + MENUBAR_HEIGHT + 4.0
     };
+    let (margin, panel_w, panel_max_h) =
+        top_panel_metrics(params.view_w, params.view_h, top_offset);
 
     let (title, body) = match panel {
         TopPanelKind::Bookmarks => (
@@ -285,6 +309,10 @@ pub(super) fn render_active_top_panel(
         TopPanelKind::Image => (
             tr.t("panel-title-image"),
             panel_image::render_image_panel(snap, tr, palette, cx),
+        ),
+        TopPanelKind::Hdr => (
+            tr.t("panel-title-hdr"),
+            panel_hdr::render_hdr_panel(snap, ui, tr, palette, cx),
         ),
         TopPanelKind::Zoom => (
             tr.t("panel-title-zoom"),
@@ -306,8 +334,10 @@ pub(super) fn render_active_top_panel(
             .occlude()
             .absolute()
             .top(px(top_offset))
-            .right(px(12.0))
-            .w(px(300.0))
+            .right(px(margin))
+            .w(px(panel_w))
+            .max_h(px(panel_max_h))
+            .overflow_hidden()
             .p_3()
             .rounded_lg()
             .bg(rgb(palette.surface_bg))
@@ -323,6 +353,7 @@ pub(super) fn render_active_top_panel(
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(
                 div()
+                    .flex_shrink_0()
                     .flex()
                     .items_center()
                     .justify_between()
@@ -340,7 +371,18 @@ pub(super) fn render_active_top_panel(
                         cx,
                     )),
             )
-            .child(body)
+            .child(
+                div()
+                    .id("rv-top-panel-scroll")
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .pr_1()
+                    .child(body),
+            )
             .into_any_element(),
     )
 }

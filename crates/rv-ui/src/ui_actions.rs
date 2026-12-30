@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use rv_core::{Command, LoadState, UpdateInfo, UpdateNotes, ViewSnapshot};
+use rv_core::{Command, HdrDisplayCapabilities, LoadState, UpdateInfo, UpdateNotes, ViewSnapshot};
 
 use crate::delete_flow::DeleteDialog;
 use crate::dialogs::group_labels::PairedIndex;
@@ -19,6 +19,7 @@ pub enum TopPanelKind {
     Bookmarks,
     GroupSort,
     Zoom,
+    Hdr,
     Image,
     Slideshow,
     CopyToFolder,
@@ -73,6 +74,8 @@ pub struct ShellUiState {
     pub toast_message: Option<String>,
     pub toast_generation: u64,
     pub hdr_preview_checked: bool,
+    /// Latest read-only monitor HDR capability snapshot reported by the presenter.
+    pub hdr_display_caps: HdrDisplayCapabilities,
     /// Whether the responsive top-menubar overflow (`...`) dropdown is open.
     pub menu_overflow_open: bool,
     /// Whether the responsive bottom hover-bar overflow (`...`) popover is open.

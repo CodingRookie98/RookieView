@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::effects::{ImageAdjustments, ZoomLockState};
+use crate::effects::{ColorChannelView, ImageAdjustments, ZoomLockState};
 use crate::metadata::ImageMetadata;
 use crate::reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
 use crate::settings::AppConfig;
@@ -170,8 +170,17 @@ pub struct PlaybackSnapshot<'a> {
 pub struct EffectsSnapshot {
     /// Session-only image color adjustments (persist across page flips, reset by command).
     pub adjustments: ImageAdjustments,
+    /// Session-only isolated color-channel view (persists across page flips, never persisted).
+    pub channel_view: ColorChannelView,
     /// Zoom and scroll lock toggles applied when navigating to another image.
     pub zoom_lock: ZoomLockState,
+}
+
+impl EffectsSnapshot {
+    /// Return `true` when session visual adjustments and channel view are all at identity.
+    pub fn is_identity(&self) -> bool {
+        self.adjustments.is_identity() && self.channel_view.is_rgb()
+    }
 }
 
 /// Borrowed read-only projection of [`crate::ViewerSession`] state for UI rendering.

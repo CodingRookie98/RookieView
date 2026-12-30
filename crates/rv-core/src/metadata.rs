@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use crate::FormatKind;
+use crate::color::GainMapInfo;
 
 /// Structured file and EXIF metadata extracted independently of pixel decoding.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -45,6 +46,8 @@ pub struct ImageMetadata {
     pub pixel_format: Option<String>,
     /// Raw EXIF orientation tag (`1`–`8`) before upright normalization.
     pub orientation: Option<u32>,
+    /// Read-only HDR Gain Map metadata summary (Ultra HDR XMP / ISO 21496-1), if detected.
+    pub gain_map: Option<GainMapInfo>,
 }
 
 /// Single composited RGBA8 frame yielded by an [`crate::AnimatedImageStream`].

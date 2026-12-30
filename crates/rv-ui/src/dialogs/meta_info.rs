@@ -4,8 +4,8 @@
 use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px, rgb};
 use rv_core::{
-    ColorInfo, ColorManagementMode, ColorPrimaries, ImageMetadata, LoadState, PixelBuffer,
-    TransferFunction, ViewSnapshot,
+    ColorInfo, ColorManagementMode, ColorPrimaries, GainMapInfo, GainMapStandard, ImageMetadata,
+    LoadState, PixelBuffer, TransferFunction, ViewSnapshot,
 };
 
 use super::modal_controls::{
@@ -185,6 +185,43 @@ pub fn format_meta_nits(value: u32, tr: &Translator) -> String {
     )
 }
 
+/// Localized read-only summary for a probed Ultra HDR / ISO 21496-1 Gain Map payload.
+pub fn format_meta_gain_map(info: &GainMapInfo, tr: &Translator) -> String {
+    let standard = tr.t(match info.standard {
+        GainMapStandard::Iso21496_1 => "meta-gain-map-std-iso",
+        GainMapStandard::UltraHdrXmp => "meta-gain-map-std-xmp",
+        GainMapStandard::Both => "meta-gain-map-std-both",
+    });
+    let channels = tr.t(if info.is_multichannel {
+        "meta-gain-map-ch-rgb"
+    } else {
+        "meta-gain-map-ch-mono"
+    });
+    let mut parts = vec![standard, channels];
+    if let Some(max_stops) = info.gain_map_max_stops
+        && max_stops.is_finite()
+    {
+        parts.push(tr.t_args(
+            "meta-gain-map-max-stops",
+            &[("stops", FluentValue::from(format!("{max_stops:.2}")))],
+        ));
+    }
+    if let (Some(cmin), Some(cmax)) = (info.hdr_capacity_min, info.hdr_capacity_max)
+        && cmin.is_finite()
+        && cmax.is_finite()
+    {
+        parts.push(tr.t_args(
+            "meta-gain-map-capacity",
+            &[
+                ("min", FluentValue::from(format!("{cmin:.2}"))),
+                ("max", FluentValue::from(format!("{cmax:.2}"))),
+            ],
+        ));
+    }
+    parts.push(tr.t("meta-gain-map-probe-only"));
+    parts.join(" · ")
+}
+
 /// Build the four grouped read-only sections for the current snapshot.
 pub fn build_meta_information(snap: &ViewSnapshot<'_>, tr: &Translator) -> Vec<MetaSection> {
     let fallback = missing(tr);
@@ -281,6 +318,15 @@ pub fn build_meta_information(snap: &ViewSnapshot<'_>, tr: &Translator) -> Vec<M
                 image_rows.push(row("meta-label-max-fall", format_meta_nits(max_fall, tr)));
             }
         }
+    }
+    if let Some(gain_map) = meta
+        .and_then(|m| m.gain_map)
+        .or_else(|| ready_image.and_then(|image| image.color.gain_map))
+    {
+        image_rows.push(row(
+            "meta-label-gain-map",
+            format_meta_gain_map(&gain_map, tr),
+        ));
     }
     image_rows.push(row(
         "meta-label-orientation",
@@ -516,6 +562,7 @@ pub(crate) fn render_meta_info_sections<C: DialogActionHost>(
     }
 
     let footer = div()
+        .flex_shrink_0()
         .flex()
         .flex_row()
         .flex_wrap()

@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-30
+
+Minor feature release delivering Windows native DX12 HDR output (`BL-028` ③, Route A `WS_POPUP` underlay preferring `scRGB` with `HDR10/PQ` fallback), the `HDR Settings` panel (`Alt+H`), GPU `33³` 3D monitor LUT (`BL-067`), `PreparedColorCache` memory governance (`BL-068`), 4-mode transparency backdrops, 5-mode RGBA channel inspection, read-only Ultra HDR / ISO 21496-1 Gain Map probing, and `v0.4.1` low-severity review cleanups (`F7`/`F8`/`F9`/`F11`). Release-prep status: prepared on `feat/v0.5.0-hdr-color` (2026-12-30); not yet merged to `main`, pushed, tagged or published. Zero added third-party crates (`Cargo.lock` only updates the six workspace crate versions; `windows-sys` enables `Win32_Devices_Display`).
+
+### Added
+
+- **Native Windows HDR presentation (`BL-028` ③, `7e6c986`, `8b75bfc`, `cbc5272`)**: Route A unowned `WS_POPUP` DX12 underlay (`NativeHdrPresenter` + `SetWindowSubclass` listener) with `scRGB (Rgba16Float / ExtendedSrgbLinear)` preferred and `HDR10/PQ (Rgb10a2Unorm / Bt2100Pq)` fallback, dynamic `Transparent`/`Opaque` main-window switching, `DisplayConfig` + `DXGIOutput6` peak/SDR-white telemetry (with lazy hidden underlay probing on HDR-enabled displays so `Detected Peak` reports live DXGI luminance even on SDR images), and `Backends::DX12` preference on Windows (falling back to `PRIMARY` only if DX12 fails).
+- **`HDR Settings` panel (`f9f0d09`, `8b75bfc`)**: dedicated `chrome/panel_hdr.rs` (`TopPanelKind::Hdr`, `Alt+H`, top bar, overflow menu, context menu) exposing read-only display/source HDR telemetry, persisted `HdrOutputMode` (`Off`/`Auto`/`On`), peak/SDR-white overrides with reset, `ToneMapOperator`, and session-only `Exposure EV`. Top-bar HDR active state highlights strictly when a native HDR pipeline is active.
+- **Transparency backdrops & RGBA channel views (`5d07c71`, `f9f0d09`, `2807486`)**: persisted 4-mode `TransparencyBgMode` (`Checkerboard`/`Black`/`White`/`ThemeBg`) and session-only 5-mode `ColorChannelView` (`Rgb`/`Red`/`Green`/`Blue`/`Alpha`); `Alpha` bypasses EOTF/adjustments/tone-map/OETF/3D LUT/backdrops; `Ctrl+C` and `Ctrl+Alt+S` follow the visible channel and backdrop via `compose_visible_cpu_with_bg`.
+- **Ultra HDR / ISO 21496-1 Gain Map prober (`34372bf`, `f9f0d09`)**: zero-new-dependency pure-Rust bounded parser for APP1 XMP `hdrgm:*`, APP2 MPF secondary entries, and APP2 ISO/TS 21496-1 payloads, displayed in the Meta Information modal when present. Full linear-light decoding and dynamic headroom compositing are deferred to `v0.6.0+` (`BL-084`).
+
+### Changed
+
+- **Version metadata**: workspace `Cargo.toml`, Windows installer `AppVersion`, embedded What's New notes (`release-notes/v0.5.0.json`) and release-manifest consistency check bumped from `0.4.1` to `0.5.0`; `Cargo.lock` only updates the six workspace crate versions.
+- **GPU 3D monitor LUT (`BL-067`, `5d07c71`, `5777546`)**: replaced interactive per-frame CPU `moxcms` region color transforms with a cached `33×33×33` `Rgba16Float` GPU 3D LUT (287 KiB), applied strictly after sRGB OETF to the foreground (never to backdrops or native HDR outputs).
+- **`PreparedColorCache` governance (`BL-068`, `5777546`)**: moved `3×3` primaries-to-Rec.709 gamut matrices into WGSL (`Rgba16F` zero extra CPU copy), fixed `evict_image`/`release_offscreen_target` cleanup, and enforced a `256 MiB` budget with `try_reserve_exact` and on-demand per-tile ICC fallback.
+- **Responsive narrow-window top panels (`8b75bfc`)**: added `top_panel_metrics(view_w, view_h, top_offset)` with shared `rv-top-panel-scroll` scrolling down to `240 px` logical width (removing nested fixed `520 px` inner scroll caps in `panel_hdr.rs`/`panel_image.rs`/`panel_zoom.rs`) and `.flex_shrink_0()` on the Meta Information footer.
+- **Refactors (`1aa087c`)**: split `crates/rv-app/src/platform/shell_ops.rs` into a directory module (`F11`).
+
+### Fixed
+
+- **WGSL HDR math (`dea70a8`)**: corrected `Hdr10Pq` (Rec.709→Rec.2020 + ST.2084 over `10,000 nits`, removing erroneous `display_headroom` division) and `ScRgbLinear` (`sdr_white_nits / 80.0`, removing upper `1.0` clamp), backed by offscreen GPU tests.
+- **R1 red-team fixes (`2807486`)**: fixed `SubclassShared` `Arc` reclamation on `Drop`/`WM_NCDESTROY`, hiding unowned HDR underlay when main window is minimized/hidden, HDR linear backdrop/`clear_color` compositing (plus GPU regression `v050_hdr_backdrop_regression`), `HMONITOR`-scoped `display_change_seq` preserving the 2s TTL, deferred color prep/static-frame dedup/`LoadingOnly` hide, dropping old `Surface` before `Lost` recreation, `Auto` detection strictly via `color.is_hdr`, and CPU `R/G/B` single-channel source-color conversion order.
+- **Cross-monitor peak refresh (`cbc5272`)**: aligned underlay HWND bounds via `sync_geometry_for_probe()` before querying DXGI `surface_max_nits()` to eliminate stale peak readings across `AUO20ED ↔ XMI300C` round-trips.
+- **`v0.4.1` low-severity notes (`9c6d68b`)**: resolved `F7`, `F8`, and `F9`.
+
 ## [0.4.1] - 2026-12-28
 
 Maintenance patch release hardening capture memory/responsiveness (`BL-078`), F2 rename validation and Windows case-only staging (`BL-079`), and narrow-window responsive overflow menus (`BL-080`). Zero third-party dependency changes (`Cargo.lock` only updates the six workspace crate versions).

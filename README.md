@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.4.1-blue" alt="Version v0.4.1" /></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-v0.5.0-blue" alt="Version v0.5.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License GPL-3.0-only" /></a>
   <a href="docs/LICENSE-CC-BY-4.0"><img src="https://img.shields.io/badge/docs-CC--BY--4.0-lightgrey" alt="Docs CC-BY-4.0" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4" alt="Platform Windows x64" />
@@ -25,7 +25,7 @@
 **RookieView** is an open-source local image viewer focused on fast startup, sharp GPU-accelerated rendering, keyboard-first workflows, and zero telemetry. Its long-term clean-room feature baseline targets **BandiView v8.06 Professional** (`Build 35311`, see [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)).
 
 - **Author**: `CodingRookie98` · **Repository**: [https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **Stage**: `v0.4.1` (Windows x64 maintenance patch hardening `BL-078` / `BL-079` / `BL-080`; previous MINOR `v0.4.0` released at `4af29c1`; the `0.x` line evolves through independent MINOR feature releases until `1.0.0` stability)
+- **Stage**: `v0.5.0` (`RELEASE_PREP` — native Windows DX12 HDR output, GPU 3D monitor LUT, cache governance, transparency backdrops, RGBA channel inspection, and read-only Ultra HDR Gain Map probing; latest published release `v0.4.1` at `1a921cd`; the `0.x` line evolves through independent MINOR feature releases until `1.0.0` stability)
 
 ---
 
@@ -63,7 +63,15 @@
 
 ---
 
-## Implemented Features (`v0.4.1`)
+## Implemented Features (`v0.5.0`)
+
+### v0.5.0 Native HDR Output & Color Closure (2026-12-30, `RELEASE_PREP`)
+
+- **Native Windows DX12 HDR output (`BL-028` ③)**: Route A unowned `WS_POPUP` DX12 underlay (`NativeHdrPresenter`) preferring `scRGB (Rgba16Float / ExtendedSrgbLinear)` with `HDR10/PQ (Rgb10a2Unorm / Bt2100Pq)` fallback, dynamic `Transparent`/`Opaque` main-window switching, `DisplayConfig` + `DXGIOutput6` telemetry, and `Backends::DX12` preference on Windows.
+- **`HDR Settings` panel (`Alt+H`)**: read-only display/source HDR status, persisted `HdrOutputMode` (`Off`/`Auto`/`On`), peak and SDR-white override presets with reset, `ToneMapOperator`, and session-only `Exposure EV`; top-bar HDR indicator highlights strictly when a native HDR pipeline is active.
+- **GPU `33³` 3D monitor LUT & cache governance (`BL-067`, `BL-068`)**: replaced interactive CPU `moxcms` region color transforms with a cached 287 KiB GPU 3D LUT applied only to the foreground; moved 3×3 gamut matrices into WGSL (`Rgba16F` zero extra CPU copy), fixed eviction cleanup, and bounded `PreparedColorCache` to `256 MiB`.
+- **Transparency backdrops & RGBA channel inspection**: persisted 4-mode `Checkerboard`/`Black`/`White`/`ThemeBg` and session-only 5-mode `RGB`/`R`/`G`/`B`/`A` (Alpha bypasses EOTF/LUT/backdrops); `Ctrl+C` and `Ctrl+Alt+S` match what you see.
+- **Ultra HDR / ISO 21496-1 read-only probe**: zero-new-dependency parser surfaced in Meta Information when present (full linear-light Gain Map compositing tracked in `BL-084` for `v0.6.0+`).
 
 ### v0.4.1 Maintenance Patch (2026-12-28)
 
@@ -147,7 +155,7 @@
 | **`v0.3.2`** (PATCH, released 2026-12-27) | Maintenance patch | `BL-075` OSD timer coordination, `BL-076` multi-window CLI `--profile` inheritance, `BL-077` What's New viewport scrolling |
 | **`v0.4.1`** (PATCH, 2026-12-28) | Maintenance patch | `BL-078` streaming async capture & budget guard, `BL-079` rename hardening, `BL-080` narrow-window overflow menus |
 | **`v0.4.0`** (MINOR, released 2026-12-28) | File operations, clipboard & slideshow | Implemented: `BL-030` in full (7-icon context menu, image/path clipboard, F2 rename, reveal, `Ctrl+E` external editor, complete 1–9 s / Stop / Repeat / Shuffle / None·Fade·Slide·Flip slideshow) + `Ctrl+Alt+S` save visible image + `BL-036` classic context-menu increment + `--slideshow` CLI |
-| **`v0.5.0`** (MINOR) | Native HDR10/PQ output & color closure | `BL-028` ③ `NativeHdrPresenter` + `HDR Settings` panel + transparent-background toggle + independent R/G/B channels + Ultra HDR Gain Map evaluation + `BL-067` / `BL-068` |
+| **`v0.5.0`** (MINOR, `RELEASE_PREP`) | Native HDR10/PQ output & color closure | `BL-028` ③ `NativeHdrPresenter` + `HDR Settings` (`Alt+H`) + 4-mode transparency backdrops + 5-mode R/G/B/A channels + Ultra HDR read-only probe + `BL-067` / `BL-068` |
 | **`v0.6.0`** (MINOR) | Archive viewing & advanced sorting | Built-in pure-Rust permissive ZIP/CBZ/7Z/CB7/TAR direct viewing (encryption/nesting) + optional user-installed external `7-Zip`/`WinRAR` read-only pipe for RAR/CBR (zero bundled non-free UnRAR) + `BL-029` ② + `BL-035` increment |
 | **`v0.7.0`** (MINOR) | Webtoon & reading/window enhancements | `BL-029` ① + dual-page cover page `Shift+S` + stretch small images + window border/size controls + bookmark manager `F3` + folder sync watching + AI Prompt/animation info |
 | **`v0.8.0`** (MINOR) | Batch image converter & CLI pipeline | `BL-031` + `BL-036` increment |

@@ -24,14 +24,20 @@ pub mod viewport;
 
 pub use cli_overrides::CliConfigOverrides;
 pub use color::{
-    ColorInfo, ColorManagementMode, ColorPrimaries, HdrMetadata, MAX_ICC_PROFILE_BYTES,
-    PixelBuffer, ToneMapOperator, TransferFunction, half_to_f32, rgba16f_to_rgba8_sdr,
+    ActiveHdrPipeline, ColorInfo, ColorManagementMode, ColorPrimaries, GainMapInfo,
+    GainMapStandard, HDR_PEAK_NITS_MAX, HDR_PEAK_NITS_MIN, HDR_SDR_WHITE_NITS_MAX,
+    HDR_SDR_WHITE_NITS_MIN, HdrDisplayCapabilities, HdrMetadata, HdrOutputMode,
+    MAX_ICC_PROFILE_BYTES, PixelBuffer, ToneMapOperator, TransferFunction, half_to_f32,
+    normalize_hdr_peak_nits_override, normalize_hdr_sdr_white_nits_override, rgba16f_to_rgba8_sdr,
 };
 pub use command::{Command, Effect};
 pub use delete::{
     DeleteFileError, effective_delete_mode, plan_delete_effect, requires_delete_confirmation,
 };
-pub use effects::{ColorEffect, ImageAdjustments, ImageFilterKind, ZoomLockState};
+pub use effects::{
+    ColorChannelView, ColorEffect, ImageAdjustments, ImageFilterKind, TransparencyBgMode,
+    ZoomLockState,
+};
 pub use grouping::{
     GroupingPreference, GroupingSettings, LinkedOperationImpact, PairedFormat, PairedGroup,
     PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, collapse_paired_files,

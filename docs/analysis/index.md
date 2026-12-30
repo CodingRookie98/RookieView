@@ -10,5 +10,6 @@
 - [2026-12-25 Rust Debug 编译缓存硬盘占用社区调研与落地配置报告](./2026-12-25-rust-debug-cache-bloat-research.md)
 - [2026-12-25 RookieView v0.2.3 技术与合规调研报告（主包分发 LibRaw 隔离沙箱、日志可观测性与结构化错误）](./2026-12-25-v0.2.3-libraw-isolation-and-diagnostics-research.md)
 - [2026-12-25 RookieView v0.3.0（方案 A）深度技术调研报告（Wave 0 架构收敛、线性浮点管线、ICC 色彩管理、图像/缩放面板与截断 JPEG 治理）](./2026-12-25-v0.3.0-color-linear-pipeline-and-wave0-research.md)
+- [2026-12-29 RookieView v0.5.0 深度技术调研报告（原生 HDR10/scRGB、Ultra HDR Gain Map、GPU 3D LUT、缓存回收与 v0.4.1 收尾审计）](./2026-12-29-v0.5.0-hdr10-ultrahdr-and-color-research.md)
 
 - [参考文档索引：原始文档副本 / 开源竞品 / HDR 专题](../reference/README.md)

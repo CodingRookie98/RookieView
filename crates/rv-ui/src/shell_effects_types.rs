@@ -10,10 +10,11 @@ use std::sync::mpsc::Receiver;
 use gpui::{App, Window};
 use rv_core::ports::{AnimationOpener, MetadataExtractor};
 use rv_core::{
-    AnimatedImageStream, AppConfig, BookmarkEntry, ColorEffect, ColorInfo, ColorManagementMode,
-    DecodedImage, DeleteFileError, DeleteMode, FormatKind, ImageDecoder, ImageError,
-    ImageFilterKind, ImageTransform, LoadId, ReadingMode, ResampleFilterKind, ToneMapOperator,
-    UpdateCheckOutcome, UpdateInfo, UpdateNotes, WhatsNewPresentation,
+    ActiveHdrPipeline, AnimatedImageStream, AppConfig, BookmarkEntry, ColorChannelView,
+    ColorEffect, ColorInfo, ColorManagementMode, DecodedImage, DeleteFileError, DeleteMode,
+    FormatKind, HdrOutputMode, ImageDecoder, ImageError, ImageFilterKind, ImageTransform, LoadId,
+    ReadingMode, ResampleFilterKind, ToneMapOperator, TransparencyBgMode, UpdateCheckOutcome,
+    UpdateInfo, UpdateNotes, WhatsNewPresentation,
 };
 
 use super::super::MoveFileFailure;
@@ -407,6 +408,10 @@ pub(crate) struct SurfaceRenderKey {
     canvas_bg: u32,
     using_gpu_provider: bool,
     effects: SurfaceRenderEffectsKey,
+    hdr_output_mode: HdrOutputMode,
+    hdr_peak_nits_override: Option<u32>,
+    hdr_sdr_white_nits_override_bits: Option<u32>,
+    active_hdr_pipeline: ActiveHdrPipeline,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -422,6 +427,8 @@ struct SurfaceRenderEffectsKey {
     exposure_bits: u32,
     color_management_mode: ColorManagementMode,
     monitor_icc: Option<Arc<[u8]>>,
+    transparency_bg_mode: TransparencyBgMode,
+    channel_view: ColorChannelView,
 }
 
 impl From<SurfaceRenderEffects> for SurfaceRenderEffectsKey {
@@ -439,6 +446,8 @@ impl From<SurfaceRenderEffects> for SurfaceRenderEffectsKey {
             exposure_bits: clamped.exposure_ev.to_bits(),
             color_management_mode: effects.color_management_mode,
             monitor_icc: effects.monitor_icc,
+            transparency_bg_mode: effects.transparency_bg_mode,
+            channel_view: effects.channel_view,
         }
     }
 }
@@ -483,7 +492,33 @@ impl SurfaceRenderKey {
             canvas_bg,
             using_gpu_provider,
             effects: effects.into(),
+            hdr_output_mode: HdrOutputMode::default(),
+            hdr_peak_nits_override: None,
+            hdr_sdr_white_nits_override_bits: None,
+            active_hdr_pipeline: ActiveHdrPipeline::default(),
         }
+    }
+
+    pub(crate) fn with_hdr_state(
+        mut self,
+        hdr_output_mode: HdrOutputMode,
+        hdr_peak_nits_override: Option<u32>,
+        hdr_sdr_white_nits_override: Option<f32>,
+        active_hdr_pipeline: ActiveHdrPipeline,
+    ) -> Self {
+        self.hdr_output_mode = hdr_output_mode;
+        self.hdr_peak_nits_override = hdr_peak_nits_override;
+        self.hdr_sdr_white_nits_override_bits = hdr_sdr_white_nits_override.map(|v| {
+            if v.is_nan() {
+                f32::NAN.to_bits()
+            } else if v == 0.0 {
+                0.0_f32.to_bits()
+            } else {
+                v.to_bits()
+            }
+        });
+        self.active_hdr_pipeline = active_hdr_pipeline;
+        self
     }
 }
 
