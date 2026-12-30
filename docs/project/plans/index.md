@@ -2,11 +2,12 @@
 
 ## 当前与排队计划
 
-- [2026-12-29 RookieView v0.5.0 实施计划（PLANNING_COMPLETE → WAVE_0_READY：NativeHdrPresenter 路线 B 保底 + 路线 A Spike、scRGB 优先/HDR10 PQ 可选、GPU 3D LUT 33³、缓存治理、透明背景 4 档、R/G/B/A 5 档、Ultra HDR 零依赖探测与 Wave 0 v0.4.1 低危收尾）](./2026-12-29-v0.5.0-plan.md)
-- 后续排期按 2026-12-27 方案 A 的 [roadmap.md](../roadmap.md)（下一功能阶段 `v0.5.0`）；以下为已发布/历史归档
+- [2026-12-30 RookieView v0.6.0 实施计划（压缩包直看与高级排序）](./2026-12-30-v0.6.0-plan.md)
+- 后续排期按 2026-12-27 方案 A 的 [roadmap.md](../roadmap.md)（下一功能阶段 `v0.6.0`）；以下为已发布/历史归档
 
 ## 已发布 / 历史归档（只读）
 
+- [2026-12-29 RookieView v0.5.0 实施计划（RELEASED — v0.5.0 已正式发布，`main` @ `577889a` / annotated tag `v0.5.0`；Release Run `52687771979` 全绿，GitHub Release 与 `update-manifest` 已核验；`BL-082` 已由 `cf44235` 合入并恢复 CI `52697488566` 全绿；`cbc5272` 跨屏峰值刷新修复已发布，真机 `AUO20ED ↔ XMI300C` CUA 复测仍未验证，排入 `v0.6.0` Tier 3 前补验）](./2026-12-29-v0.5.0-plan.md)
 - [2026-12-27 RookieView v0.4.0 实施计划（RELEASED — v0.4.0 已正式发布，`main` @ `4af29c1` / annotated tag `v0.4.0`：T-1..T-8、Windows CUA Pass 1 + 3/3 定向复测、WSL2 `ubuntu_dev` K1/K2/K3 核心与 release-prep；Release run `52146602561` 全绿）](./2026-12-27-v0.4.0-plan.md)
 
 - [2026-12-25 RookieView v0.3.0（方案 A）实施计划（RELEASED，tag `v0.3.0` @ `a354477`：Wave 0 架构收敛 + 线性浮点渲染/ICC 色彩管理 + Image/Zoom 面板 + 截断 JPEG 治理）](./2026-12-25-v0.3.0-plan.md)

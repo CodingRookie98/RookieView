@@ -14,4 +14,5 @@
 - [ADR-0011：v0.2.3 主包分发可替换 LibRaw 动态库、进程外解码隔离、双维度日志轮转与结构化错误架构（Accepted）](./0011-v0.2.3-bundled-libraw-isolation-and-observability.md)
 - [ADR-0012：v0.3.0（方案 A）Wave 0 架构收敛、线性浮点渲染管线、moxcms 色彩管理、截断 JPEG 治理与 v0.3.1 原生 HDR10 分期架构（Accepted；v0.3.1 原生 HDR10 时点已按 2026-12-27 方案 A 改排至 v0.5.0，架构决策仍有效，见 ADR-0001 修订与 roadmap）](./0012-v0.3.0-linear-color-pipeline-wave0-and-hdr-staging.md)
 - [ADR-0013：v0.5.0 原生 HDR 呈现路线、GPU 3D LUT、缓存治理、UI 色彩契约与 Ultra HDR 零依赖探测架构（Accepted）](./0013-v0.5.0-native-hdr-3d-lut-and-ultrahdr-probe.md)
+- [ADR-0014：v0.6.0 压缩包直看与高级排序——`rv-archive`、类型化 `DocumentRef`、三族内置容器与可选外部 RAR/CBR 管道（Accepted；Wave 0 文档固化）](./0014-v0.6.0-archive-viewing-rv-archive-and-sort.md)
 - [D-03 许可证追加讨论（2026-12-16）](./2026-12-16-d03-license-followup.md)

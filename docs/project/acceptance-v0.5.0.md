@@ -1,6 +1,6 @@
 # RookieView v0.5.0 验收记录
 
-> **状态**：**RELEASED**（annotated tag `v0.5.0` @ `577889a`，Release Run `52687771979` 全绿，GitHub Release 与滚动 `update-manifest` 已核验发布；CI Run `52687756866` 的 `Windows x64` / `Linux x64` 全绿，`License & Advisory Gate` 因 RustSec 新增 `RUSTSEC-2026-0740`/`0741` 失败并由紧随的 `BL-082` 依赖补丁 commit 闭环）。
+> **状态**：**RELEASED**（2026-12-30，`main` merge commit `577889a` / annotated tag `v0.5.0`，Release Run `52687771979` 全绿，GitHub Release 与滚动 `update-manifest` 已核验发布；CI Run `52687756866` 的 `Windows x64` / `Linux x64` 全绿，`License & Advisory Gate` 因 RustSec 新增 `RUSTSEC-2026-0740`/`0741` 失败，后续 `BL-082` 依赖补丁 `cf44235` 已合入 `main` 并恢复 CI `52697488566` 全绿，零豁免）。
 > **版本类型**：MINOR（独立功能阶段，严格对齐 [ADR-0001](./decisions/0001-version-numbering.md)、[ADR-0013](./decisions/0013-v0.5.0-native-hdr-3d-lut-and-ultrahdr-probe.md) 与 [roadmap.md](./roadmap.md) 方案 A）。
 > **基线与分支**：基于 `main @ ad41a3d`（`v0.4.1` 已发布 @ `1a921cd`，tag `v0.4.1`）切出 `feat/v0.5.0-hdr-color`。
 
@@ -32,13 +32,13 @@
 
 ### 2.1 Windows Tier-0 封版前全量门禁（NASM `2.16.03`）
 
-- 封版前门禁结果（`local-check.ps1`、`cargo deny --locked check`、`cargo audit --ignore RUSTSEC-2026-0724`、`test_generate_latest_json.py`、Markdown 相对链接检查）详见本次 Commit 2 汇报与最终 CI 记录。
+- 封版前门禁结果（`local-check.ps1`、`cargo deny --locked check`、`cargo audit --ignore RUSTSEC-2026-0724`、`test_generate_latest_json.py`、Markdown 相对链接检查）详见本次 Commit 2 汇报与最终 CI 记录。**旧口径说明**：`cargo audit --ignore RUSTSEC-2026-0724` 为发布前历史临时豁免；现行 `BL-082` / `cf44235` 已移除豁免，`deny.toml` `[advisories] ignore = []`，CI `52697488566` 恢复零豁免全绿。
 - 此前 `8b75bfc` 已通过 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`、`cargo test --workspace --locked`（95 test groups，**832 passed / 0 failed / 3 ignored**）与 `cargo build --release -p rv-app --locked`；`--release` 版 DX12 `v030_perf_gate` 1080p median `8.33ms` / p95 `9.27ms`、4K median `29.70ms` / p95 `31.17ms`。
 
 ### 2.2 独立只读红队审查（R1 → Scoped Delta）
 
 - **R1（针对 `ad41a3d..f9f0d09`）**：`NEEDS_REVISION`（3 个 P1 + 5 个 P2 + 4 个 P3）。
-- **Scoped Delta（针对 `f9f0d09..2807486`）**：**`PASS`**（0 个 P0/P1 阻断项；3 P1、5 P2、P3 #9 全部核验根治，2 条非阻断 P3 备注供后续迭代参考）。
+- **Scoped Delta（针对 `f9f0d09..2807486`）**：**`PASS`**（0 个 P0/P1 阻断项；3 P1、5 P2、P3 #9 全部核验根治，2 条非阻断 P3 备注供后续迭代参考）。**归档边界**：2 条非阻断 P3 备注的原文未在仓内归档，仅存计数，本记录不补写其内容。
 
 ### 2.3 Wave 1B 实机 HDR Spike（`XMI300C` + `AUO20ED`）
 
@@ -53,13 +53,13 @@
 - **首轮（`2807486`）**：`V050-CH-04` 与 `V050-GM-05` PASS；检出 3 项真机问题（混合 GPU 默认选 Vulkan 致 Underlay 失败与峰值 `—`、`HdrOutputMode::Off` 误显 `HDR (On)`、`360px` 物理宽顶栏面板向左溢出），已全部在 `8b75bfc` 修复并经定向复测验证。
 - **DXGI 运行时权威口径（2026-12-30）**：独立调用 `IDXGIOutput6::GetDesc1` 测得 `XMI300C` **`MaxLuminance = MaxFALL = 450.0 nits`**（对比标称 EDID `400 nits`；运行时 DXGI 读数为权威口径，已回填 [performance-targets.md §1.1](./performance-targets.md)）。
 - **物理观感边界（`PARTIAL`）**：无色彩分析仪/亮度计，`>200 nits` 高光物理观感与绝对 ΔE/nit 认证如实标注为 **`PARTIAL`**。
-- **未验证边界声明**：Commit 1（`cbc5272`，5 行 `sync_geometry_for_probe()` 跨屏峰值刷新修复）已通过单元/结构契约测试（`v050_hdr_presenter` 4/4），**尚未在真机 `AUO20ED ↔ XMI300C` 上重跑 Windows CUA 实机复测**。
+- **未验证边界声明**：Commit 1（`cbc5272`，5 行 `sync_geometry_for_probe()` 跨屏峰值刷新修复）已随 `v0.5.0` 发布并通过单元/结构契约测试（`v050_hdr_presenter` 4/4），但**尚未在真机 `AUO20ED ↔ XMI300C` 上重跑 Windows CUA 实机复测**（已排入 `v0.6.0` Tier 3 前补验）。
 
 ---
 
 ## 3. 已知局限与后续项
 
-- **Ultra HDR / ISO 21496-1 完整合成**：`v0.5.0` 仅交付零新依赖只读探测与 `MetaInfo` 展示；完整线性光解码与动态 headroom 联动跟踪见 **`BL-084`**（`v0.6.0+`）。
+- **Ultra HDR / ISO 21496-1 完整合成**：`v0.5.0` 仅交付零新依赖只读探测与 `MetaInfo` 展示；完整线性光解码与动态 headroom 联动跟踪见 **`BL-084`**（`v0.6.0` 已确认顺延，建议目标 `v0.7.0+`，需先对照 `libultrahdr` 逐字节核验 ISO 21496-1 `flags` 与 signedness）。
 - **`IDXGISwapChain4::SetHDRMetaData`**：`wgpu 31` 尚未暴露该接口，HDR10 静态元数据下发留待后续依赖升级评估。
 - **Linux**：仍为实验性（Experimental），正式 GA 规划于 `v0.10.0`。
 
@@ -70,7 +70,7 @@
 - **Merge Commit / Tag**：`main` @ `577889a0685a3b9a3f64f3ea24348642db5ef9ed`（`577889a`）/ annotated tag `v0.5.0`
 - **GitHub Release**：<https://github.com/CodingRookie98/RookieView/releases/tag/v0.5.0>（`publishedAt: 2026-12-30T06:00:25Z`，`isDraft: false`，`isPrerelease: false`）
 - **Release Run**：[`52687771979`](https://github.com/CodingRookie98/RookieView/actions/runs/52687771979) — `Windows x64 release artifacts`: `success`、`Linux x64 release tarball`: `success`、`Publish GitHub release and rolling update manifest`: `success`
-- **CI Run**：[`52687756866`](https://github.com/CodingRookie98/RookieView/actions/runs/52687756866) — `Windows x64`: `success`（27m41s）、`Linux x64`: `success`（9m52s）、`License & Advisory Gate`: `failure`（17s，RustSec 数据库新增 `RUSTSEC-2026-0740` / `RUSTSEC-2026-0741` 命中 Linux 传递依赖 `zbus 5.19.0`/`6.9.0` 与 `zvariant 5.15.1`，同时既有 `RUSTSEC-2026-0724` 已发布 5.x 补丁；紧随本提交的 `BL-082` 依赖补丁 commit 升级 `zbus`/`zvariant` 并移除临时豁免以恢复 `main` CI 全绿）
+- **CI Run**：[`52687756866`](https://github.com/CodingRookie98/RookieView/actions/runs/52687756866) — `Windows x64`: `success`（27m41s）、`Linux x64`: `success`（9m52s）、`License & Advisory Gate`: `failure`（17s，RustSec 数据库新增 `RUSTSEC-2026-0740` / `RUSTSEC-2026-0741` 命中 Linux 传递依赖 `zbus 5.19.0`/`6.9.0` 与 `zvariant 5.15.1`，同时既有 `RUSTSEC-2026-0724` 已发布 5.x 补丁）；后续 `BL-082` 依赖补丁 `cf44235` 已合入 `main`，升级 `zbus`/`zvariant` 并移除临时豁免，CI `52697488566` 全绿。
 - **Rolling `update-manifest`**：`channels.json`（`schema_version: 2`，`stable.version: "0.5.0"`，`generated_at: 2026-12-30T06:00:27Z`，`11,540` bytes，SHA-256 `e90bca0a5e54fc21ce86efba4930d05559dd6125b378bf6e43ff2c3cf82d6c8d`）与 `channels.json.sig`（`89` bytes，SHA-256 `1530e4a85d5b6a3e00871942c42f2d2e3fe89103084c3de06aab2d39e64fc598`）已签名发布，三项平台资产大小与哈希与 `SHA256SUMS.txt` 完全一致。
 
 | 发布产物 | 大小 (Bytes) | SHA-256 |

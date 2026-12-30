@@ -25,7 +25,7 @@
 **RookieView** 旨在提供一个启动快、渲染锐利、键盘优先、零遥测的开源本地看图器，长期功能基线对标 **BandiView v8.06 Professional**（`Build 35311`，详见 [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)）。
 
 - **作者**：`CodingRookie98` · **官方仓库**：[https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **项目阶段**：`v0.5.0`（`RELEASE_PREP` —— Windows 原生 DX12 HDR 上屏、GPU 3D LUT、缓存内存治理、透明背景与 R/G/B/A 通道查看、Ultra HDR 只读探测；最新已发布仍为 `v0.4.1` @ `1a921cd`；遵循 SemVer 的 `0.x` 通过各独立 MINOR 功能版本持续演进，成熟后发布 `1.0.0`）
+- **项目阶段**：`v0.5.0` 已发布（2026-12-30，`main` @ `577889a`，annotated tag `v0.5.0` —— Windows 原生 DX12 HDR 上屏、GPU 3D LUT、缓存内存治理、透明背景与 R/G/B/A 通道查看、Ultra HDR 只读探测）；下一开发阶段：`v0.6.0`（压缩包直看与高级排序；遵循 SemVer 的 `0.x` 通过各独立 MINOR 功能版本持续演进，成熟后发布 `1.0.0`）
 
 ---
 
@@ -57,7 +57,7 @@
 
 | 平台 | 状态 | 说明 |
 | :--- | :---: | :--- |
-| **Windows 10 / 11 (`x86_64`)** | **主力支持** | 提供 Per-User 默认 / Per-Machine 安装版、绿色便携版、CLI 伴随程序、19 种内置格式 + 19 种相机 RAW 格式（`rv-codec-host` + `LibRaw 0.22.3`）与 Shell 关联。已在 Windows x64 验证至 `v0.3.2`（`v0.3.0` 线性 RGBA16F 色彩/HDR 管线与 Image/Zoom 面板，以及 `v0.3.1`/`v0.3.2` 维护修复 `BL-070`–`BL-077`）。`v0.4.1` 加固捕获内存/响应性（`BL-078`）、F2 重命名校验/暂存（`BL-079`）与窄窗溢出菜单（`BL-080`），已完成 Windows 全量门禁、R2 独立红队终审、Windows CUA 与 WSL2 K1/K3 复验 |
+| **Windows 10 / 11 (`x86_64`)** | **主力支持** | 提供 Per-User 默认 / Per-Machine 安装版、绿色便携版、CLI 伴随程序、19 种内置格式 + 19 种相机 RAW 格式（`rv-codec-host` + `LibRaw 0.22.3`）与 Shell 关联。`v0.3.0` 交付线性 RGBA16F 色彩/HDR 管线与 Image/Zoom 面板；`v0.3.1`/`v0.3.2` 交付维护修复 `BL-070`–`BL-077`。`v0.4.1` 加固捕获内存/响应性（`BL-078`）、F2 重命名校验/暂存（`BL-079`）与窄窗溢出菜单（`BL-080`）。`v0.5.0`（2026-12-30 发布，`577889a`）交付原生 DX12 HDR 上屏、GPU 3D LUT、缓存治理、透明背景、RGBA 通道查看与 Ultra HDR 只读探测。物理 `>200 nits` 观感仍为 `PARTIAL`（无仪器测量），`cbc5272` 跨屏探测修复仅有单元/契约测试覆盖（真机 `AUO20ED ↔ XMI300C` CUA 复测待补，已排入 `v0.6.0` Tier 3；见[验收记录](docs/project/acceptance-v0.5.0.md)） |
 | **Linux (`x86_64`)** | **实验性（WSL2 已验证 Wayland/X11）** | `v0.3.1` 启用 Wayland + X11 窗口后端，已在 WSL2 验证 Wayland/X11 真窗口与 XDG 用户级安装/卸载（`BL-071` / `BL-072` / `BL-074`；跟踪项 `BL-024`）。Linux 保持实验性并随 CI/WSL2 持续演进，计划在 `v0.10.0` 完成 `.deb`/AppImage 分发与全量 K3 验收后正式 GA。核心/图像/渲染 crate 保持跨平台（非 Windows 显示器 ICC 安全回退 sRGB）；全量 GUI 视觉验收尚未完成 |
 | **macOS** | **暂未支持** | 暂无实测设备，仅保持核心模块（`rv-core` / `rv-image`）纯 Rust 零平台污染 |
 
@@ -65,13 +65,13 @@
 
 ## 已实现功能（`v0.5.0`）
 
-### v0.5.0 原生 HDR 上屏与色彩闭环（2026-12-30，`RELEASE_PREP`）
+### v0.5.0 原生 HDR 上屏与色彩闭环（2026-12-30，已发布 @ `577889a`）
 
 - **Windows 原生 DX12 HDR 上屏（`BL-028` ③）**：路线 A 无归属 `WS_POPUP` DX12 Underlay（`NativeHdrPresenter`），优先 `scRGB (Rgba16Float / ExtendedSrgbLinear)`、回退 `HDR10/PQ (Rgb10a2Unorm / Bt2100Pq)`，支持主窗 `Transparent`/`Opaque` 动态切换、`DisplayConfig` + `DXGIOutput6` 遥测，Windows 默认优先选择 `Backends::DX12`。
 - **`HDR Settings` 面板（`Alt+H`）**：只读屏幕/源图 HDR 状态，持久化 `HdrOutputMode`（关闭/自动/开启）、峰值/SDR 白电平覆盖预设及重置、`ToneMapOperator` 与会话级曝光 EV；顶栏 HDR 状态仅在原生 HDR 管线实际激活时高亮。
 - **GPU `33³` 3D LUT 与缓存治理（`BL-067`、`BL-068`）**：以缓存的 287 KiB GPU 3D LUT 替代交互帧 CPU `moxcms` 区域变换（仅作用于前景）；3×3 色域矩阵下沉至 WGSL（`Rgba16F` 零额外 CPU 副本），补齐驱逐清理并将 `PreparedColorCache` 限制在 `256 MiB`。
 - **透明通道背景与 RGBA 独立通道**：持久化 4 档（棋盘格/黑/白/主题色）与会话态 5 档（`RGB`/`R`/`G`/`B`/`A`，`Alpha` 绕过 EOTF/LUT/背景）；`Ctrl+C` 与 `Ctrl+Alt+S` 跟随所见通道与背景。
-- **Ultra HDR / ISO 21496-1 只读探测**：零新依赖纯 Rust 探测并在「元数据信息」弹窗展示（完整线性光合成跟踪见 `v0.6.0+` `BL-084`）。
+- **Ultra HDR / ISO 21496-1 只读探测**：零新依赖纯 Rust 探测并在「元数据信息」弹窗展示（完整线性光合成顺延至 `v0.7.0+`，跟踪见 `BL-084`）。
 
 ### v0.4.1 维护补丁（2026-12-28）
 
@@ -148,15 +148,15 @@
 
 ## 规划中功能（Roadmap）
 
-`v0.4.1`（2026-12-28）为维护补丁，加固捕获内存与响应性（`BL-078`）、F2 重命名校验与暂存（`BL-079`）及窄窗溢出折叠菜单（`BL-080`）。`v0.4.0`（2026-12-28，tag `v0.4.0` @ `4af29c1`）交付日常文件操作、剪贴板复制/粘贴、另存可见图、F2 重命名弹窗、可配置外部编辑器、完整幻灯片面板与转场、`--slideshow` CLI 与经典右键菜单幻灯片增量。`v0.3.2`（2026-12-27）交付 `BL-075` / `BL-076` / `BL-077` 维护修复。**方案 A** SemVer 排期规矩（PATCH 严禁预排新功能，每个功能分期各占独立 MINOR）以 [docs/project/roadmap.md](docs/project/roadmap.md) 为权威：
+`v0.5.0`（2026-12-30，tag `v0.5.0` @ `577889a`）交付 Windows 原生 DX12 HDR 上屏（`BL-028` ③）、`HDR Settings` 面板、GPU `33³` 3D LUT（`BL-067`）、`PreparedColorCache` 治理（`BL-068`）、透明背景、RGBA 通道查看与 Ultra HDR 只读探测。后续 `BL-082` 依赖补丁（`cf44235`）恢复零豁免安全公告门禁。`v0.4.1`（2026-12-28）为维护补丁，加固捕获内存与响应性（`BL-078`）、F2 重命名校验与暂存（`BL-079`）及窄窗溢出折叠菜单（`BL-080`）。`v0.4.0`（2026-12-28，tag `v0.4.0` @ `4af29c1`）交付日常文件操作、剪贴板复制/粘贴、另存可见图、F2 重命名弹窗、可配置外部编辑器、完整幻灯片面板与转场、`--slideshow` CLI 与经典右键菜单幻灯片增量。`v0.3.2`（2026-12-27）交付 `BL-075` / `BL-076` / `BL-077` 维护修复。下一开发阶段为 `v0.6.0`（[实施计划](docs/project/plans/2026-12-30-v0.6.0-plan.md)）。**方案 A** SemVer 排期规矩（PATCH 严禁预排新功能，每个功能分期各占独立 MINOR）以 [docs/project/roadmap.md](docs/project/roadmap.md) 为权威：
 
 | 计划版本 | 主题 | 规划范围 |
 | :--- | :--- | :--- |
 | **`v0.3.2`**（PATCH，2026-12-27 已发布） | 维护补丁 | `BL-075` OSD 计时协调、`BL-076` 多窗口 CLI `--profile` 继承、`BL-077` What's New 视口滚动 |
 | **`v0.4.1`**（PATCH，2026-12-28） | 维护补丁 | `BL-078` 流式异步捕获与预算护栏、`BL-079` 重命名加固、`BL-080` 窄窗溢出菜单 |
 | **`v0.4.0`**（MINOR，2026-12-28 已发布） | 日常文件操作、剪贴板与幻灯片完整版 | 已实现：`BL-030` 全量（7 图标右键菜单、图像/路径剪贴板、F2 重命名、定位、`Ctrl+E` 外部编辑器、完整 1–9 秒 / 停止 / 重复 / 随机 / 无·淡入·滑动·翻转 幻灯片）+ `Ctrl+Alt+S` 另存可见图 + `BL-036` 经典右键增量 + `--slideshow` CLI |
-| **`v0.5.0`**（MINOR，`RELEASE_PREP`） | 原生 HDR10/PQ 上屏与色彩闭环 | `BL-028` ③ `NativeHdrPresenter` + `HDR Settings`（`Alt+H`）+ 透明背景 4 档 + R/G/B/A 5 档通道 + Ultra HDR 只读探测 + `BL-067` / `BL-068` |
-| **`v0.6.0`**（MINOR） | 压缩包直看与高级排序 | 内置纯 Rust 宽松许可 ZIP/CBZ/7Z/CB7/TAR（含加密/嵌套）+ 可选探测用户本机 `7-Zip`/`WinRAR` 只读管道支持 RAR/CBR（零非自由库随包）+ `BL-029` ② + `BL-035` 增量 |
+| **`v0.5.0`**（MINOR，2026-12-30 已发布 @ `577889a`） | 原生 HDR10/PQ 上屏与色彩闭环 | 已交付：`BL-028` ③ `NativeHdrPresenter` + `HDR Settings`（`Alt+H`）+ 透明背景 4 档 + R/G/B/A 5 档通道 + Ultra HDR 只读探测 + `BL-067` / `BL-068` |
+| **`v0.6.0`**（MINOR，下一开发阶段） | 压缩包直看与高级排序 | 已规划、进行中：内置纯 Rust 宽松许可 ZIP/CBZ/7Z/CB7/TAR（含加密/嵌套）+ 可选探测用户本机 `7-Zip`/`WinRAR` 只读管道支持 RAR/CBR（零非自由库随包）+ `BL-029` ② + `BL-035` 增量 + `cbc5272` 真机 CUA 复测（见[计划](docs/project/plans/2026-12-30-v0.6.0-plan.md)） |
 | **`v0.7.0`**（MINOR） | Webtoon 漫画模式与阅读/窗口增强 | `BL-029` ① + 双页封面页 `Shift+S` + 拉伸小图 + 窗口边框/尺寸控制 + 书签管理器 `F3` + 文件夹同步监听 + AI Prompt/动画信息 |
 | **`v0.8.0`**（MINOR） | 批量图像转换器与 CLI 流水线 | `BL-031` + `BL-036` 增量 |
 | **`v0.9.0`**（MINOR） | Windows 深度 Shell 集成、壁纸与打印 | `BL-036` Stage 2 + `BL-032` |
@@ -171,13 +171,13 @@
 
 - **运行环境**：Windows 10 / Windows 11（64 位 `x86_64`），需要 **Microsoft Visual C++ 2015–2022 Redistributable (x64)**（`VCRUNTIME140.dll`）；未安装时，安装向导会主动检测并引导下载。
   - *为何暂不静态链接 CRT（`/MT`）*：绝大多数 Windows PC 已预装该运行库；保持 `/MD` 避免与 MSVC 运行库工具链及未来进程外原生插件伴随程序产生跨 DLL 堆冲突。
-- **安装向导**（`RookieView-v0.4.1-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据，并可原地升级旧版且保留配置。**Shell 集成** 任务（默认启用）会添加经典 `RookieView >` 级联右键菜单（含全部别名与文件夹的「用 RookieView 幻灯片播放」），并把 RookieView 注册为 20 类格式（47 个扩展名别名，含 19 种相机 RAW）的 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
-- **绿色便携版**（`RookieView-v0.4.1-win-x64.zip`）：解压即用，内置 `portable.flag`、`rookieview-updater.exe`、`rv-codec-host.exe` 与 `raw_r.dll`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。（注：`v0.2.2` 便携版需从 Releases 页手动覆盖升级至 `v0.2.3` 或更高版本；`v0.2.3+`（含 `v0.4.1`）因未新增可执行文件，支持应用内无缝更新。）
+- **安装向导**（`RookieView-v0.5.0-win-x64-setup.exe`）：支持简体中文与 English，默认 Per-User 安装至 `%LOCALAPPDATA%\Programs\RookieView\`，卸载时默认保留用户数据，并可原地升级旧版且保留配置。**Shell 集成** 任务（默认启用）会添加经典 `RookieView >` 级联右键菜单（含全部别名与文件夹的「用 RookieView 幻灯片播放」），并把 RookieView 注册为 20 类格式（47 个扩展名别名，含 19 种相机 RAW）的 `Open with` / 默认应用候选（不会抢占现有默认关联）。当前可执行文件尚未购买代码签名证书，首次运行可能触发 Windows SmartScreen 提示。
+- **绿色便携版**（`RookieView-v0.5.0-win-x64.zip`）：解压即用，内置 `portable.flag`、`rookieview-updater.exe`、`rv-codec-host.exe` 与 `raw_r.dll`，配置/缓存/日志及更新暂存全部保存在 `<exe_dir>\data\` / `<exe_dir>\.update\`，且不写任何注册表项。（注：`v0.2.2` 便携版需从 Releases 页手动覆盖升级至 `v0.2.3` 或更高版本；`v0.2.3+`（含 `v0.5.0`）因未新增可执行文件，支持应用内无缝更新。）
 - **脚本查询版本**：请调用控制台伴随程序 `rookieview-cli.exe --version`。
 
 完整目录布局、日志脱敏规则与卸载说明见：[安装、目录布局与卸载指南](docs/guides/installation-and-data.md)。
 
-> **Linux 用户说明**：Linux 为**实验性**支持（`v0.3.1` 已在 WSL2 验证 Wayland/X11 真窗口与 XDG 安装/卸载；`v0.3.2` 已完成 WSL2 全量构建与测试复验；`v0.4.0` 在 WSL2 `ubuntu_dev` 通过 K1 全量无头门禁、K2 XDG 安装/卸载与 K3 核心启动/日志脱敏，以及剪贴板/重命名/外部编辑器/幻灯片/CLI 核心冒烟 —— WSLg 受限的 Portal/指针项仍未验证）。发布流水线产物为 `RookieView-v0.4.1-linux-x64.tar.gz`；仓库内保留 `installer/linux/install-user.sh` 供 XDG 用户级安装与源码体验。Linux 正式 GA（`.deb/AppImage` 分发与全量 K3 验收）计划在 `v0.10.0` 达成，此前尚未正式发行，全量 GUI 视觉验收尚未完成。
+> **Linux 用户说明**：Linux 为**实验性**支持（`v0.3.1` 已在 WSL2 验证 Wayland/X11 真窗口与 XDG 安装/卸载；`v0.3.2` 已完成 WSL2 全量构建与测试复验；`v0.4.0` 与 `v0.5.0` 在 WSL2 `ubuntu_dev` 通过 K1/K2/核心 K3 冒烟 —— WSLg 受限的 Portal/指针项仍未验证）。发布流水线产物为 `RookieView-v0.5.0-linux-x64.tar.gz`；仓库内保留 `installer/linux/install-user.sh` 供 XDG 用户级安装与源码体验。Linux 正式 GA（`.deb/AppImage` 分发与全量 K3 验收）计划在 `v0.10.0` 达成，此前尚未正式发行，全量 GUI 视觉验收尚未完成。
 
 ---
 
