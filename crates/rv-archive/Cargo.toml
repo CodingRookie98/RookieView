@@ -1,0 +1,21 @@
+[package]
+name = "rv-archive"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rv-core = { path = "../rv-core" }
+zip = { workspace = true, features = ["aes-crypto", "deflate64", "lzma"] }
+flate2 = { workspace = true }
+encoding_rs = { workspace = true }
+sevenz-rust2 = { workspace = true }
+tar = { workspace = true }
+
+[dev-dependencies]
+# Fixture generation only: `compress` gates the pure-Rust LZMA2 encoder (`lzma-rust2/encoder`).
+# It is dev-only so production builds stay read-only and cannot be pulled in transitively.
+sevenz-rust2 = { workspace = true, features = ["compress"] }
+
+[lints]
+workspace = true
