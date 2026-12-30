@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use gpui::{AsyncApp, Context, PathPromptOptions, WeakEntity, Window};
 use rv_core::{
-    Command, DocumentList, Effect, FormatKind, ImageError, LoadId, LoadState, SlideshowTransition,
-    ViewerSession,
+    Command, DocumentList, Effect, FormatKind, ImageError, LoadId, LoadState, OpenTargetKind,
+    SlideshowTransition, ViewerSession, classify_open_path,
 };
 
 use super::ViewerShell;
@@ -44,15 +44,26 @@ pub(crate) fn open_path_in_session(
     session: &mut ViewerSession,
     path: PathBuf,
 ) -> Result<Vec<Effect>, ImageError> {
-    if path.is_dir() {
-        let list = DocumentList::from_dir(&path)?;
-        Ok(session.with_open_list(list))
-    } else {
-        let effects = match DocumentList::from_file(&path) {
-            Ok(list) => session.with_open_list(list),
-            Err(_) => session.dispatch(Command::OpenPath(path)),
-        };
-        Ok(effects)
+    let is_dir = path.is_dir();
+    match classify_open_path(&path, is_dir) {
+        OpenTargetKind::Directory => {
+            let list = DocumentList::from_dir(&path)?;
+            Ok(session.with_open_list(list))
+        }
+        OpenTargetKind::ImageFile(_) => {
+            let effects = match DocumentList::from_file(&path) {
+                Ok(list) => session.with_open_list(list),
+                Err(_) => session.dispatch(Command::OpenPath(path)),
+            };
+            Ok(effects)
+        }
+        OpenTargetKind::ArchiveFile(_) => Err(ImageError::Unsupported(
+            "archive open support is pending the rv-archive adapter (Wave 3A)".to_owned(),
+        )),
+        OpenTargetKind::Unsupported => Err(ImageError::Unsupported(format!(
+            "unsupported open target: {}",
+            path.display()
+        ))),
     }
 }
 

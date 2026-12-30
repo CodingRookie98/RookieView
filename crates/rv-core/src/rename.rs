@@ -4,6 +4,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::document_ref::DocumentRef;
 use crate::navigation::DocumentList;
 
 /// Reason a proposed rename target filename is rejected before touching the filesystem.
@@ -106,10 +107,16 @@ impl DocumentList {
         if new_path.as_os_str().is_empty() {
             return false;
         }
-        let Some(slot) = self.files.get_mut(index) else {
+        let Some(doc) = self.docs.get_mut(index) else {
             return false;
         };
-        *slot = new_path;
+        let DocumentRef::Disk(slot) = doc else {
+            return false;
+        };
+        *slot = new_path.clone();
+        if let Some(file_slot) = self.files.get_mut(index) {
+            *file_slot = new_path;
+        }
         true
     }
 }

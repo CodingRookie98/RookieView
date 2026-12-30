@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! rv-core — UI-independent domain models, navigation, viewport math, transform state, and ports.
 
+pub mod archive_port;
 pub mod cli_overrides;
 pub mod color;
 pub mod command;
@@ -23,6 +24,10 @@ pub mod transform;
 pub mod update;
 pub mod viewport;
 
+pub use archive_port::{
+    ArchiveCatalog, ArchiveListing, ArchiveReadRequest, ArchiveSessionBackend, OpenTargetKind,
+    classify_open_path,
+};
 pub use cli_overrides::CliConfigOverrides;
 pub use color::{
     ActiveHdrPipeline, ColorInfo, ColorManagementMode, ColorPrimaries, GainMapInfo,
@@ -47,8 +52,8 @@ pub use effects::{
 };
 pub use grouping::{
     GroupingPreference, GroupingSettings, LinkedOperationImpact, PairedFormat, PairedGroup,
-    PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, collapse_paired_files,
-    group_paired_files, linked_operation_impact,
+    PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, collapse_paired_documents,
+    collapse_paired_files, group_documents, group_paired_files, linked_operation_impact,
 };
 pub use metadata::{AnimationFrame, ImageMetadata};
 pub use natural_sort::natural_cmp;

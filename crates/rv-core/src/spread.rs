@@ -5,8 +5,9 @@
 //! for single-page and dual-page (LTR/RTL, with or without a separate cover) reading modes.
 
 use std::borrow::Cow;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use crate::document_ref::DocumentRef;
 use crate::navigation::{DocumentList, NavOutcome};
 use crate::reading::ReadingMode;
 use crate::settings::NavBoundaryPolicy;
@@ -19,22 +20,33 @@ impl DocumentList {
 
     /// Return the primary page path for `mode` (matching [`Self::spread_reading_indices`]).
     pub fn primary_path(&self, mode: ReadingMode) -> Option<&Path> {
-        let idx = self.primary_index(mode)?;
-        self.files.get(idx).map(PathBuf::as_path)
+        self.primary_disk_path(mode)
     }
 
-    /// Return the primary page file name for `mode` (matching [`Self::spread_reading_indices`]).
+    /// Return the primary page path only when it is a disk document.
+    pub fn primary_disk_path(&self, mode: ReadingMode) -> Option<&Path> {
+        let idx = self.primary_index(mode)?;
+        self.doc_at(idx).and_then(DocumentRef::as_disk_path)
+    }
+
+    /// Return the primary typed document for `mode`.
+    pub fn primary_doc(&self, mode: ReadingMode) -> Option<&DocumentRef> {
+        let idx = self.primary_index(mode)?;
+        self.doc_at(idx)
+    }
+
+    /// Return the primary page file name for `mode`.
     pub fn primary_file_name(&self, mode: ReadingMode) -> Option<Cow<'_, str>> {
-        let path = self.primary_path(mode)?;
-        Some(path.file_name()?.to_string_lossy())
+        let doc = self.primary_doc(mode)?;
+        Some(Cow::Owned(doc.display_name().to_owned()))
     }
 
     /// Return the secondary spread page file name for `mode`, if a second page is active.
     pub fn secondary_file_name(&self, mode: ReadingMode) -> Option<Cow<'_, str>> {
         let cur = self.current?;
-        let (_, _, _, second_idx) = spread_group_info(self.files.len(), cur, mode);
-        let path = self.files.get(second_idx?)?;
-        Some(path.file_name()?.to_string_lossy())
+        let (_, _, _, second_idx) = spread_group_info(self.docs.len(), cur, mode);
+        let doc = self.docs.get(second_idx?)?;
+        Some(Cow::Owned(doc.display_name().to_owned()))
     }
 
     /// Compute the visual `(left_index, Option<right_index>)` spread indices for the current page.
@@ -52,7 +64,7 @@ impl DocumentList {
     /// Compute the reading-order `(primary_index, Option<secondary_index>)` spread indices.
     pub fn spread_reading_indices(&self, mode: ReadingMode) -> Option<(usize, Option<usize>)> {
         let cur = self.current?;
-        let len = self.files.len();
+        let len = self.docs.len();
         if len == 0 || cur >= len {
             return None;
         }
@@ -63,7 +75,7 @@ impl DocumentList {
     /// Return the zero-based spread group index for `mode`, or `None` if empty.
     pub fn spread_group_index(&self, mode: ReadingMode) -> Option<usize> {
         let cur = self.current?;
-        let len = self.files.len();
+        let len = self.docs.len();
         if len == 0 || cur >= len {
             return None;
         }
@@ -73,7 +85,7 @@ impl DocumentList {
 
     /// Return the total number of spread groups for `mode` (`0` if empty).
     pub fn spread_group_count(&self, mode: ReadingMode) -> usize {
-        let len = self.files.len();
+        let len = self.docs.len();
         if len == 0 {
             return 0;
         }
@@ -101,7 +113,7 @@ impl DocumentList {
         let Some(cur) = self.current else {
             return NavOutcome::Empty;
         };
-        let len = self.files.len();
+        let len = self.docs.len();
         if len == 0 {
             return NavOutcome::Empty;
         }
@@ -138,12 +150,12 @@ impl DocumentList {
         };
         let target_idx = spread_group_start(next_group, cover_separate);
         self.current = Some(target_idx);
-        NavOutcome::Moved(self.files[target_idx].clone())
+        NavOutcome::MovedDocument(self.docs[target_idx].clone())
     }
 
     /// Jump to the last spread group under `mode` and return its canonical index path.
     pub fn last_in_mode(&mut self, mode: ReadingMode) -> Option<&Path> {
-        let len = self.files.len();
+        let len = self.docs.len();
         if len == 0 {
             return None;
         }
@@ -170,7 +182,7 @@ impl DocumentList {
     /// Returns the selected path on success, or `None` when the list is empty or the group
     /// index is out of range (leaving the current selection unchanged).
     pub fn jump_spread_group(&mut self, group_idx: usize, mode: ReadingMode) -> Option<&Path> {
-        let len = self.files.len();
+        let len = self.docs.len();
         if len == 0 || group_idx >= self.spread_group_count(mode) {
             return None;
         }

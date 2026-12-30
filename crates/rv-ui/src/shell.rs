@@ -563,6 +563,7 @@ impl ViewerShell {
         for effect in effects {
             match effect {
                 Effect::Decode { id, path } => self.handle_decode_effect(id, path, cx),
+                Effect::DecodeArchiveMember { .. } => {}
                 Effect::OpenFileDialog => self.open_file_dialog(cx),
                 Effect::ToggleFullscreen => {
                     if let Some(win) = window.as_deref_mut() {

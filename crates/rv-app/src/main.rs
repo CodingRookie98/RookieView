@@ -41,8 +41,8 @@ use rv_core::cli_overrides::SharedCliOverrides;
 use rv_core::ports::{AnimationOpener, MetadataExtractor};
 use rv_core::{
     AppConfig, BookmarkEntry, ColorManagementMode, DecodedImage, DocumentList, Effect,
-    ImageDecoder, ImageError, UpdateInfo, ViewerSession, WhatsNewPresentation,
-    decide_whats_new_presentation,
+    ImageDecoder, ImageError, OpenTargetKind, UpdateInfo, ViewerSession, WhatsNewPresentation,
+    classify_open_path, decide_whats_new_presentation,
 };
 use rv_image::{
     DefaultAnimationOpener, DefaultDecoder, ExifDateTakenProvider, ExifMetadataExtractor,
@@ -78,10 +78,16 @@ fn timing_env_enabled() -> bool {
 }
 
 fn open_document_list(path: &Path) -> Result<DocumentList, ImageError> {
-    if path.is_dir() {
-        DocumentList::from_dir(path)
-    } else {
-        DocumentList::from_file(path)
+    match classify_open_path(path, path.is_dir()) {
+        OpenTargetKind::Directory => DocumentList::from_dir(path),
+        OpenTargetKind::ImageFile(_) => DocumentList::from_file(path),
+        OpenTargetKind::ArchiveFile(_) => Err(ImageError::Unsupported(
+            "archive open support is pending the rv-archive adapter (Wave 3A)".to_owned(),
+        )),
+        OpenTargetKind::Unsupported => Err(ImageError::Unsupported(format!(
+            "unsupported open target: {}",
+            path.display()
+        ))),
     }
 }
 

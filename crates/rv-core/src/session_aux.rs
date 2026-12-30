@@ -15,6 +15,20 @@ pub(super) fn initial_slideshow_seed() -> u64 {
 }
 
 impl ViewerSession {
+    pub(super) fn set_natural_or_archive_sort_mode(&mut self, cmd: Command) -> Vec<Effect> {
+        match cmd {
+            Command::SetNaturalSortMode(m) => self.config.natural_sort_mode = m,
+            Command::SetArchiveGroupMode(m) => self.config.archive_group_mode = m,
+            _ => return Vec::new(),
+        }
+        self.resort_session_documents();
+        let mut e = vec![Effect::PersistConfig];
+        if !matches!(self.reading_mode, ReadingMode::Single) {
+            e.extend(self.begin_spread_load());
+        }
+        e
+    }
+
     pub(super) fn document_file_name<'a>(
         &'a self,
         list: Option<&'a DocumentList>,
@@ -193,7 +207,7 @@ impl ViewerSession {
         self.stop_animation();
         self.reset_image_context();
 
-        let Some((primary_path, secondary_path)) = self.resolve_spread_paths() else {
+        let Some((primary_doc, secondary_doc)) = self.resolve_spread_docs() else {
             self.state = LoadState::Empty;
             self.secondary_state = LoadState::Empty;
             return Vec::new();
@@ -201,31 +215,23 @@ impl ViewerSession {
 
         let id1 = self.alloc_load_id();
         self.state = LoadState::Loading(id1);
-        let mut effects = vec![Effect::Decode {
-            id: id1,
-            path: primary_path.clone(),
-        }];
-        if self.emit_metadata_on_load {
+        let mut effects = vec![self.decode_effect(id1, primary_doc.clone())];
+        if self.emit_metadata_on_load
+            && let Some(path) = primary_doc.as_disk_path().map(Path::to_path_buf)
+        {
             self.aux.metadata_requested_for = Some(id1);
-            effects.push(Effect::ExtractMetadata {
-                id: id1,
-                path: primary_path,
-            });
+            effects.push(Effect::ExtractMetadata { id: id1, path });
         }
 
-        if let Some(sec_path) = secondary_path {
+        if let Some(sec_doc) = secondary_doc {
             let id2 = self.alloc_load_id();
             self.secondary_state = LoadState::Loading(id2);
-            effects.push(Effect::Decode {
-                id: id2,
-                path: sec_path.clone(),
-            });
-            if self.emit_metadata_on_load {
+            effects.push(self.decode_effect(id2, sec_doc.clone()));
+            if self.emit_metadata_on_load
+                && let Some(path) = sec_doc.as_disk_path().map(Path::to_path_buf)
+            {
                 self.aux.secondary_metadata_requested_for = Some(id2);
-                effects.push(Effect::ExtractMetadata {
-                    id: id2,
-                    path: sec_path,
-                });
+                effects.push(Effect::ExtractMetadata { id: id2, path });
             }
         } else {
             self.secondary_state = LoadState::Empty;
@@ -234,19 +240,40 @@ impl ViewerSession {
         effects
     }
 
-    pub(super) fn resolve_spread_paths(&self) -> Option<(PathBuf, Option<PathBuf>)> {
+    fn decode_effect(&self, id: LoadId, doc: DocumentRef) -> Effect {
+        match doc {
+            DocumentRef::Disk(path) => Effect::Decode { id, path },
+            DocumentRef::ArchiveMember { .. } => Effect::DecodeArchiveMember { id, doc },
+        }
+    }
+
+    pub(super) fn resolve_spread_docs(&self) -> Option<(DocumentRef, Option<DocumentRef>)> {
         let list = self.list.as_ref()?;
-        let (first_idx, opt_second_idx) = list.spread_reading_indices(self.reading_mode)?;
-        let first_path = list.files().get(first_idx)?.clone();
-        let second_path = opt_second_idx.and_then(|idx| list.files().get(idx).cloned());
-        Some((first_path, second_path))
+        let (first_idx, second_idx) = list.spread_reading_indices(self.reading_mode)?;
+        let first_doc = list.doc_at(first_idx)?.clone();
+        let second_doc = second_idx.and_then(|idx| list.doc_at(idx).cloned());
+        Some((first_doc, second_doc))
+    }
+
+    pub(super) fn resolve_spread_paths(&self) -> Option<(PathBuf, Option<PathBuf>)> {
+        let (first, second) = self.resolve_spread_docs()?;
+        let first_path = first.as_disk_path()?.to_path_buf();
+        Some((
+            first_path,
+            second.and_then(|doc| doc.as_disk_path().map(Path::to_path_buf)),
+        ))
     }
 
     pub(super) fn current_path(&self) -> Option<PathBuf> {
+        self.primary_doc()
+            .and_then(DocumentRef::as_disk_path)
+            .map(Path::to_path_buf)
+    }
+
+    pub(super) fn primary_doc(&self) -> Option<&DocumentRef> {
         self.list
             .as_ref()
-            .and_then(|l| l.primary_path(self.reading_mode))
-            .map(Path::to_path_buf)
+            .and_then(|l| l.primary_doc(self.reading_mode))
     }
 
     pub(super) fn apply_slot_decode(
@@ -333,47 +360,54 @@ impl ViewerSession {
             Command::NavStep(delta) => list.step_spread_with(delta, mode, policy),
             Command::NavFirst => list
                 .first()
-                .map_or(NavOutcome::Empty, |p| NavOutcome::Moved(p.to_path_buf())),
+                .map(|path| NavOutcome::Moved(path.to_path_buf()))
+                .unwrap_or(NavOutcome::Empty),
             Command::NavLast => list
                 .last_in_mode(mode)
-                .map_or(NavOutcome::Empty, |p| NavOutcome::Moved(p.to_path_buf())),
+                .map(|path| NavOutcome::Moved(path.to_path_buf()))
+                .unwrap_or(NavOutcome::Empty),
             Command::NavJump(index) => list
                 .jump(index)
-                .map_or(NavOutcome::Empty, |p| NavOutcome::Moved(p.to_path_buf())),
+                .map(|path| NavOutcome::Moved(path.to_path_buf()))
+                .unwrap_or(NavOutcome::Empty),
             _ => return Vec::new(),
         };
         match outcome {
-            NavOutcome::Moved(_) => {
+            NavOutcome::Moved(_) | NavOutcome::MovedDocument(_) => {
                 self.stop_slideshow_silently();
                 self.begin_spread_load()
             }
-            NavOutcome::HitFirst => self.emit_osd(OsdHint::BoundaryFirst),
-            NavOutcome::HitLast => self.emit_osd(OsdHint::BoundaryLast),
+            NavOutcome::HitFirst | NavOutcome::DocHitFirst => self.emit_osd(OsdHint::BoundaryFirst),
+            NavOutcome::HitLast | NavOutcome::DocHitLast => self.emit_osd(OsdHint::BoundaryLast),
             NavOutcome::Empty => Vec::new(),
         }
     }
 
-    pub(super) fn project_list_from_source(&mut self, anchor: Option<&Path>) {
-        let Some(source) = self.source_files.as_deref() else {
+    pub(super) fn project_list_from_source(&mut self, anchor: Option<&DocumentRef>) {
+        let Some(source) = self.source_docs.as_deref() else {
             return;
         };
-        let (files, index) = if self.config.group_paired_files {
-            crate::grouping::collapse_paired_files(source, anchor, self.config.grouping_preference)
+        let (docs, index) = if self.config.group_paired_files {
+            crate::grouping::collapse_paired_documents(
+                source,
+                anchor,
+                self.config.grouping_preference,
+            )
         } else {
             let idx = anchor
                 .and_then(|target| source.iter().position(|candidate| candidate == target))
                 .or_else(|| (!source.is_empty()).then_some(0));
             (source.to_vec(), idx)
         };
-        self.list = Some(DocumentList::from_paths(files, index));
+        self.list = Some(DocumentList::from_documents(docs, index));
     }
 
     pub(super) fn apply_grouping_config_change(&mut self) -> Vec<Effect> {
         let mut effects = vec![Effect::PersistConfig];
-        if self.source_files.is_some() {
+        if self.source_docs.is_some() {
             let prev_spread = self.resolve_spread_paths();
-            let anchor = self.current_path();
-            self.project_list_from_source(anchor.as_deref());
+            let anchor = self.primary_doc().cloned();
+            self.project_list_from_source(anchor.as_ref());
             if self.resolve_spread_paths() != prev_spread {
                 effects.extend(self.begin_spread_load());
             }
@@ -381,20 +415,39 @@ impl ViewerSession {
         effects
     }
 
+    pub(super) fn sort_list_with_config(&mut self, list: &mut DocumentList) {
+        list.sort_documents_with_meta(
+            self.sort_order,
+            self.config.natural_sort_mode,
+            self.config.archive_group_mode,
+            &crate::UnicodeNaturalComparator,
+            self.date_taken_provider.as_deref(),
+        );
+    }
+
+    pub(super) fn resort_session_documents(&mut self) {
+        let anchor = self.primary_doc().cloned();
+        if let Some(source_docs) = self.source_docs.take() {
+            let mut full_list = DocumentList::from_documents(source_docs, None);
+            self.sort_list_with_config(&mut full_list);
+            self.source_docs = Some(full_list.docs().to_vec());
+            self.project_list_from_source(anchor.as_ref());
+        }
+        if self.list.is_some() {
+            let mut list = self.list.take();
+            if let Some(ref mut list) = list {
+                self.sort_list_with_config(list);
+            }
+            self.list = list;
+        }
+    }
+
     pub(super) fn set_sort_order(&mut self, order: SortOrder) -> Vec<Effect> {
         self.sort_order = order;
         self.config.sort_order = order;
         let mut effects = vec![Effect::PersistConfig];
         let prev_spread = self.resolve_spread_paths();
-        let anchor = self.current_path();
-        if let Some(source_files) = self.source_files.take() {
-            let mut full_list = DocumentList::from_paths(source_files, None);
-            full_list.sort_by_with_provider(order, self.date_taken_provider.as_deref());
-            self.source_files = Some(full_list.files().to_vec());
-            self.project_list_from_source(anchor.as_deref());
-        } else if let Some(list) = self.list.as_mut() {
-            list.sort_by_with_provider(order, self.date_taken_provider.as_deref());
-        }
+        self.resort_session_documents();
         if self.reading_mode != ReadingMode::Single && prev_spread != self.resolve_spread_paths() {
             effects.extend(self.begin_spread_load());
         }
@@ -403,7 +456,12 @@ impl ViewerSession {
 
     pub(super) fn set_reading_mode(&mut self, mode: ReadingMode) -> Vec<Effect> {
         self.reading_mode = mode;
-        let effects = if self.list.as_ref().and_then(DocumentList::current).is_some() {
+        let effects = if self
+            .list
+            .as_ref()
+            .and_then(DocumentList::current_doc)
+            .is_some()
+        {
             self.begin_spread_load()
         } else {
             self.reset_image_context();
@@ -571,7 +629,7 @@ impl ViewerSession {
         self.stop_slideshow_silently();
         self.stop_animation();
         self.reset_image_context();
-        self.source_files = None;
+        self.source_docs = None;
         self.list = None;
         self.memory_label = Some(label);
         let id = self.alloc_load_id();
@@ -658,25 +716,23 @@ impl ViewerSession {
         }
         self.aux.overlay = OverlayState::Exif;
         let mut effects = Vec::new();
-        if let Some((path, sec_path)) = self.resolve_spread_paths() {
-            if self.aux.metadata.is_none()
-                && let Some(id) = self.current_primary_id()
-                && self.aux.metadata_requested_for != Some(id)
-            {
-                self.aux.metadata_requested_for = Some(id);
-                effects.push(Effect::ExtractMetadata { id, path });
-            }
-            if let Some(sec_path) = sec_path
-                && self.aux.secondary_metadata.is_none()
-                && let Some(id2) = self.current_secondary_id()
-                && self.aux.secondary_metadata_requested_for != Some(id2)
-            {
-                self.aux.secondary_metadata_requested_for = Some(id2);
-                effects.push(Effect::ExtractMetadata {
-                    id: id2,
-                    path: sec_path,
-                });
-            }
+        if let Some(primary) = self.primary_doc()
+            && self.aux.metadata.is_none()
+            && let Some(id) = self.current_primary_id()
+            && self.aux.metadata_requested_for != Some(id)
+            && let Some(path) = primary.as_disk_path().map(Path::to_path_buf)
+        {
+            self.aux.metadata_requested_for = Some(id);
+            effects.push(Effect::ExtractMetadata { id, path });
+        }
+        if let Some((_, Some(secondary))) = self.resolve_spread_docs()
+            && self.aux.secondary_metadata.is_none()
+            && let Some(id2) = self.current_secondary_id()
+            && self.aux.secondary_metadata_requested_for != Some(id2)
+            && let Some(path) = secondary.as_disk_path().map(Path::to_path_buf)
+        {
+            self.aux.secondary_metadata_requested_for = Some(id2);
+            effects.push(Effect::ExtractMetadata { id: id2, path });
         }
         effects
     }
@@ -707,17 +763,24 @@ impl ViewerSession {
                 };
                 self.stop_slideshow_silently();
                 if let Some(list) = self.list.as_mut() {
-                    if let Some(pos) = list.files().iter().position(|p| p == &target) {
+                    if let Some(pos) = list
+                        .docs()
+                        .iter()
+                        .position(|doc| doc.as_disk_path() == Some(target.as_path()))
+                    {
                         let _ = list.jump(pos);
                         return self.begin_spread_load();
                     }
                     if self.config.group_paired_files
-                        && let Some(source) = self.source_files.as_deref()
-                        && source.iter().any(|p| p == &target)
+                        && let Some(source) = self.source_docs.as_deref()
+                        && source
+                            .iter()
+                            .any(|doc| doc.as_disk_path() == Some(target.as_path()))
                     {
-                        let (_, mapped_idx) = crate::grouping::collapse_paired_files(
+                        let selected_doc = DocumentRef::Disk(target.clone());
+                        let (_, mapped_idx) = crate::grouping::collapse_paired_documents(
                             source,
-                            Some(target.as_path()),
+                            Some(&selected_doc),
                             self.config.grouping_preference,
                         );
                         if let Some(pos) = mapped_idx
@@ -728,7 +791,10 @@ impl ViewerSession {
                         }
                     }
                 }
-                self.with_open_list(DocumentList::from_paths(vec![target], Some(0)))
+                self.with_open_list(DocumentList::from_documents(
+                    vec![DocumentRef::Disk(target)],
+                    Some(0),
+                ))
             }
             Command::RemoveBookmark(index) if index < self.aux.bookmarks.len() => {
                 self.aux.bookmarks.remove(index);
@@ -857,19 +923,19 @@ impl ViewerSession {
         if old_path == new_path || new_path.as_os_str().is_empty() {
             return Vec::new();
         }
-        if let Some(source) = self.source_files.as_mut() {
-            for path in source.iter_mut() {
-                if path == old_path {
-                    *path = new_path.to_path_buf();
+        if let Some(source) = self.source_docs.as_mut() {
+            for doc in source.iter_mut() {
+                if doc.as_disk_path() == Some(old_path) {
+                    *doc = DocumentRef::Disk(new_path.to_path_buf());
                 }
             }
         }
         if let Some(list) = self.list.as_mut() {
             let matches: Vec<usize> = list
-                .files()
+                .docs()
                 .iter()
                 .enumerate()
-                .filter_map(|(index, path)| (path == old_path).then_some(index))
+                .filter_map(|(index, doc)| (doc.as_disk_path() == Some(old_path)).then_some(index))
                 .collect();
             for index in matches {
                 let _ = list.rename_at(index, new_path.to_path_buf());

@@ -271,7 +271,10 @@ impl ArchivePassword {
         &self.0
     }
 
-    /// Consume the password and return its bytes, zeroizing the owned buffer first.
+    /// Consume the password and return its owned byte buffer.
+    ///
+    /// Uses [`std::mem::take`] to move the buffer out and leaves the wrapper's buffer empty;
+    /// the returned `Vec<u8>` is no longer zeroized on drop.
     pub fn into_bytes(mut self) -> Vec<u8> {
         std::mem::take(&mut self.0)
     }
