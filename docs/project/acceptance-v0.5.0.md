@@ -1,6 +1,6 @@
 # RookieView v0.5.0 验收记录
 
-> **状态**：**RELEASE_PREP**（准备于 `feat/v0.5.0-hdr-color` @ `cbc5272` + 本次发版封装提交；**尚未合入 `main`、未 `git push`、未打 tag `v0.5.0`、未发布 GitHub Release**）。
+> **状态**：**RELEASED**（annotated tag `v0.5.0` @ `577889a`，Release Run `52687771979` 全绿，GitHub Release 与滚动 `update-manifest` 已核验发布；CI Run `52687756866` 的 `Windows x64` / `Linux x64` 全绿，`License & Advisory Gate` 因 RustSec 新增 `RUSTSEC-2026-0740`/`0741` 失败并由紧随的 `BL-082` 依赖补丁 commit 闭环）。
 > **版本类型**：MINOR（独立功能阶段，严格对齐 [ADR-0001](./decisions/0001-version-numbering.md)、[ADR-0013](./decisions/0013-v0.5.0-native-hdr-3d-lut-and-ultrahdr-probe.md) 与 [roadmap.md](./roadmap.md) 方案 A）。
 > **基线与分支**：基于 `main @ ad41a3d`（`v0.4.1` 已发布 @ `1a921cd`，tag `v0.4.1`）切出 `feat/v0.5.0-hdr-color`。
 
@@ -23,6 +23,8 @@
 | `2807486` | **R1 红队 9 项修复** | 3 P1（`Arc` 回收、最小化隐藏 Underlay、HDR 线性背景与 `clear_color` + `v050_hdr_backdrop_regression`）+ 5 P2（`HMONITOR` TTL、推迟预处理/去重/`LoadingOnly`、`Lost` 先置 `None`、`Auto` 仅看 `color.is_hdr`、单通道源色彩空间顺序）+ P3 #9 | **PASS** |
 | `8b75bfc` | **Windows CUA 实机 3 项修复** | Windows 优先 `Backends::DX12`（回退 `PRIMARY`）+ 隐藏态 `probe_surface_caps()`；`hdr_button_is_active` 仅在原生 HDR 激活时高亮；`top_panel_metrics` + `rv-top-panel-scroll` 与 `meta_info` footer `flex_shrink_0` | **PASS** |
 | `cbc5272` | **跨屏峰值刷新修复** | `sync_geometry_for_probe()` 在 `probe_surface_caps()`/`sync_and_render()` 查询 DXGI `surface_max_nits()` 前对齐隐藏 Underlay 几何，修复 `AUO20ED ↔ XMI300C` 往返读到旧 `300 nits`；补结构契约单测 | **PASS**（见 §2.5 未重跑 CUA 边界） |
+| `c6095f9` | `v0.5.0` 版本与文档封装 | `Cargo.toml` / `Cargo.lock`（仅 6 个 workspace crate）/ `installer/windows/rookieview.iss` / `release-notes/v0.5.0.json` / `host_adapters.rs` / `test_generate_latest_json.py` / `CHANGELOG.md` / `README*.md` / `docs/**` | **PASS** |
+| `577889a` | Merge & Tag `v0.5.0` | `--no-ff` 合并 `feat/v0.5.0-hdr-color` 至 `main` 并打 annotated tag `v0.5.0` | **RELEASED** |
 
 ---
 
@@ -65,13 +67,16 @@
 
 ## 4. CI / Release 运行与发布产物哈希
 
-- **Merge Commit / Tag**：待合入 `main` 并打 annotated tag `v0.5.0` 后回填。
-- **GitHub Release / CI Run / Release Run**：待合入 `main` 并打 tag `v0.5.0` 触发 Release 工作流后回填。
+- **Merge Commit / Tag**：`main` @ `577889a0685a3b9a3f64f3ea24348642db5ef9ed`（`577889a`）/ annotated tag `v0.5.0`
+- **GitHub Release**：<https://github.com/CodingRookie98/RookieView/releases/tag/v0.5.0>（`publishedAt: 2026-12-30T06:00:25Z`，`isDraft: false`，`isPrerelease: false`）
+- **Release Run**：[`52687771979`](https://github.com/CodingRookie98/RookieView/actions/runs/52687771979) — `Windows x64 release artifacts`: `success`、`Linux x64 release tarball`: `success`、`Publish GitHub release and rolling update manifest`: `success`
+- **CI Run**：[`52687756866`](https://github.com/CodingRookie98/RookieView/actions/runs/52687756866) — `Windows x64`: `success`（27m41s）、`Linux x64`: `success`（9m52s）、`License & Advisory Gate`: `failure`（17s，RustSec 数据库新增 `RUSTSEC-2026-0740` / `RUSTSEC-2026-0741` 命中 Linux 传递依赖 `zbus 5.19.0`/`6.9.0` 与 `zvariant 5.15.1`，同时既有 `RUSTSEC-2026-0724` 已发布 5.x 补丁；紧随本提交的 `BL-082` 依赖补丁 commit 升级 `zbus`/`zvariant` 并移除临时豁免以恢复 `main` CI 全绿）
+- **Rolling `update-manifest`**：`channels.json`（`schema_version: 2`，`stable.version: "0.5.0"`，`generated_at: 2026-12-30T06:00:27Z`，`11,540` bytes，SHA-256 `e90bca0a5e54fc21ce86efba4930d05559dd6125b378bf6e43ff2c3cf82d6c8d`）与 `channels.json.sig`（`89` bytes，SHA-256 `1530e4a85d5b6a3e00871942c42f2d2e3fe89103084c3de06aab2d39e64fc598`）已签名发布，三项平台资产大小与哈希与 `SHA256SUMS.txt` 完全一致。
 
 | 发布产物 | 大小 (Bytes) | SHA-256 |
 | :--- | ---: | :--- |
-| `RookieView-v0.5.0-win-x64-setup.exe` | 待回填 | 待合入 `main` 并打 tag `v0.5.0` 触发 Release 工作流后回填 |
-| `RookieView-v0.5.0-win-x64.zip` | 待回填 | 待合入 `main` 并打 tag `v0.5.0` 触发 Release 工作流后回填 |
-| `RookieView-v0.5.0-linux-x64.tar.gz` | 待回填 | 待合入 `main` 并打 tag `v0.5.0` 触发 Release 工作流后回填 |
-| `LibRaw-0.22.3.tar.gz` | 待回填 | 待合入 `main` 并打 tag `v0.5.0` 触发 Release 工作流后回填 |
-| `SHA256SUMS.txt` | 待回填 | 待合入 `main` 并打 tag `v0.5.0` 触发 Release 工作流后回填 |
+| `RookieView-v0.5.0-win-x64-setup.exe` | 13,368,723 | `2bc9a1306f49499311f5f1d7b61bf5f2d7b21ef42eccc25d01b9090a31dfb440` |
+| `RookieView-v0.5.0-win-x64.zip` | 17,507,053 | `e47ce6cb0569dbf1e4ea2e9b2ff53635c80633e0381999933bc445d0459ea174` |
+| `RookieView-v0.5.0-linux-x64.tar.gz` | 21,881,192 | `b6fef24368a8e1e4024cf13f6ddf04862524e36d6dd9e9288a5bb9765f64f782` |
+| `LibRaw-0.22.3.tar.gz` | 612,705 | `7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c` |
+| `SHA256SUMS.txt` | 386 | `a1034528ce743905694880a5d71f64297e2593c28b52d00f76a735aba3c18d9c` |

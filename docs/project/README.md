@@ -1,11 +1,11 @@
 # RookieView 项目计划区
 
-当前状态：**`v0.5.0`** 处于 **`RELEASE_PREP`**（`BL-028` ③ / `BL-067` / `BL-068`，见 [验收记录](acceptance-v0.5.0.md)，**尚未发布**）；最新已发布仍为 **`v0.4.1`**（tag `v0.4.1` @ `1a921cd`，见 [验收记录](acceptance-v0.4.1.md)）；下一功能阶段 **`v0.6.0`**（压缩包直看与高级排序）。按 2026-12-27 方案 A（[ADR-0001 修订](decisions/0001-version-numbering.md)），后续为 `v0.6.0`–`v0.10.0` 独立功能 MINOR 与 `v1.0.0` GA；完整排期见 [Roadmap](roadmap.md)。
+当前状态：最新已发布 **`v0.5.0`**（`BL-028` ③ / `BL-067` / `BL-068`，tag `v0.5.0` @ `577889a`，见 [验收记录](acceptance-v0.5.0.md)）；上一已发布为 **`v0.4.1`**（tag `v0.4.1` @ `1a921cd`，见 [验收记录](acceptance-v0.4.1.md)）；下一功能阶段 **`v0.6.0`**（压缩包直看与高级排序）。按 2026-12-27 方案 A（[ADR-0001 修订](decisions/0001-version-numbering.md)），后续为 `v0.6.0`–`v0.10.0` 独立功能 MINOR 与 `v1.0.0` GA；完整排期见 [Roadmap](roadmap.md)。
 
 ## 当前计划与待办
 
-- [v0.5.0 实施计划](plans/2026-12-29-v0.5.0-plan.md) · [v0.5.0 验收记录（RELEASE_PREP）](acceptance-v0.5.0.md) · [v0.4.1 验收记录（已发布）](acceptance-v0.4.1.md) · [v0.4.0 实施计划](plans/2026-12-27-v0.4.0-plan.md) · [v0.4.0 验收记录（已发布）](acceptance-v0.4.0.md)
-- [Roadmap](roadmap.md)（唯一排期真相源：`v0.5.0` `RELEASE_PREP`，下一 `v0.6.0`；`v0.6.0`–`v0.10.0` 为独立功能 MINOR，`v1.0.0` 为等价稳定版 GA）
+- [v0.5.0 实施计划](plans/2026-12-29-v0.5.0-plan.md) · [v0.5.0 验收记录（已发布）](acceptance-v0.5.0.md) · [v0.4.1 验收记录（已发布）](acceptance-v0.4.1.md) · [v0.4.0 实施计划](plans/2026-12-27-v0.4.0-plan.md) · [v0.4.0 验收记录（已发布）](acceptance-v0.4.0.md)
+- [Roadmap](roadmap.md)（唯一排期真相源：最新已发布 `v0.5.0`，下一 `v0.6.0`；`v0.6.0`–`v0.10.0` 为独立功能 MINOR，`v1.0.0` 为等价稳定版 GA）
 - [分级验收规范（Tier 0–3）](verification-policy.md)
 - [长期需求与待办台账（Backlog，唯一登记表）](backlog.md)
 
