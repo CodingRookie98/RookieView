@@ -8,10 +8,17 @@
 //! The Wave 2B/2C container decoders build on the [`safety`] primitives; Wave 2A lands the
 //! safety boundary plus the dependency/audit gate evidence.
 
+pub mod builtin;
+mod common;
 pub mod safety;
+pub mod sevenz_backend;
+pub mod tar_backend;
 /// Wave 2A compatibility facade pinning the D-02 container crates so production builds link
 /// and exercise them even before the Wave 2B/2C container decoders land.
 pub mod wave2a_dependency_facade;
+pub mod zip_backend;
+
+pub use builtin::BuiltinArchiveBackend;
 
 pub use safety::{
     ArchiveLimitsExt, BoundedByteReader, BoundedReadErrorKind, SanitizedArchivePath, SessionQuota,
