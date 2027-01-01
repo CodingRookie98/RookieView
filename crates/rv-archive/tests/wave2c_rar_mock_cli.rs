@@ -623,6 +623,29 @@ fn stdout_over_member_limit_kills_child_and_reports_bomb() {
 }
 
 #[test]
+fn stdout_over_compression_ratio_kills_child_and_reports_bomb() {
+    let env = MockEnv::new("ratio-stdout");
+    let archive = env.archive("ratio.cbr");
+    let limits = ArchiveLimits {
+        max_member_bytes: 1024 * 1024,
+        max_compression_ratio: 10,
+        ..ArchiveLimits::default()
+    };
+    let started = Instant::now();
+    let err = read_with(
+        &env.sevenz_backend_for("huge_stdout"),
+        &archive,
+        0,
+        "one.png",
+        None,
+        &limits,
+    )
+    .expect_err("stdout over compression ratio cap must fail");
+    assert_kind(&err, ArchiveErrorKind::BombOrQuotaExceeded);
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
 fn timeout_and_cancel_kill_the_external_process() {
     let env = MockEnv::new("timeout-cancel");
     let archive = env.archive("sleep.cbr");
@@ -630,16 +653,10 @@ fn timeout_and_cancel_kill_the_external_process() {
         external_timeout_ms: 150,
         ..ArchiveLimits::default()
     };
+    let backend = env.unrar_backend_for("sleep");
     let started = Instant::now();
-    let err = read_with(
-        &env.unrar_backend_for("sleep"),
-        &archive,
-        0,
-        "one.png",
-        None,
-        &limits,
-    )
-    .expect_err("timeout must kill external CLI");
+    let err = read_with(&backend, &archive, 0, "one.png", None, &limits)
+        .expect_err("timeout must kill external CLI");
     assert!(
         matches!(
             err,
@@ -649,7 +666,6 @@ fn timeout_and_cancel_kill_the_external_process() {
     );
     assert!(started.elapsed() < Duration::from_secs(5));
 
-    let backend = env.unrar_backend_for("sleep");
     let cancel = Arc::new(AtomicBool::new(false));
     let cancel_thread = cancel.clone();
     let cancel_handle = std::thread::spawn(move || {

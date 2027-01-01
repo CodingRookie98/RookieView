@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use rv_core::{
-    ArchiveEntryId, ArchiveErrorKind, ArchiveFormat, ArchiveGroupMode, ArchiveLimits, Command,
-    DocumentList, DocumentRef, ImageError, ImageErrorKind, NaturalSortMode, PasswordScope,
-    ViewerSession,
+    ArchiveEntryId, ArchiveErrorKind, ArchiveFormat, ArchiveGroupMode, ArchiveLimits,
+    ArchivePassword, Command, DocumentList, DocumentRef, ImageError, ImageErrorKind,
+    NaturalSortMode, PasswordScope, ViewerSession,
 };
 use rv_ui::archive_flow::{
     ArchivePasswordDialog, ArchiveUiError, PasswordKey, SolidScanProgress,
@@ -440,4 +440,46 @@ fn archive_formats_and_sorting_enums_have_ui_panel_keys() {
         ArchiveGroupMode::FoldersAndArchivesFirst
     );
     let _ = (ArchiveLimits::default(), ui.archive.passwords.len());
+}
+
+#[test]
+fn clear_session_secrets_bumps_open_seq_and_clears_navigation_state() {
+    use rv_ui::archive_flow::{ArchiveStackFrame, PendingArchiveOpen};
+    let mut ui = ShellUiState::default();
+    let initial_seq = ui.archive.open_seq;
+    ui.archive.archive_path = Some(PathBuf::from("book.cbz"));
+    ui.archive.format = Some(ArchiveFormat::Zip);
+    ui.archive.nested_chain = vec![rv_core::ArchiveEntryId(1)];
+    ui.archive.pending_open = Some(PendingArchiveOpen {
+        archive_path: PathBuf::from("next.cbz"),
+        format: ArchiveFormat::Zip,
+        nested_chain: vec![rv_core::ArchiveEntryId(2)],
+    });
+    ui.archive.pending_parent_frame = Some(ArchiveStackFrame {
+        archive_path: PathBuf::from("book.cbz"),
+        format: ArchiveFormat::Zip,
+        nested_chain: Vec::new(),
+        nested_archives: Vec::new(),
+    });
+    ui.archive.pending_pop_parent = true;
+    ui.archive.open_stack.push(ArchiveStackFrame {
+        archive_path: PathBuf::from("book.cbz"),
+        format: ArchiveFormat::Zip,
+        nested_chain: Vec::new(),
+        nested_archives: Vec::new(),
+    });
+    ui.archive
+        .push_password(ArchivePassword::new(b"secret".to_vec()));
+
+    ui.archive.clear_session_secrets();
+
+    assert_eq!(ui.archive.open_seq, initial_seq.wrapping_add(1));
+    assert!(ui.archive.archive_path.is_none());
+    assert!(ui.archive.format.is_none());
+    assert!(ui.archive.nested_chain.is_empty());
+    assert!(ui.archive.pending_open.is_none());
+    assert!(ui.archive.pending_parent_frame.is_none());
+    assert!(!ui.archive.pending_pop_parent);
+    assert!(ui.archive.open_stack.is_empty());
+    assert!(ui.archive.passwords.is_empty());
 }

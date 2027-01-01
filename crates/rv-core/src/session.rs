@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use crate::cli_overrides::CliConfigOverrides;
 use crate::command::{Command, Effect};
-use crate::document_ref::DocumentRef;
+use crate::document_ref::{DocumentRef, NaturalComparator, UnicodeNaturalComparator};
 use crate::effects::{ColorChannelView, ImageAdjustments};
 use crate::metadata::ImageMetadata;
 use crate::navigation::NavOutcome;
@@ -82,6 +82,7 @@ pub struct ViewerSession {
     reading_mode: ReadingMode,
     sort_order: SortOrder,
     date_taken_provider: Option<Arc<dyn DateTakenProvider>>,
+    natural_comparator: Arc<dyn NaturalComparator>,
     slideshow_seed: u64,
     chrome: ChromeFlags,
     aux: SessionAux,
@@ -117,6 +118,7 @@ impl ViewerSession {
             reading_mode: ReadingMode::default(),
             sort_order: SortOrder::default(),
             date_taken_provider: None,
+            natural_comparator: Arc::new(UnicodeNaturalComparator),
             slideshow_seed: session_aux::initial_slideshow_seed(),
             chrome: ChromeFlags::default(),
             aux: SessionAux::default(),
@@ -215,6 +217,10 @@ impl ViewerSession {
     pub fn set_date_taken_provider(&mut self, provider: Arc<dyn DateTakenProvider>) {
         self.date_taken_provider = Some(provider);
     }
+    /// Install the natural string comparator used when sorting session documents.
+    pub fn set_natural_comparator(&mut self, comparator: Arc<dyn NaturalComparator>) {
+        self.natural_comparator = comparator;
+    }
     /// Drain any asynchronous effects queued by callbacks such as [`Self::on_decoded`].
     pub fn drain_effects(&mut self) -> Vec<Effect> {
         std::mem::take(&mut self.aux.pending_effects)
@@ -226,21 +232,9 @@ impl ViewerSession {
         self.stop_slideshow_silently();
         self.stop_animation();
         if self.sort_order != SortOrder::NameAsc {
-            list.sort_by_with_provider(self.sort_order, self.date_taken_provider.as_deref());
+            self.sort_list_with_config(&mut list);
         }
-        let selected = list.current_doc().cloned();
-        self.source_docs = Some(list.docs().to_vec());
-        self.project_list_from_source(selected.as_ref());
-        let has_current = self.list.as_ref().and_then(|l| l.current_doc()).is_some();
-        if has_current {
-            self.begin_spread_load()
-        } else {
-            self.reset_image_context();
-            self.state = LoadState::Empty;
-            self.secondary_state = LoadState::Empty;
-            self.aux.metadata_requested_for = None;
-            Vec::new()
-        }
+        self.open_list_inner(list)
     }
 
     /// Replace the current document list with typed documents and start loading the selected entry.
@@ -654,7 +648,6 @@ impl ViewerSession {
                 title_path: DocumentSnapshot::title_path_for(
                     list.and_then(|l| l.primary_doc(self.reading_mode)),
                 ),
-
                 current_index: list.and_then(|l| l.primary_index(self.reading_mode)),
                 has_list: list.is_some(),
                 reading_mode: self.reading_mode,

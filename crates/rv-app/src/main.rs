@@ -127,7 +127,13 @@ fn build_session_for_path(
                     "opening startup target path={}",
                     redact_path_for_log(path, debug_log)
                 );
-                ViewerSession::from_document_list_with_config(list, cfg.clone())
+                let mut session = ViewerSession::with_config(cfg.clone());
+                session.set_date_taken_provider(Arc::new(ExifDateTakenProvider));
+                session.set_natural_comparator(Arc::new(
+                    rv_app::platform::natural_sort::PlatformNaturalComparator,
+                ));
+                let effects = session.with_open_list_sorted(list);
+                (session, effects)
             }
             Err(error) => {
                 log::warn!(
@@ -145,6 +151,9 @@ fn build_session_for_path(
         session = session.with_shared_cli_profile_overrides(shared);
     }
     session.set_date_taken_provider(Arc::new(ExifDateTakenProvider));
+    session.set_natural_comparator(Arc::new(
+        rv_app::platform::natural_sort::PlatformNaturalComparator,
+    ));
     (session, effects)
 }
 
@@ -415,6 +424,9 @@ fn open_viewer_window(
                     fallback = fallback.with_shared_cli_profile_overrides(shared);
                 }
                 fallback.set_date_taken_provider(Arc::new(ExifDateTakenProvider));
+                fallback.set_natural_comparator(Arc::new(
+                    rv_app::platform::natural_sort::PlatformNaturalComparator,
+                ));
                 (
                     ShellConfig::minimal(
                         Arc::new(DefaultDecoder),

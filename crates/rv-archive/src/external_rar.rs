@@ -22,7 +22,7 @@
 //!   typed [`ArchiveErrorKind`]; a wrong password is never accepted as success.
 
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
@@ -40,7 +40,7 @@ use crate::rar_discovery::{
     ExternalToolFlavor, ExternalToolInfo, discover_external_tools, probe_tool,
 };
 use crate::rar_list_parse::parse_list_output;
-use crate::safety::sanitize_archive_entry_path;
+use crate::safety::{SessionQuota, read_bounded, sanitize_archive_entry_path};
 
 /// Optional hook that runs the freshly spawned process under OS-level protections.
 ///
@@ -195,10 +195,10 @@ impl ExternalRarBackend {
         &self,
         argv: &[OsString],
         password: Option<&[u8]>,
+        stdout_cap: u64,
         limits: &ArchiveLimits,
         cancel: &AtomicBool,
     ) -> Result<RunOutput, ImageError> {
-        let stdout_cap = limits.max_member_bytes.max(1);
         let stderr_cap = limits.external_max_stderr_bytes.max(1) as u64;
         let mut command = Command::new(&self.tool.path);
         command
@@ -303,7 +303,7 @@ impl ExternalRarBackend {
                 ),
                 KillReason::StdoutLimit => archive_err(
                     ArchiveErrorKind::BombOrQuotaExceeded,
-                    "external archive tool stdout exceeded max_member_bytes and was terminated",
+                    "external archive tool stdout exceeded archive byte or ratio limit and was terminated",
                 ),
             });
         }
@@ -314,7 +314,7 @@ impl ExternalRarBackend {
         if stdout_state.limit_exceeded() {
             return Err(archive_err(
                 ArchiveErrorKind::BombOrQuotaExceeded,
-                "external tool stdout exceeded max_member_bytes",
+                "external tool stdout exceeded archive byte or ratio limit",
             ));
         }
         if stderr_state.limit_exceeded() {
@@ -407,7 +407,11 @@ impl ArchiveSessionBackend for ExternalRarBackend {
             .map(ArchivePassword::as_bytes)
             .filter(|bytes| !bytes.is_empty());
         let argv = self.list_argv(archive_path, password)?;
-        let run = self.run(&argv, password, limits, cancel)?;
+        let stdout_cap = limits
+            .max_member_bytes
+            .min(limits.max_total_session_bytes)
+            .max(1);
+        let run = self.run(&argv, password, stdout_cap, limits, cancel)?;
         parse_list_output(self.tool.flavor, &run.stdout, archive_path, limits)
     }
 
@@ -442,9 +446,25 @@ impl ArchiveSessionBackend for ExternalRarBackend {
             .map(ArchivePassword::as_bytes)
             .filter(|bytes| !bytes.is_empty());
         let stored_member = archive_entry_name(&req.raw_name)?;
+        let archive_file_len = std::fs::metadata(&req.archive_path)
+            .map_err(ImageError::Io)?
+            .len();
+        let ratio_cap = archive_file_len.saturating_mul(limits.max_compression_ratio.max(1));
+        let stdout_cap = limits
+            .max_member_bytes
+            .min(limits.max_total_session_bytes)
+            .min(ratio_cap);
         let argv = self.read_argv(&req.archive_path, &stored_member, password)?;
-        let run = self.run(&argv, password, limits, cancel)?;
-        Ok(run.stdout)
+        let run = self.run(&argv, password, stdout_cap, limits, cancel)?;
+        let quota = SessionQuota::new();
+        read_bounded(
+            Cursor::new(run.stdout),
+            limits.max_member_bytes,
+            archive_file_len,
+            &quota,
+            cancel,
+            limits,
+        )
     }
 }
 

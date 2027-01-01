@@ -249,7 +249,7 @@ fn flush_listing_entry(
         logical_parent,
         format: FormatKind::from_path(Path::new(&display_name)),
         archive_format: ArchiveFormat::from_path(Path::new(&display_name)),
-        size: Some(entry.size.unwrap_or(0)),
+        size: entry.size,
         modified_unix_secs: entry.modified,
         is_encrypted: entry.encrypted,
     });
@@ -281,4 +281,23 @@ fn parse_modified(value: &str) -> Option<i64> {
         .unwrap_or(0);
     let days = civil_from_ymd(date_parts[0], date_parts[1], date_parts[2]);
     Some(days + hour * 3600 + minute * 60 + second)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_size_is_preserved_as_none() {
+        let stdout = b"----------\nPath = page_01.png\nFolder = -\nAttributes = A\n";
+        let listing = parse_list_output(
+            ExternalToolFlavor::SevenZip,
+            stdout,
+            Path::new("book.cbr"),
+            &ArchiveLimits::default(),
+        )
+        .expect("parse listing");
+        assert_eq!(listing.entries.len(), 1);
+        assert_eq!(listing.entries[0].size, None);
+    }
 }

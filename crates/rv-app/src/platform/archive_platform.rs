@@ -60,17 +60,18 @@ fn read_registry_string(
     subkey: &str,
     value_name: &str,
 ) -> Option<String> {
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::RRF_RT_REG_SZ;
     let subkey_wide: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
     let value_wide: Vec<u16> = value_name
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    let mut buffer = [0u16; 1024];
+    const MAX_REGISTRY_BYTES: usize = 64 * 1024;
+    let mut buffer = vec![0u16; 1024];
     let mut byte_len = (buffer.len() * std::mem::size_of::<u16>()) as u32;
     // SAFETY: pointers are valid for the duration of the call and buffer length matches byte_len.
-    let status = unsafe {
+    let mut status = unsafe {
         windows_sys::Win32::System::Registry::RegGetValueW(
             root,
             subkey_wide.as_ptr(),
@@ -81,6 +82,27 @@ fn read_registry_string(
             &mut byte_len,
         )
     };
+    if status == ERROR_MORE_DATA {
+        let required_bytes = byte_len as usize;
+        if required_bytes == 0 || required_bytes > MAX_REGISTRY_BYTES {
+            return None;
+        }
+        let required_units = required_bytes.div_ceil(std::mem::size_of::<u16>());
+        buffer.resize(required_units, 0);
+        byte_len = (buffer.len() * std::mem::size_of::<u16>()) as u32;
+        // SAFETY: buffer has been resized to at least required_bytes and matches byte_len.
+        status = unsafe {
+            windows_sys::Win32::System::Registry::RegGetValueW(
+                root,
+                subkey_wide.as_ptr(),
+                value_wide.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buffer.as_mut_ptr().cast(),
+                &mut byte_len,
+            )
+        };
+    }
     if status != ERROR_SUCCESS {
         return None;
     }

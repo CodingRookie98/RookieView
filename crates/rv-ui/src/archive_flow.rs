@@ -446,6 +446,15 @@ pub struct PendingArchiveOpen {
     pub nested_chain: Vec<ArchiveEntryId>,
 }
 
+/// Saved parent container frame for safe nested-archive navigation back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArchiveStackFrame {
+    pub archive_path: PathBuf,
+    pub format: ArchiveFormat,
+    pub nested_chain: Vec<ArchiveEntryId>,
+    pub nested_archives: Vec<ArchiveEntryRef>,
+}
+
 #[derive(Clone, Default)]
 /// Per-window archive UI/session context; secrets live only here and never in `AppConfig`.
 pub struct ArchiveUiState {
@@ -459,9 +468,14 @@ pub struct ArchiveUiState {
     pub last_error: Option<ArchiveUiError>,
     pub external_tool_status: Option<ExternalToolStatus>,
     pub active_cancel: Option<Arc<AtomicBool>>,
+    pub primary_decode_cancel: Option<Arc<AtomicBool>>,
+    pub secondary_decode_cancel: Option<Arc<AtomicBool>>,
+    pub open_seq: u64,
     pub pending_open: Option<PendingArchiveOpen>,
+    pub pending_parent_frame: Option<ArchiveStackFrame>,
+    pub pending_pop_parent: bool,
     /// Previous nesting layers and their nested-archive entries for parent navigation.
-    pub open_stack: Vec<(Vec<ArchiveEntryId>, Vec<ArchiveEntryRef>)>,
+    pub open_stack: Vec<ArchiveStackFrame>,
 }
 
 impl fmt::Debug for ArchiveUiState {
@@ -477,6 +491,7 @@ impl fmt::Debug for ArchiveUiState {
             .field("last_error", &self.last_error)
             .field("external_tool_status", &self.external_tool_status)
             .field("pending_open", &self.pending_open)
+            .field("open_seq", &self.open_seq)
             .finish()
     }
 }
@@ -491,10 +506,19 @@ impl ArchiveUiState {
         if let Some(token) = self.active_cancel.take() {
             token.store(true, std::sync::atomic::Ordering::SeqCst);
         }
+        if let Some(token) = self.primary_decode_cancel.take() {
+            token.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        if let Some(token) = self.secondary_decode_cancel.take() {
+            token.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        self.open_seq = self.open_seq.wrapping_add(1);
         self.passwords.clear();
         self.password_modal = None;
         self.solid_progress = None;
         self.pending_open = None;
+        self.pending_parent_frame = None;
+        self.pending_pop_parent = false;
         self.last_error = None;
         self.nested_archives.clear();
         self.nested_chain.clear();
@@ -521,8 +545,13 @@ impl PartialEq for ArchiveUiState {
             && self.last_error == other.last_error
             && self.external_tool_status == other.external_tool_status
             && self.pending_open == other.pending_open
+            && self.pending_parent_frame == other.pending_parent_frame
+            && self.pending_pop_parent == other.pending_pop_parent
             && self.open_stack == other.open_stack
+            && self.open_seq == other.open_seq
             && self.active_cancel.is_some() == other.active_cancel.is_some()
+            && self.primary_decode_cancel.is_some() == other.primary_decode_cancel.is_some()
+            && self.secondary_decode_cancel.is_some() == other.secondary_decode_cancel.is_some()
     }
 }
 

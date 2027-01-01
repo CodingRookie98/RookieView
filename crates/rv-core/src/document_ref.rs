@@ -323,7 +323,7 @@ pub struct SortKeyMeta {
 }
 
 /// Injectable natural string collation seam.
-pub trait NaturalComparator {
+pub trait NaturalComparator: std::fmt::Debug + Send + Sync {
     /// Compare two names under the active collation policy.
     fn compare(&self, left: &str, right: &str, mode: NaturalSortMode) -> Ordering;
 }

@@ -9,14 +9,14 @@ use std::time::Instant;
 
 use gpui::{AsyncApp, Context, KeyDownEvent, PathPromptOptions, WeakEntity, Window};
 use rv_core::{
-    AppConfig, ArchiveEntryId, ArchiveEntryRef, ArchiveErrorKind, ArchiveFormat, ArchiveListing,
-    DocumentList, ImageError, LoadId, PasswordScope,
+    ArchiveEntryId, ArchiveEntryRef, ArchiveErrorKind, ArchiveFormat, ArchiveListing, DocumentList,
+    DocumentRef, ImageError, LoadId, PasswordScope,
 };
 
 use super::{ViewerShell, format_image_error_for_log};
 use crate::archive_flow::{
-    ArchiveKeyOutcome, ArchivePasswordDialog, ArchiveUiError, PasswordKey, PendingArchiveOpen,
-    SolidScanProgress,
+    ArchiveKeyOutcome, ArchivePasswordDialog, ArchiveStackFrame, ArchiveUiError, PasswordKey,
+    PendingArchiveOpen, SolidScanProgress,
 };
 use crate::ui_actions::UiModalKind;
 
@@ -57,27 +57,37 @@ fn archive_open_details(
     format: ArchiveFormat,
     nested_chain: &[ArchiveEntryId],
     passwords: &[rv_core::ArchivePassword],
-    config: &AppConfig,
     cancel: &AtomicBool,
 ) -> ArchiveLoadOutcome {
     let listing = match port.list_archive(path, format, nested_chain, passwords, cancel) {
         Ok(listing) => listing,
         Err(err) => return ArchiveLoadOutcome::Err(err),
     };
-    let nested_archives = listing
-        .entries
-        .iter()
-        .filter(|e| e.archive_format.is_some())
-        .cloned()
-        .collect();
-    match port.open_archive_list(path, format, nested_chain, passwords, config, cancel) {
-        Ok(documents) => ArchiveLoadOutcome::Ok(ArchiveOpenDetails {
-            listing,
-            documents,
-            nested_archives,
-        }),
-        Err(err) => ArchiveLoadOutcome::Err(err),
+    let mut documents = Vec::new();
+    let mut nested_archives = Vec::new();
+    for entry in &listing.entries {
+        if entry.archive_format.is_some() {
+            nested_archives.push(entry.clone());
+        } else if entry.format.is_some() {
+            documents.push(DocumentRef::ArchiveMember {
+                archive_path: listing.archive_path.clone(),
+                nested_chain: listing.nested_chain.clone(),
+                entry_id: entry.id,
+                raw_name: entry.raw_name.clone(),
+                display_name: entry.display_name.clone(),
+                logical_parent: entry.logical_parent.clone(),
+                archive_format: listing.format,
+                size_hint: entry.size,
+                modified_unix_secs: entry.modified_unix_secs,
+                is_encrypted: entry.is_encrypted,
+            });
+        }
     }
+    ArchiveLoadOutcome::Ok(ArchiveOpenDetails {
+        listing,
+        documents: DocumentList::from_documents(documents, None),
+        nested_archives,
+    })
 }
 
 impl ViewerShell {
@@ -91,9 +101,23 @@ impl ViewerShell {
     }
 
     fn cancel_archive_in_flight(&mut self) {
+        self.ui_state.archive.open_seq = self.ui_state.archive.open_seq.wrapping_add(1);
         if let Some(token) = self.ui_state.archive.active_cancel.take() {
             token.store(true, Ordering::SeqCst);
         }
+        if let Some(token) = self.ui_state.archive.primary_decode_cancel.take() {
+            token.store(true, Ordering::SeqCst);
+        }
+        if let Some(token) = self.ui_state.archive.secondary_decode_cancel.take() {
+            token.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn active_target_chain(&self) -> Vec<ArchiveEntryId> {
+        self.ui_state.archive.pending_open.as_ref().map_or_else(
+            || self.ui_state.archive.nested_chain.clone(),
+            |p| p.nested_chain.clone(),
+        )
     }
 
     fn close_archive_password_modal(&mut self) {
@@ -112,7 +136,7 @@ impl ViewerShell {
         format: ArchiveFormat,
         kind: ArchiveErrorKind,
     ) {
-        let nested_chain = self.ui_state.archive.nested_chain.clone();
+        let nested_chain = self.active_target_chain();
         let scope = PasswordScope {
             layer_depth: nested_chain.len().min(u8::MAX as usize) as u8,
             header_only: kind == ArchiveErrorKind::EncryptedHeader,
@@ -141,17 +165,26 @@ impl ViewerShell {
         _window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
+        let reset_session = nested_chain.is_empty();
+        self.open_archive_path_inner(path, format, nested_chain, reset_session, cx);
+    }
+
+    fn open_archive_path_inner(
+        &mut self,
+        path: PathBuf,
+        format: ArchiveFormat,
+        nested_chain: Vec<ArchiveEntryId>,
+        reset_session: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.cancel_archive_in_flight();
         self.close_archive_password_modal();
-        if nested_chain.is_empty() {
+        if reset_session {
             // Opening a fresh top-level archive must not inherit passwords or nested stack.
             self.ui_state.archive.clear_session_secrets();
         }
         self.ui_state.archive.last_error = None;
         self.ui_state.archive.solid_progress = None;
-        self.ui_state.archive.archive_path = Some(path.clone());
-        self.ui_state.archive.format = Some(format);
-        self.ui_state.archive.nested_chain = nested_chain.clone();
         self.ui_state.archive.pending_open = Some(PendingArchiveOpen {
             archive_path: path.clone(),
             format,
@@ -173,9 +206,9 @@ impl ViewerShell {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         self.ui_state.archive.active_cancel = Some(Arc::clone(&cancel));
+        let seq = self.ui_state.archive.open_seq;
         let passwords = self.ui_state.archive.passwords.clone();
-        let nested_chain = self.ui_state.archive.nested_chain.clone();
-        let config: AppConfig = self.session.config().clone();
+        let nested_chain = self.active_target_chain();
         if format == ArchiveFormat::SevenZ {
             self.ui_state.archive.solid_progress = Some(SolidScanProgress {
                 done: 0,
@@ -195,7 +228,6 @@ impl ViewerShell {
                         format,
                         &chain_for_bg,
                         &passwords,
-                        &config,
                         &cancel,
                     )
                 })
@@ -204,7 +236,7 @@ impl ViewerShell {
                 return;
             }
             let _ = this.update(cx, |view, cx| {
-                view.finish_archive_open(path, format, nested_chain, result, cx)
+                view.finish_archive_open(seq, path, format, nested_chain, result, cx)
             });
         })
         .detach();
@@ -212,20 +244,33 @@ impl ViewerShell {
 
     fn finish_archive_open(
         &mut self,
+        seq: u64,
         path: PathBuf,
         format: ArchiveFormat,
         nested_chain: Vec<ArchiveEntryId>,
         result: ArchiveLoadOutcome,
         cx: &mut Context<Self>,
     ) {
+        if self.ui_state.archive.open_seq != seq {
+            return;
+        }
         self.ui_state.archive.active_cancel = None;
         self.ui_state.archive.solid_progress = None;
         match result {
             ArchiveLoadOutcome::Ok(details) => {
                 if details.documents.is_empty() && details.nested_archives.is_empty() {
+                    self.ui_state.archive.pending_parent_frame = None;
+                    self.ui_state.archive.pending_pop_parent = false;
                     self.fail_archive_open_guided(ArchiveErrorKind::Corrupt);
                     cx.notify();
                     return;
+                }
+                if self.ui_state.archive.pending_pop_parent {
+                    self.ui_state.archive.pending_pop_parent = false;
+                    let _ = self.ui_state.archive.open_stack.pop();
+                }
+                if let Some(frame) = self.ui_state.archive.pending_parent_frame.take() {
+                    self.ui_state.archive.open_stack.push(frame);
                 }
                 self.ui_state.archive.nested_archives = details.nested_archives;
                 self.ui_state.archive.archive_path = Some(path);
@@ -242,7 +287,7 @@ impl ViewerShell {
                         total: None,
                     });
                 }
-                let effects = self.session.with_open_list(details.documents);
+                let effects = self.session.with_open_list_sorted(details.documents);
                 self.apply_effects_opt(effects, None, cx);
                 self.refresh_paired_candidates(cx);
                 cx.notify();
@@ -252,6 +297,8 @@ impl ViewerShell {
                 if password_error_kind(kind) {
                     self.show_archive_password_dialog(path, format, kind);
                 } else {
+                    self.ui_state.archive.pending_parent_frame = None;
+                    self.ui_state.archive.pending_pop_parent = false;
                     self.ui_state.archive.last_error = Some(ArchiveUiError::new(kind));
                     self.cancel_archive_in_flight();
                 }
@@ -281,12 +328,13 @@ impl ViewerShell {
             return;
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        if let Some(old) = self
-            .ui_state
-            .archive
-            .active_cancel
-            .replace(Arc::clone(&cancel))
-        {
+        let slot_cancel = match slot {
+            super::DecodeTargetSlot::Primary => &mut self.ui_state.archive.primary_decode_cancel,
+            super::DecodeTargetSlot::Secondary => {
+                &mut self.ui_state.archive.secondary_decode_cancel
+            }
+        };
+        if let Some(old) = slot_cancel.replace(Arc::clone(&cancel)) {
             old.store(true, Ordering::SeqCst);
         }
         let passwords = self.ui_state.archive.passwords.clone();
@@ -305,6 +353,20 @@ impl ViewerShell {
                 return;
             }
             let _ = this.update(cx, |view, cx| {
+                let slot_cancel = match slot {
+                    super::DecodeTargetSlot::Primary => {
+                        &mut view.ui_state.archive.primary_decode_cancel
+                    }
+                    super::DecodeTargetSlot::Secondary => {
+                        &mut view.ui_state.archive.secondary_decode_cancel
+                    }
+                };
+                if slot_cancel
+                    .as_ref()
+                    .is_some_and(|cur| Arc::ptr_eq(cur, &cancel_check))
+                {
+                    *slot_cancel = None;
+                }
                 view.finish_decode(
                     slot,
                     id,
@@ -340,6 +402,7 @@ impl ViewerShell {
 
     /// Submit the currently typed archive password.
     pub(super) fn submit_archive_password(&mut self, cx: &mut Context<Self>) {
+        let nested_chain = self.active_target_chain();
         let Some(dialog) = self.ui_state.archive.password_modal.as_mut() else {
             return;
         };
@@ -350,7 +413,6 @@ impl ViewerShell {
         let layer = dialog.scope.layer_depth;
         let path = dialog.archive_path.clone();
         let format = dialog.format;
-        let nested_chain = self.ui_state.archive.nested_chain.clone();
         let Some(port) = self.media.archive.clone() else {
             dialog.on_failed(ArchiveErrorKind::ExternalToolMissing);
             self.ui_state.archive.last_error =
@@ -361,6 +423,8 @@ impl ViewerShell {
         self.ui_state.archive.passwords.truncate(layer as usize);
         self.ui_state.archive.passwords.push(password);
         let passwords = self.ui_state.archive.passwords.clone();
+        self.ui_state.archive.open_seq = self.ui_state.archive.open_seq.wrapping_add(1);
+        let seq = self.ui_state.archive.open_seq;
         let cancel = Arc::new(AtomicBool::new(false));
         if let Some(old) = self
             .ui_state
@@ -370,7 +434,6 @@ impl ViewerShell {
         {
             old.store(true, Ordering::SeqCst);
         }
-        let config = self.session.config().clone();
         let path_for_bg = path.clone();
         let chain_for_bg = nested_chain.clone();
         let cancel_check = Arc::clone(&cancel);
@@ -384,7 +447,6 @@ impl ViewerShell {
                         format,
                         &chain_for_bg,
                         &passwords,
-                        &config,
                         &cancel,
                     )
                 })
@@ -392,38 +454,46 @@ impl ViewerShell {
             if cancel_check.load(Ordering::SeqCst) {
                 return;
             }
-            let _ = this.update(cx, |view, cx| match result {
-                ArchiveLoadOutcome::Ok(details) => {
-                    if let Some(dialog) = view.ui_state.archive.password_modal.as_mut() {
-                        dialog.on_accepted();
-                    }
-                    view.finish_archive_open(
-                        path,
-                        format,
-                        nested_chain,
-                        ArchiveLoadOutcome::Ok(details),
-                        cx,
-                    );
+            let _ = this.update(cx, |view, cx| {
+                if view.ui_state.archive.open_seq != seq {
+                    return;
                 }
-                ArchiveLoadOutcome::Err(err) => {
-                    view.ui_state.archive.active_cancel = None;
-                    view.ui_state.archive.solid_progress = None;
-                    let kind = archive_kind_for_error(&err);
-                    if password_error_kind(kind) {
+                match result {
+                    ArchiveLoadOutcome::Ok(details) => {
                         if let Some(dialog) = view.ui_state.archive.password_modal.as_mut() {
-                            dialog.on_rejected(kind, Instant::now());
+                            dialog.on_accepted();
                         }
-                    } else {
-                        view.fail_archive_open_guided(kind);
-                        view.cancel_archive_in_flight();
+                        view.finish_archive_open(
+                            seq,
+                            path,
+                            format,
+                            nested_chain,
+                            ArchiveLoadOutcome::Ok(details),
+                            cx,
+                        );
                     }
-                    view.ui_state.archive.passwords.truncate(layer as usize);
-                    log::warn!(
-                        "archive password attempt failed kind={:?} detail={}",
-                        kind,
-                        format_image_error_for_log(&err, view.debug_log)
-                    );
-                    cx.notify();
+                    ArchiveLoadOutcome::Err(err) => {
+                        view.ui_state.archive.active_cancel = None;
+                        view.ui_state.archive.solid_progress = None;
+                        let kind = archive_kind_for_error(&err);
+                        if password_error_kind(kind) {
+                            if let Some(dialog) = view.ui_state.archive.password_modal.as_mut() {
+                                dialog.on_rejected(kind, Instant::now());
+                            }
+                        } else {
+                            view.ui_state.archive.pending_parent_frame = None;
+                            view.ui_state.archive.pending_pop_parent = false;
+                            view.fail_archive_open_guided(kind);
+                            view.cancel_archive_in_flight();
+                        }
+                        view.ui_state.archive.passwords.truncate(layer as usize);
+                        log::warn!(
+                            "archive password attempt failed kind={:?} detail={}",
+                            kind,
+                            format_image_error_for_log(&err, view.debug_log)
+                        );
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -433,6 +503,8 @@ impl ViewerShell {
     pub(super) fn cancel_archive_password(&mut self, cx: &mut Context<Self>) {
         self.close_archive_password_modal();
         self.cancel_archive_in_flight();
+        self.ui_state.archive.pending_parent_frame = None;
+        self.ui_state.archive.pending_pop_parent = false;
         self.ui_state.archive.solid_progress = None;
         cx.notify();
     }
@@ -492,21 +564,26 @@ impl ViewerShell {
         else {
             return;
         };
-        let (Some(format), Some(path)) = (
+        let (Some(_inner_format), Some(path), Some(root_format)) = (
             entry.archive_format,
             self.ui_state.archive.archive_path.clone(),
+            self.ui_state.archive.format,
         ) else {
             return;
         };
         let mut chain = self.ui_state.archive.nested_chain.clone();
-        let parent_chain = self.ui_state.archive.nested_chain.clone();
-        let parent_nested = self.ui_state.archive.nested_archives.clone();
-        self.ui_state
-            .archive
-            .open_stack
-            .push((parent_chain, parent_nested));
+        self.ui_state.archive.pending_pop_parent = false;
+        self.ui_state.archive.pending_parent_frame = Some(ArchiveStackFrame {
+            archive_path: path.clone(),
+            format: root_format,
+            nested_chain: chain.clone(),
+            nested_archives: self.ui_state.archive.nested_archives.clone(),
+        });
         chain.push(entry.id);
-        self.open_archive_path(path, format, chain, window, cx);
+        let _ = window;
+        // `list_archive` opens the outer host file first and detects each inner layer's format
+        // from its magic bytes, so `format` must remain the outer host archive's format.
+        self.open_archive_path_inner(path, root_format, chain, false, cx);
     }
 
     /// Navigate back to the immediate parent archive container (if nested).
@@ -518,17 +595,23 @@ impl ViewerShell {
         if self.ui_state.archive.nested_chain.is_empty() {
             return;
         }
-        let Some((parent_chain, _)) = self.ui_state.archive.open_stack.pop() else {
+        let Some(parent) = self.ui_state.archive.open_stack.last().cloned() else {
             return;
         };
-        let (Some(path), Some(format)) = (
-            self.ui_state.archive.archive_path.clone(),
-            self.ui_state.archive.format,
-        ) else {
-            return;
-        };
-        self.ui_state.archive.passwords.truncate(parent_chain.len());
-        self.open_archive_path(path, format, parent_chain, window, cx);
+        self.ui_state.archive.pending_parent_frame = None;
+        self.ui_state.archive.pending_pop_parent = true;
+        self.ui_state
+            .archive
+            .passwords
+            .truncate(parent.nested_chain.len().saturating_add(1));
+        let _ = window;
+        self.open_archive_path_inner(
+            parent.archive_path,
+            parent.format,
+            parent.nested_chain,
+            false,
+            cx,
+        );
     }
 
     pub(super) fn cancel_archive_operation(&mut self, cx: &mut Context<Self>) {
@@ -541,8 +624,8 @@ impl ViewerShell {
         let Some(pending) = self.ui_state.archive.pending_open.clone() else {
             return;
         };
+        self.cancel_archive_in_flight();
         self.ui_state.archive.last_error = None;
-        self.ui_state.archive.nested_chain = pending.nested_chain;
         self.close_archive_password_modal();
         self.spawn_archive_open_task(pending.archive_path, pending.format, cx);
     }

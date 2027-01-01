@@ -513,7 +513,7 @@ impl ArchiveServicePort for AppArchiveServicePort {
             format,
             nested_chain,
             passwords,
-            &rv_core::ArchiveLimits::default(),
+            self.service.limits(),
             cancel,
         )
     }

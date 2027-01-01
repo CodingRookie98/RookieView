@@ -120,7 +120,11 @@ impl ViewerShell {
                             );
                             self.telemetry
                                 .mark_decoded(decode_ms, image.width, image.height);
-                            self.probe_animation_if_applicable(id, path, cx);
+                            if !snap.document.is_archive_session
+                                && snap.document.current_path.is_some()
+                            {
+                                self.probe_animation_if_applicable(id, path, cx);
+                            }
                         }
                         LoadState::Failed { error, .. } => {
                             log::warn!(

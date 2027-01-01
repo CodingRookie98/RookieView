@@ -253,6 +253,7 @@ fn archive_group_modes_keep_folders_and_containers_together() {
 
 #[test]
 fn archive_sort_uses_comparator_mode_and_never_reads_disk_for_members() {
+    #[derive(Debug)]
     struct ReverseComparator;
     impl NaturalComparator for ReverseComparator {
         fn compare(&self, left: &str, right: &str, _mode: NaturalSortMode) -> std::cmp::Ordering {
@@ -393,4 +394,35 @@ fn _assert_send_sync<T: Send + Sync>() {}
 #[allow(dead_code)]
 fn _assert_archive_backend_object_safe(backend: &dyn rv_core::ArchiveSessionBackend) {
     let _ = backend;
+}
+
+#[test]
+fn viewer_session_with_open_list_sorted_uses_injected_comparator() {
+    #[derive(Debug)]
+    struct ReverseComparator;
+    impl NaturalComparator for ReverseComparator {
+        fn compare(&self, left: &str, right: &str, _mode: NaturalSortMode) -> std::cmp::Ordering {
+            right.cmp(left)
+        }
+    }
+
+    let mut session = ViewerSession::with_config(AppConfig::default());
+    session.set_natural_comparator(std::sync::Arc::new(ReverseComparator));
+    let list = DocumentList::from_documents(
+        vec![
+            DocumentRef::Disk(PathBuf::from("page_01.jpg")),
+            DocumentRef::Disk(PathBuf::from("page_02.jpg")),
+            DocumentRef::Disk(PathBuf::from("page_10.jpg")),
+        ],
+        Some(0),
+    );
+    let _ = session.with_open_list_sorted(list);
+    let names: Vec<_> = session
+        .snapshot()
+        .document
+        .documents
+        .iter()
+        .map(DocumentRef::display_name)
+        .collect();
+    assert_eq!(names, vec!["page_10.jpg", "page_02.jpg", "page_01.jpg"]);
 }

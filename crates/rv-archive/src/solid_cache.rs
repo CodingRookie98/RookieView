@@ -2,6 +2,8 @@
 //! Bounded process-wide solid-block cache for the pure-Rust 7Z backend.
 
 use std::collections::HashMap;
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -161,12 +163,10 @@ fn block_bytes_total(map: &HashMap<SolidCacheKey, SolidBlockPayload>) -> u64 {
 /// Compute a stable, non-reversible password tag so cached blocks never get confused across
 /// different passwords without storing the secret itself.
 fn password_tag(password: Option<&[u8]>) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for byte in password.unwrap_or(&[]) {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
+    static TAG_HASHER: OnceLock<RandomState> = OnceLock::new();
+    let state = TAG_HASHER.get_or_init(RandomState::new);
+    let bytes = password.unwrap_or(&[]);
+    state.hash_one((password.is_some(), bytes.len(), bytes))
 }
 
 fn limits_tag(limits: &ArchiveLimits) -> u64 {

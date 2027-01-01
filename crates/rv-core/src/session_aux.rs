@@ -420,9 +420,34 @@ impl ViewerSession {
             self.sort_order,
             self.config.natural_sort_mode,
             self.config.archive_group_mode,
-            &crate::UnicodeNaturalComparator,
+            self.natural_comparator.as_ref(),
             self.date_taken_provider.as_deref(),
         );
+    }
+
+    /// Replace the current document list, always sorting it with the session's active sort
+    /// order, natural-collation mode, archive-group mode, and injected comparator before loading.
+    pub fn with_open_list_sorted(&mut self, mut list: DocumentList) -> Vec<Effect> {
+        self.stop_slideshow_silently();
+        self.stop_animation();
+        self.sort_list_with_config(&mut list);
+        self.open_list_inner(list)
+    }
+
+    pub(super) fn open_list_inner(&mut self, list: DocumentList) -> Vec<Effect> {
+        let selected = list.current_doc().cloned();
+        self.source_docs = Some(list.docs().to_vec());
+        self.project_list_from_source(selected.as_ref());
+        let has_current = self.list.as_ref().and_then(|l| l.current_doc()).is_some();
+        if has_current {
+            self.begin_spread_load()
+        } else {
+            self.reset_image_context();
+            self.state = LoadState::Empty;
+            self.secondary_state = LoadState::Empty;
+            self.aux.metadata_requested_for = None;
+            Vec::new()
+        }
     }
 
     pub(super) fn resort_session_documents(&mut self) {

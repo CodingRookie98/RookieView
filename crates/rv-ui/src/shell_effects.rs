@@ -48,11 +48,11 @@ pub(crate) fn open_path_in_session(
     match classify_open_path(&path, is_dir) {
         OpenTargetKind::Directory => {
             let list = DocumentList::from_dir(&path)?;
-            Ok(session.with_open_list(list))
+            Ok(session.with_open_list_sorted(list))
         }
         OpenTargetKind::ImageFile(_) => {
             let effects = match DocumentList::from_file(&path) {
-                Ok(list) => session.with_open_list(list),
+                Ok(list) => session.with_open_list_sorted(list),
                 Err(_) => session.dispatch(Command::OpenPath(path)),
             };
             Ok(effects)
