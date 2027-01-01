@@ -25,7 +25,7 @@
 **RookieView** 旨在提供一个启动快、渲染锐利、键盘优先、零遥测的开源本地看图器，长期功能基线对标 **BandiView v8.06 Professional**（`Build 35311`，详见 [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)）。
 
 - **作者**：`CodingRookie98` · **官方仓库**：[https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **项目阶段**：`v0.5.0` 已发布（2026-12-30，`main` @ `577889a`，annotated tag `v0.5.0` —— Windows 原生 DX12 HDR 上屏、GPU 3D LUT、缓存内存治理、透明背景与 R/G/B/A 通道查看、Ultra HDR 只读探测）；下一开发阶段：`v0.6.0`（压缩包直看与高级排序；遵循 SemVer 的 `0.x` 通过各独立 MINOR 功能版本持续演进，成熟后发布 `1.0.0`）
+- **项目阶段**：`v0.5.0` 已发布（2026-12-30，`main` @ `577889a`，annotated tag `v0.5.0`）；`v0.6.0` 预发布候选位于 `feat/v0.6.0-archives`（压缩包只读直看、可选外部 RAR/CBR 管道、高级排序与 `BL-035` 原生格式关联 —— 待 Tier 3 CUA、可选真机 RAR5 CLI 与 `cbc5272` 跨屏 HDR 复测；遵循 SemVer 的 `0.x` 通过各独立 MINOR 功能版本持续演进，成熟后发布 `1.0.0`）
 
 ---
 

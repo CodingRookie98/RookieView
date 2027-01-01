@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2027-01-01 (pre-release candidate)
+
+Minor feature release candidate delivering direct read-only archive viewing (`rv-archive` + typed `DocumentRef`, `ADR-0014`), optional external read-only RAR/CBR piping (zero bundled non-free `UnRAR`), advanced sorting (`BL-029` ②), read-only archive guards, and `BL-035` native archive association candidates. Candidate status: prepared on `feat/v0.6.0-archives` (not yet merged or tagged; real RAR5 CLI stays `MOCK-VERIFIED / real-CLI UNVERIFIED`, and `cbc5272` real-hardware HDR CUA + Tier 3 CUA + `HKCU`-backed installer smoke remain pending).
+
+### Added
+
+- **Built-in pure-Rust archive viewing (`rv-archive`, `DocumentRef`, `2d62b8d`, `9baa3ce`, `8438f53`, `80cf1c7`)**: read-only browsing for `ZIP/CBZ`, `7Z/CB7`, and `TAR/.tar.gz` (regular-file whitelist, zero C bindings, zero `tokio`), Unicode/Shift-JIS/GB18030 filename decoding, path-traversal blocking, and default limits (`64 MiB` per member, `512 MiB` per session, `20,000` entries, nesting depth `<= 3`).
+- **Encryption, nesting & solid 7Z cache (`9baa3ce`, `cdf1b2f`, `80cf1c7`)**: distinct header-only vs. member password errors, bilingual password modal with per-layer input and single-flight backoff, non-blocking solid 7Z scan progress with a bounded process-wide solid-block cache, and read-only parent/child nested navigation.
+- **Optional external read-only RAR/CBR pipe (`cdf1b2f`, `8438f53`)**: discovers user-installed `7-Zip`/`UnRAR` (never `WinRAR.exe` GUI or `7zr`) with a Settings path override; argv-only invocation with `--` terminator, Job Object guard, timeout/cancel, concurrent bounded `stdout`/`stderr` drains, version gating, and password redaction. Verified via mock CLI suite (`MOCK-VERIFIED / real-CLI UNVERIFIED`).
+- **Advanced sorting (`BL-029` ②, `a5bef4f`, `eed51be`, `8438f53`, `9eba438`)**: persisted natural-sort mode (`StrCmpLogicalW` on Windows with aligned non-Windows Unicode collation), archive/folder grouping modes (`Mixed`, `FoldersAndArchivesFirst`, `ArchiveGrouping`), and header-metadata sorting (never falling back to host `fs::metadata`).
+- **Read-only guards & installer associations (`BL-035` increment, `aa4fc14`, `80cf1c7`)**: disables destructive in-place archive actions while retaining pixel `Ctrl+C` / `Ctrl+Alt+S` with sanitized save stems; registers only the 6 built-in formats (`.zip`/`.cbz`/`.7z`/`.cb7`/`.tar`/`.tgz`) with `Open` only (no slideshow, no `.rar`/`.cbr`/generic `.gz`, no default-app hijack, portable zero-registry).
+
+### Changed
+
+- **Structured archive errors & i18n (`a5bef4f`, `80cf1c7`)**: expanded `ImageErrorKind` with 10 archive-specific variants mapped across Fluent `en` / `zh-CN` bundles (30 total).
+- **Version & advisory maintenance (`fd39bc1`)**: bumped workspace `Cargo.toml`, Windows installer `AppVersion`, embedded What's New (`release-notes/v0.6.0.json`), and release-manifest checks from `0.5.0` to `0.6.0`; upgraded `zgvariant 2.1.0` and `zbus 5.19.3`/`6.12.0` to clear `RUSTSEC-2026-0751`/`0752` with zero advisory ignores.
+
+### Fixed
+
+- **Red-team H1–H3, M1, M3 & hardening (`9eba438`)**: wired `PlatformNaturalComparator` into live `ViewerSession` opening/resorting; bounded external RAR/CBR `stdout` by compression ratio and member/session caps via `read_bounded` and preserved missing entry sizes as `None`; added monotonic `open_seq` cancellation fencing, independent dual-page decode cancel tokens, safe `open_stack` / outer-format preservation on nested open failure, single-pass archive listing, archive-safe animation probing, dynamic Windows registry buffer sizing, and `RandomState` solid-cache password tags.
+
 ## [0.5.0] - 2026-12-30
 
 Minor feature release delivering Windows native DX12 HDR output (`BL-028` ③, Route A `WS_POPUP` underlay preferring `scRGB` with `HDR10/PQ` fallback), the `HDR Settings` panel (`Alt+H`), GPU `33³` 3D monitor LUT (`BL-067`), `PreparedColorCache` memory governance (`BL-068`), 4-mode transparency backdrops, 5-mode RGBA channel inspection, read-only Ultra HDR / ISO 21496-1 Gain Map probing, and `v0.4.1` low-severity review cleanups (`F7`/`F8`/`F9`/`F11`). Release status: published 2026-12-30 (`main` merge commit `577889a`, annotated tag `v0.5.0`, GitHub Release and rolling `update-manifest` verified). The follow-up `BL-082` dependency upgrade (`cf44235`, upgrading `zbus`/`zvariant` to clear `RUSTSEC-2026-0724`/`0740`/`0741`) was merged to `main` and restored CI run `52697488566` to green with no advisory ignores. Zero added third-party crates for this release (`Cargo.lock` only updates the six workspace crate versions; `windows-sys` enables `Win32_Devices_Display`).

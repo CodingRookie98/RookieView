@@ -25,7 +25,7 @@
 **RookieView** is an open-source local image viewer focused on fast startup, sharp GPU-accelerated rendering, keyboard-first workflows, and zero telemetry. Its long-term clean-room feature baseline targets **BandiView v8.06 Professional** (`Build 35311`, see [ADR-0007](docs/project/decisions/0007-parity-baseline-bandiview-v8.06.md)).
 
 - **Author**: `CodingRookie98` · **Repository**: [https://github.com/CodingRookie98/RookieView](https://github.com/CodingRookie98/RookieView)
-- **Stage**: `v0.5.0` released (`2026-12-30`, `main` @ `577889a`, annotated tag `v0.5.0` — native Windows DX12 HDR output, GPU 3D monitor LUT, cache governance, transparency backdrops, RGBA channel inspection, and read-only Ultra HDR Gain Map probing); next development milestone: `v0.6.0` (archive viewing & advanced sorting; the `0.x` line evolves through independent MINOR feature releases until `1.0.0` stability)
+- **Stage**: `v0.5.0` released (`2026-12-30`, `main` @ `577889a`, annotated tag `v0.5.0`); `v0.6.0` pre-release candidate on `feat/v0.6.0-archives` (direct archive viewing, optional external RAR/CBR read-only pipe, advanced sorting, and `BL-035` native archive associations — pending Tier 3 CUA, optional real RAR5 CLI, and `cbc5272` HDR retest; the `0.x` line evolves through independent MINOR feature releases until `1.0.0` stability)
 
 ---
 

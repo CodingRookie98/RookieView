@@ -1,0 +1,72 @@
+# RookieView v0.6.0 验收记录（Pre-Release Candidate）
+
+> **状态**：**CANDIDATE / PRE-RELEASE**（代码与 Wave 4A/4B 预备已落在 `feat/v0.6.0-archives`，**尚未合并 `main`、未推送、未打 tag `v0.6.0`**）。等待用户确认后推进 Wave 4C Tier 3 CUA（含可选 `7-Zip 26.x` / `7zz` 真机 RAR5 E2E、`HDR Pre-Flight Gate` 下补验 `cbc5272`、`HKCU` 备份下真实安装/卸载验证）与发布合并。
+> **版本类型**：MINOR（独立功能阶段，严格对齐 [ADR-0001](./decisions/0001-version-numbering.md)、[ADR-0014](./decisions/0014-v0.6.0-archive-viewing-rv-archive-and-sort.md) 与 [roadmap.md](./roadmap.md) 方案 A）。
+> **基线与分支**：基于 `main @ cf44235`（`v0.5.0` 已发布 @ `577889a`，`BL-082` 恢复 CI `52697488566` 全绿）切出 `feat/v0.6.0-archives`。
+
+---
+
+## 1. 交付范围与提交清单
+
+| 提交 | 事项 | 主要改动 | 结论 |
+| :--- | :--- | :--- | :---: |
+| `b2dd252` | **Wave 0** 设计基线与文档同步 | 同步 `v0.5.0` / `BL-082` 状态、登记 `BL-085`、落盘 `ADR-0014`、`ui-spec.md §9`、`2026-12-30-v0.6.0-plan.md` 与 CUA 剧本；清理 `target/debug` 并启用 NTFS 压缩 | **PASS** |
+| `a5bef4f` | **Wave 1A** 契约与双语词条 | 类型化 `DocumentRef`、`ImageErrorKind` 归档错误分类（30 项）、排序配置 DTO 与 `en`/`zh-CN` Fluent 词条 | **PASS** |
+| `eed51be` | **Wave 1B** 会话/排序/端口接入 | `DocumentList`、`ViewerSession`、自然序与归档头元数据排序、`ArchiveSessionBackend` | **PASS** |
+| `2d62b8d` | **Wave 2A** `rv-archive` 脚手架 | 新建 `crates/rv-archive`（零 C 绑定 / 零 `tokio`）、路径清洗、配额/炸弹安全原语与 D-06 门禁 | **PASS** |
+| `9baa3ce` | **Wave 2B** 纯 Rust 内置后端 | `ZIP/CBZ`、`7Z/CB7`、`TAR/.tar.gz`（普通文件白名单）支持有限嵌套与双密码 | **PASS** |
+| `cdf1b2f` | **Wave 2C** 外部 RAR/CBR 与固实缓存 | 方案 1 外部只读管道、14+ 项 mock CLI 套件、有界进程级固实 7Z 缓存与 Wave 2B 加固 | **PASS**（RAR5 为 **`MOCK-VERIFIED`**） |
+| `aa4fc14` | **Wave 3C** 安装器关联（`BL-035`） | `rookieview.iss` 仅注册 6 个原生内置扩展名（`.zip`/`.cbz`/`.7z`/`.cb7`/`.tar`/`.tgz`），右键仅 `Open`、无 `Slideshow`、不注册 `.rar`/`.cbr`/通用 `.gz`、不抢默认应用 | **PASS**（契约级；真机安装/卸载待测） |
+| `8438f53` | **Wave 3A** `rv-app` 运行时装配 | 挂载 `rv-archive`、`Job Object` 守护、Windows `StrCmpLogicalW` 与 `ArchiveServicePort` | **PASS** |
+| `80cf1c7` | **Wave 3B** `rv-ui` 界面闭环 | 独立密码模态、固实进度与错误引导、高级排序 UI 与归档只读护栏；Zero-Trust 核查修复 6 处问题 | **PASS** |
+| `fd39bc1` | **Wave 4** 依赖安全公告修复 | 升级 `zgvariant 2.1.0`、`zbus 5.19.3`/`6.12.0` 修复 `RUSTSEC-2026-0751`/`0752`，`cargo deny --locked check` 零豁免全绿 | **PASS** |
+| `9eba438` | **Wave 4** 红队 H1–H3 / M1 / M3 与加固 | 注入 `PlatformNaturalComparator` 至会话与 `with_open_list_sorted`；外部 RAR/CBR stdout 接入 `read_bounded` 与压缩比限额并保留 `None` size；新增 `open_seq` 防过期回调、双页 decode cancel 分离、保留 `open_stack` 与外层格式、消除双重 `list_archive`、归档禁用磁盘 animation probe、动态注册表缓冲与 `RandomState` 缓存标签；修正 `wave2c` 超时测试计时位置 | **PASS** |
+| *本轮 Wave 4A/4B 提交* | 版本与文档预备 | `Cargo.toml` / `Cargo.lock`（7 个 workspace crate）、`rookieview.iss`、`release-notes/v0.6.0.json`、`host_adapters.rs`、`test_generate_latest_json.py`、`CHANGELOG.md`、`README*.md`、`docs/**`（含登记 `BL-086`） | **PASS**（Win+WSL2 K1–K2 全绿；未 merge/tag） |
+
+---
+
+## 2. 验证证据汇总
+
+### 2.1 Windows Tier-0 预备门禁（NASM `2.16.03`，静默宿主实跑）
+
+- **红队修复提交 `9eba438` 门禁（2027-01-01）**：
+  - `cargo fmt --all -- --check`：PASS
+  - `cargo deny --locked check`：PASS（零豁免：`advisories ok, bans ok, licenses ok, sources ok`）
+  - `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` 与 `cargo clippy -p rv-archive --tests --locked -- -D warnings`：PASS
+  - 分 crate 串行 `cargo test --locked`：`rv-core`、`rv-archive`、`rv-image`、`rv-codec-host`、`rv-render`、`rv-ui`（含行数预算与双语门禁）、`rv-app` 全绿
+- **版本号升至 `0.6.0` 后全量复跑（`pwsh-c6aaa6ad142f46ff`，exit code 0）**：
+  - `scripts/ci/local-check.ps1`：`All local CI checks passed.`（含 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`、`cargo test --workspace --locked` 共 **103 组 / 930 passed / 0 failed / 3 ignored**，`cargo build --release -p rv-app --locked` 耗时 `7m 54s`，产出 `target\release\rookieview.exe` `40,793,600` bytes、`target\release\rookieview-cli.exe` `402,944` bytes）。（注：此前与 WSL2 并行编译争抢 CPU 时 `v030_perf_gate` 曾触达 `41.58ms > 16.7ms`，静默宿主复跑已通过；`rv-codec-host.exe` 为 `2026-12-28` 旧产物，打包阶段需按发布脚本重编。）
+  - `cargo deny --locked check`：PASS（零豁免：`advisories ok, bans ok, licenses ok, sources ok`）
+  - `python scripts/release/test_generate_latest_json.py`：**20/20 OK**（`3.137s`）
+  - Markdown 相对链接校验（10 份修改/新增文档）：**355 checked / 0 broken**
+  - `Cargo.lock` 核查：仅更新 7 个 workspace crate（`rv-app`、`rv-archive`、`rv-codec-host`、`rv-core`、`rv-image`、`rv-render`、`rv-ui`）为 `0.6.0`，零第三方依赖变动。
+
+### 2.2 独立红队审计（`r1-redteam`，基于 `cf44235..fd39bc1` 静态只读）
+
+- **BLOCKER / HIGH（3 项）**：全部已在 `9eba438` 修复并补回归测试：
+  - `H1`（自然排序比较器未接入活动会话）→ `set_natural_comparator` + `with_open_list_sorted` + `viewer_session_with_open_list_sorted_uses_injected_comparator`
+  - `H2`（外部 RAR/CBR stdout 缺压缩比/配额上限与 `size: None` 伪造为 `0`）→ `read_bounded` + `ratio_cap` + `missing_size_is_preserved_as_none` + `stdout_over_compression_ratio_kills_child_and_reports_bomb`
+  - `H3`（异步打开/密码状态机缺 generation token、双页取消冲突、失败丢栈）→ `open_seq` + `primary_decode_cancel`/`secondary_decode_cancel` + `pending_parent_frame`/`pending_pop_parent` + `clear_session_secrets_bumps_open_seq_and_clears_navigation_state`
+- **已顺手闭环 MEDIUM / LOW**：`M1`（消除双重 `list_archive`）、`M3`（归档禁用磁盘 animation probe）、`host_adapters.rs` 透传配置 `ArchiveLimits`、`archive_platform.rs` 注册表缓冲按 `ERROR_MORE_DATA` 动态扩容（上限 64 KiB）、`solid_cache.rs` 改用 `RandomState` 哈希标签。
+- **延后登记至 [`BL-086`](./backlog.md)**（非阻断）：会话级累计 512 MiB `SessionQuota` 跨成员共享、`rar_discovery.rs:193` 库内 `eprintln!`、`zip_backend.rs:751` `validate_selected_zip_entry_consistency` 空实现、`archive_flow.rs:561` 内存图只读判断偏宽、`navigation.rs:661-677` 归档分组排序细节。
+
+### 2.3 WSL2 `ubuntu_dev` K1–K3 Linux 复验
+
+- **K1–K2 无头复验（`pwsh-50a909027cf149b9`，原生 ext4 `/home/hui/workspace/RookieView-v060`，exit code 0）**：
+  - `cargo deny --locked check`：PASS（零豁免：`advisories ok, bans ok, licenses ok, sources ok`）
+  - `cargo fmt --all -- --check`：PASS
+  - `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`：PASS
+  - `cargo test --workspace --locked`：**103 组 / 925 passed / 0 failed / 3 ignored**（`5` 项差异为 Windows 专属单测）
+  - `python3 scripts/release/test_generate_latest_json.py`：**20/20 OK**（`0.261s`）
+- **K3 WSLg 桌面 GUI 冒烟与真实 `7zz` RAR5 E2E**：尚未执行（`ubuntu_dev` 未安装 `7zz`），诚实标注 **`UNVERIFIED`**。
+
+---
+
+## 3. 未验证边界与 Wave 4C 放行前提醒
+
+- **RAR5 真实 CLI 端到端**：当前 Windows 与 WSL2 `ubuntu_dev` 均**未安装** `7z.exe` / `UnRAR.exe` / `7zz`，如实标注为 **`MOCK-VERIFIED / real-CLI UNVERIFIED`**。若需真机验收，请在 Wave 4C 前可选安装官方 `7-Zip 26.x`（及可选 WSL2 `7zz`）。
+- **`cbc5272` 跨屏峰值刷新真机复测**：仍为 **`UNVERIFIED`**；进入 Wave 4C Tier 3 前须先通过 [HDR Pre-Flight Gate](./verification-policy.md) 向用户确认双屏 HDR 桌面设置后再执行，未取证不得写成通过。
+- **`BL-035` 安装器/卸载系统级实测**：当前仅有脚本与契约测试；真实安装/卸载验证前须先备份 `HKCU` 并确认不影响既有默认应用。
+- **Tier 3 CUA 剧本（`v060-archives` S1–S6）与 `v010-smoke.ps1`**：尚未执行；待用户确认后推进。
+- **Ultra HDR 完整合成（`BL-084`）与归档原始字节导出（`BL-085`）**：均已确认顺延至 `v0.7.0+`。
+- **发布操作边界**：本轮**不会**自动 merge 到 `main`、push、打 tag `v0.6.0` 或触发 GitHub Release。
