@@ -60,6 +60,27 @@
   - `python3 scripts/release/test_generate_latest_json.py`：**20/20 OK**（`0.261s`）
 - **K3 WSLg 桌面 GUI 冒烟与真实 `7zz` RAR5 E2E**：尚未执行（`ubuntu_dev` 未安装 `7zz`），诚实标注 **`UNVERIFIED`**。
 
+### 2.4 Wave 4C Tier 3 CUA 与修复复验
+
+> 说明：`qa-cua/runs/**` 已被 `.gitignore` 忽略，以下运行报告用行内代码路径记录，不作相对 Markdown 链接；所有完成度严格与取证范围同宽。**状态仍为 `CANDIDATE / PRE-RELEASE`**。
+
+- **Round 1 Tier 3 CUA（`qa-cua/runs/2027-01-01-v060/report.md`，HEAD `aaa5491`）**：发现 `CUA-01`、`CUA-02`、`CUA-03`、`CUA-05`、`CUA-04`。
+- **`R2` `scripts/qa/v010-smoke.ps1 -Runs 3`**：
+  - `T-05` **PASS**（`388.48 MiB ≤ 512 MiB`）
+  - `T-06` **PASS**（`gpuSteady p95 = 9.816ms`，zoom/pan/`Esc`/cleanup 全绿）
+  - `T-03` **FAIL**（`median 1295.2ms`、`worst 2205.3ms > 1000ms`，耗时集中在 `app_run_entered`，与已知 `BL-058` / `BL-005` 一致）
+- **Wave 4C 修复提交（本提交）**：修复 `CUA-01`、`CUA-02`/`02b`、`CUA-03`、`CUA-03b`、`CUA-04`（label + Settings scroll）、`CUA-05`，并补 `sevenz_backend.rs::detect_encoded_header` seek 边界修复（Windows/Linux 面对超大伪造 `next_header_offset` 的行为一致）。
+- **独立 Delta 审计**：`r2-delta` **`PASS WITH NOTES`**（0 blockers）；`r3-delta` **`PASS WITH NOTES`**（0 blockers，覆盖全部 33 处 `DocumentRef::ArchiveMember`）。
+- **复测 CUA（`qa-cua/runs/2027-01-01-v060-retest/report.md`）**：`CUA-01`、`CUA-02`/`02b`、`CUA-03` 普通路径、`too_deep_4_layers`、`CUA-04`（`Sort` + Settings scroll）、`CUA-05`（`zh-CN` `sample.cbr`）、日志脱敏（5 个密码 0 明文命中）、夹具不可变性、清理（`PORTABLE_RESIDUAL=0`）全部 **PASS**。`CUA-03b` 已在单测/集成层修复并验证（Windows `rv-archive` `58/58` + `rv-ui` + `rv-app`；WSL2 `wave2b_builtin_backends` `19/19`），但**实时 GUI 重截图 `BLOCKED / UNVERIFIED`（`APP_ACCESS_TIMED_OUT`）**。
+- **WSL2 `ubuntu_dev`**：`K1–K2` 在 `CUA-03b` 修复前 **103 组 / 933 passed**；`K3` WSLg Wayland（`basic_album.cbz`、`enc_zip_aes.cbz`、`sample.cbr`）**`exit=124`（0 panics）**；修复后 `wave2b_builtin_backends` **19/19 PASS**。
+- **最终重建 `target\release\rookieview.exe`**：`40,865,280` bytes，SHA-256 `F708E380F61384853AFACEC8758CE197B7B3654A9A8D5749DA80F629D8E029C1`（注：`rv-codec-host.exe` 仍为 `2026-12-28` 产物，待打包阶段重编）。
+- **剩余用户门控项（未验证，`CANDIDATE / PRE-RELEASE`）**：
+  - `R1` `cbc5272` HDR Pre-Flight Gate（`XMI300C` 当前 `sdrWhiteNits=80`，需 `180–220 nits`）
+  - `S4-03` 真实 RAR5 CLI（`MOCK-VERIFIED / real-CLI UNVERIFIED`）
+  - `S5` `BL-035` 真实 `HKCU` 安装/卸载（既有 `%LOCALAPPDATA%\Programs\RookieView\` 安装未触碰）
+  - `CUA-03b` 实时 GUI 重截图（等待 CUA 应用审批）
+- **非阻断打磨项**：已登记 [`BL-087`](./backlog.md)（`Open`，`v0.7.0+`）。
+
 ---
 
 ## 3. 未验证边界与 Wave 4C 放行前提醒

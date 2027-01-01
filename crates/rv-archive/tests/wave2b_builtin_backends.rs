@@ -1031,3 +1031,85 @@ fn nested_zip_cross_layer_decompression_budget_is_enforced() {
     assert_kind(err, ArchiveErrorKind::BombOrQuotaExceeded);
     let _ = std::fs::remove_file(path);
 }
+
+/// Regression (CUA-03b): a read request for an image inside a nested cross-format layer must
+/// carry the OUTER host container's format. `listing.format` describes the inner listed
+/// layer (`SevenZ` for ZIP -> 7Z), so seeding `ArchiveReadRequest.format` with it made
+/// `read_entry_bytes` open the outer ZIP file with the 7z backend and fail with
+/// `layer 1: 7z header marker is truncated`. The outer `Zip` format must decode the image.
+#[test]
+fn nested_double_password_zip_to_sevenz_decodes_with_outer_container_format() {
+    let inner = make_encrypted_sevenz("inner_secret_01.png", b"inner-image", "inner-pass", true);
+    let outer = make_zip_encrypted(
+        "inner_locked.cb7",
+        &inner,
+        "outer-pass",
+        Some(zip::AesMode::Aes256),
+    );
+    let path = write_fixture("nested-double-pw.cbz", &outer);
+    let backend = BuiltinArchiveBackend::new();
+    let cancel = AtomicBool::new(false);
+    let outer_listing = backend
+        .list_archive(&path, ArchiveFormat::Zip, &[], &[], &limits(), &cancel)
+        .unwrap_or_else(|_| panic!("outer AES-256 ZIP listing"));
+    let nested = vec![outer_listing.entries[0].id];
+    let both_passwords = [
+        ArchivePassword::new(b"outer-pass".to_vec()),
+        ArchivePassword::new(b"inner-pass".to_vec()),
+    ];
+    let inner_listing = backend
+        .list_archive(
+            &path,
+            ArchiveFormat::Zip,
+            &nested,
+            &both_passwords,
+            &limits(),
+            &cancel,
+        )
+        .unwrap_or_else(|_| panic!("nested encrypted-header 7Z listing"));
+    // The listing reports the inner layer's format; that is the value UI construction must
+    // never copy into a document/request that addresses the outer host container.
+    assert_eq!(inner_listing.format, ArchiveFormat::SevenZ);
+    let entry = &inner_listing.entries[0];
+    assert_eq!(entry.display_name, "inner_secret_01.png");
+
+    // Mis-seeding the request with the inner layer's format reproduces the QA failure.
+    let wrong = backend.read_entry_bytes(
+        &ArchiveReadRequest {
+            archive_path: path.clone(),
+            format: ArchiveFormat::SevenZ,
+            nested_chain: nested.clone(),
+            entry_id: entry.id,
+            raw_name: entry.raw_name.clone(),
+            password_chain: both_passwords.to_vec(),
+        },
+        &limits(),
+        &cancel,
+    );
+    assert!(
+        matches!(
+            &wrong,
+            Err(ImageError::Archive(ArchiveErrorKind::Corrupt, detail))
+                if detail.contains("7z header marker is truncated")
+        ),
+        "inner-format request must fail as in CUA-03b, got {wrong:?}"
+    );
+
+    // Seeding with the outer container format decodes the inner member accurately.
+    let data = backend
+        .read_entry_bytes(
+            &ArchiveReadRequest {
+                archive_path: path.clone(),
+                format: ArchiveFormat::Zip,
+                nested_chain: nested,
+                entry_id: entry.id,
+                raw_name: entry.raw_name.clone(),
+                password_chain: both_passwords.to_vec(),
+            },
+            &limits(),
+            &cancel,
+        )
+        .unwrap_or_else(|_| panic!("outer ZIP format must decode the inner 7Z member"));
+    assert_eq!(data, b"inner-image");
+    let _ = std::fs::remove_file(path);
+}

@@ -327,3 +327,82 @@ fn prefetch_pool_preserves_rgba16f_hdr_decoded_image() {
     assert_eq!(image.byte_len(), 3 * 2 * 8);
     assert!(image.color.is_hdr);
 }
+
+#[test]
+fn build_session_for_archive_path_leaves_empty_session_for_shell_guided_open() {
+    let dir = std::env::temp_dir().join(format!("rv-wave4c-main-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let cbz = dir.join("encrypted.cbz");
+    std::fs::write(&cbz, b"PK\x03\x04-not-a-real-zip").expect("write placeholder cbz");
+
+    let cfg = AppConfig::default();
+    let (session, effects) = build_session_for_path(Some(&cbz), &cfg, false, None);
+    assert!(
+        effects.is_empty(),
+        "archive startup must not emit eager shell effects"
+    );
+    let snap = session.snapshot();
+    assert!(
+        snap.startup_error.is_none(),
+        "archive startup must not show the generic startup error"
+    );
+    assert!(matches!(snap.state, rv_core::LoadState::Empty));
+    assert!(!snap.document.has_list || snap.document.documents.is_empty());
+    assert_eq!(session.config(), &cfg);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn main_wires_startup_archive_through_shell_guided_runtime() {
+    let source = include_str!("main.rs");
+    for needle in [
+        "fn startup_archive_target(",
+        "shell.open_startup_archive(archive_path, archive_format, window, cx);",
+        "window.defer(cx, move |window, cx| {",
+        "let view = cx.new(|cx| ViewerShell::new(cfg, sess, eff, window, cx));",
+    ] {
+        assert!(
+            source.contains(needle),
+            "main.rs must wire startup archives through the shell: missing {needle:?}"
+        );
+    }
+    let open_pos = source
+        .find("open_startup_archive(")
+        .expect("open_startup_archive call missing");
+    let view_pos = source[..open_pos]
+        .rfind("ViewerShell::new")
+        .expect("ViewerShell::new must precede archive open");
+    assert!(view_pos < open_pos);
+    let slideshow_pos = source
+        .find("handle_ui_action(UiAction::Dispatch(command), window, cx)")
+        .expect("slideshow dispatch must stay wired");
+    assert!(
+        open_pos < slideshow_pos,
+        "archive open defer must precede slideshow defer wiring"
+    );
+    assert!(source.contains("startup_slideshow_command(slideshow, &session)"));
+    assert!(source.contains("cli.slideshow,"));
+
+    // Helper semantics: archive extensions resolve to a typed target with the exact path.
+    let target = startup_archive_target(Some(Path::new("relative/sample.cbr")));
+    assert_eq!(
+        target,
+        Some((PathBuf::from("relative/sample.cbr"), ArchiveFormat::Rar))
+    );
+    assert_eq!(
+        startup_archive_target(Some(Path::new("album/enc_7z_header.cb7"))),
+        Some((
+            PathBuf::from("album/enc_7z_header.cb7"),
+            ArchiveFormat::SevenZ
+        ))
+    );
+    assert_eq!(
+        startup_archive_target(Some(Path::new("album/corrupt.cbz"))),
+        Some((PathBuf::from("album/corrupt.cbz"), ArchiveFormat::Zip))
+    );
+    assert_eq!(startup_archive_target(Some(Path::new("photo.png"))), None);
+    assert_eq!(startup_archive_target(None), None);
+    let dir = std::env::temp_dir();
+    assert_eq!(startup_archive_target(Some(dir.as_path())), None);
+}

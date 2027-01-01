@@ -564,6 +564,17 @@ pub fn is_archive_read_only(snap: &ViewSnapshot<'_>) -> bool {
             && (snap.position.is_some() || snap.document.current_doc.is_some())
 }
 
+/// Password-class failure kinds that must open the archive password modal rather than the
+/// guided error panel.
+pub fn is_password_error_kind(kind: ArchiveErrorKind) -> bool {
+    matches!(
+        kind,
+        ArchiveErrorKind::PasswordRequired
+            | ArchiveErrorKind::WrongPassword
+            | ArchiveErrorKind::EncryptedHeader
+    )
+}
+
 /// Friendly safe file stem for saving the visible archive member, stripping `::` and
 /// filesystem separators. Returns `None` for ordinary disk files.
 pub fn archive_friendly_save_stem(snap: &ViewSnapshot<'_>) -> Option<String> {

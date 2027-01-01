@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use gpui::{AsyncApp, Context, WeakEntity, Window};
-use rv_core::{DecodedImage, FormatKind, ImageError, LoadId, LoadState};
+use rv_core::{ArchiveFormat, DecodedImage, FormatKind, ImageError, LoadId, LoadState};
 
 use super::{
     ActiveAnimation, DecodeTargetSlot, ViewerShell, decode_slot_for_id, format_image_error_for_log,
@@ -15,6 +15,18 @@ use super::{
 };
 
 impl ViewerShell {
+    /// Open an archive handed to the process at startup through the same guided runtime as
+    /// File -> Open: async listing, password modal, and localized error panel.
+    pub fn open_startup_archive(
+        &mut self,
+        path: PathBuf,
+        format: ArchiveFormat,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_archive_path(path, format, Vec::new(), Some(window), cx);
+    }
+
     pub(super) fn open_selected_path(
         &mut self,
         path: PathBuf,

@@ -8,87 +8,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use gpui::{AsyncApp, Context, KeyDownEvent, PathPromptOptions, WeakEntity, Window};
-use rv_core::{
-    ArchiveEntryId, ArchiveEntryRef, ArchiveErrorKind, ArchiveFormat, ArchiveListing, DocumentList,
-    DocumentRef, ImageError, LoadId, PasswordScope,
-};
+use rv_core::{ArchiveEntryId, ArchiveErrorKind, ArchiveFormat, ImageError, LoadId};
 
+use super::shell_archive_modal::{ArchiveLoadOutcome, archive_kind_for_error};
 use super::{ViewerShell, format_image_error_for_log};
 use crate::archive_flow::{
-    ArchiveKeyOutcome, ArchivePasswordDialog, ArchiveStackFrame, ArchiveUiError, PasswordKey,
-    PendingArchiveOpen, SolidScanProgress,
+    ArchiveKeyOutcome, ArchiveStackFrame, ArchiveUiError, PasswordKey, PendingArchiveOpen,
+    SolidScanProgress, is_password_error_kind,
 };
 use crate::ui_actions::UiModalKind;
-
-fn archive_kind_for_error(err: &ImageError) -> ArchiveErrorKind {
-    match err {
-        ImageError::Archive(kind, _) => *kind,
-        ImageError::Cancelled => ArchiveErrorKind::Corrupt,
-        ImageError::Unsupported(_) => ArchiveErrorKind::UnsupportedCompression,
-        ImageError::Decode(_) => ArchiveErrorKind::Corrupt,
-        ImageError::TooLarge(_) => ArchiveErrorKind::BombOrQuotaExceeded,
-        ImageError::Io(_) => ArchiveErrorKind::Corrupt,
-    }
-}
-
-fn password_error_kind(kind: ArchiveErrorKind) -> bool {
-    matches!(
-        kind,
-        ArchiveErrorKind::PasswordRequired
-            | ArchiveErrorKind::WrongPassword
-            | ArchiveErrorKind::EncryptedHeader
-    )
-}
-
-struct ArchiveOpenDetails {
-    listing: ArchiveListing,
-    documents: DocumentList,
-    nested_archives: Vec<ArchiveEntryRef>,
-}
-
-enum ArchiveLoadOutcome {
-    Ok(ArchiveOpenDetails),
-    Err(ImageError),
-}
-
-fn archive_open_details(
-    port: &Arc<dyn super::ArchiveServicePort>,
-    path: &Path,
-    format: ArchiveFormat,
-    nested_chain: &[ArchiveEntryId],
-    passwords: &[rv_core::ArchivePassword],
-    cancel: &AtomicBool,
-) -> ArchiveLoadOutcome {
-    let listing = match port.list_archive(path, format, nested_chain, passwords, cancel) {
-        Ok(listing) => listing,
-        Err(err) => return ArchiveLoadOutcome::Err(err),
-    };
-    let mut documents = Vec::new();
-    let mut nested_archives = Vec::new();
-    for entry in &listing.entries {
-        if entry.archive_format.is_some() {
-            nested_archives.push(entry.clone());
-        } else if entry.format.is_some() {
-            documents.push(DocumentRef::ArchiveMember {
-                archive_path: listing.archive_path.clone(),
-                nested_chain: listing.nested_chain.clone(),
-                entry_id: entry.id,
-                raw_name: entry.raw_name.clone(),
-                display_name: entry.display_name.clone(),
-                logical_parent: entry.logical_parent.clone(),
-                archive_format: listing.format,
-                size_hint: entry.size,
-                modified_unix_secs: entry.modified_unix_secs,
-                is_encrypted: entry.is_encrypted,
-            });
-        }
-    }
-    ArchiveLoadOutcome::Ok(ArchiveOpenDetails {
-        listing,
-        documents: DocumentList::from_documents(documents, None),
-        nested_archives,
-    })
-}
 
 impl ViewerShell {
     pub(super) fn is_sort_command(cmd: &rv_core::Command) -> bool {
@@ -100,7 +28,7 @@ impl ViewerShell {
         )
     }
 
-    fn cancel_archive_in_flight(&mut self) {
+    pub(super) fn cancel_archive_in_flight(&mut self) {
         self.ui_state.archive.open_seq = self.ui_state.archive.open_seq.wrapping_add(1);
         if let Some(token) = self.ui_state.archive.active_cancel.take() {
             token.store(true, Ordering::SeqCst);
@@ -110,50 +38,6 @@ impl ViewerShell {
         }
         if let Some(token) = self.ui_state.archive.secondary_decode_cancel.take() {
             token.store(true, Ordering::SeqCst);
-        }
-    }
-
-    fn active_target_chain(&self) -> Vec<ArchiveEntryId> {
-        self.ui_state.archive.pending_open.as_ref().map_or_else(
-            || self.ui_state.archive.nested_chain.clone(),
-            |p| p.nested_chain.clone(),
-        )
-    }
-
-    fn close_archive_password_modal(&mut self) {
-        if let Some(dialog) = self.ui_state.archive.password_modal.as_mut() {
-            dialog.cancel();
-        }
-        self.ui_state.archive.password_modal = None;
-        if self.ui_state.active_modal == UiModalKind::ArchivePassword {
-            self.ui_state.active_modal = UiModalKind::None;
-        }
-    }
-
-    fn show_archive_password_dialog(
-        &mut self,
-        path: PathBuf,
-        format: ArchiveFormat,
-        kind: ArchiveErrorKind,
-    ) {
-        let nested_chain = self.active_target_chain();
-        let scope = PasswordScope {
-            layer_depth: nested_chain.len().min(u8::MAX as usize) as u8,
-            header_only: kind == ArchiveErrorKind::EncryptedHeader,
-            entry_id: nested_chain.last().copied(),
-        };
-        self.ui_state.archive.password_modal =
-            Some(ArchivePasswordDialog::new(path, format, scope, None));
-        self.ui_state.active_modal = UiModalKind::ArchivePassword;
-        self.ui_state.active_top_panel = None;
-    }
-
-    fn fail_archive_open_guided(&mut self, kind: ArchiveErrorKind) {
-        self.ui_state.archive.solid_progress = None;
-        self.ui_state.archive.last_error = Some(ArchiveUiError::new(kind));
-        self.ui_state.archive.password_modal = None;
-        if self.ui_state.active_modal == UiModalKind::ArchivePassword {
-            self.ui_state.active_modal = UiModalKind::None;
         }
     }
 
@@ -222,7 +106,7 @@ impl ViewerShell {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    archive_open_details(
+                    Self::list_archive_for_ui(
                         &port,
                         &path_for_bg,
                         format,
@@ -270,7 +154,7 @@ impl ViewerShell {
                     let _ = self.ui_state.archive.open_stack.pop();
                 }
                 if let Some(frame) = self.ui_state.archive.pending_parent_frame.take() {
-                    self.ui_state.archive.open_stack.push(frame);
+                    self.push_parent_frame(Some(frame));
                 }
                 self.ui_state.archive.nested_archives = details.nested_archives;
                 self.ui_state.archive.archive_path = Some(path);
@@ -294,14 +178,7 @@ impl ViewerShell {
             }
             ArchiveLoadOutcome::Err(err) => {
                 let kind = archive_kind_for_error(&err);
-                if password_error_kind(kind) {
-                    self.show_archive_password_dialog(path, format, kind);
-                } else {
-                    self.ui_state.archive.pending_parent_frame = None;
-                    self.ui_state.archive.pending_pop_parent = false;
-                    self.ui_state.archive.last_error = Some(ArchiveUiError::new(kind));
-                    self.cancel_archive_in_flight();
-                }
+                self.fail_archive_open(path, format, kind);
                 log::warn!(
                     "archive open failed kind={:?} detail={}",
                     kind,
@@ -391,11 +268,9 @@ impl ViewerShell {
             } if *failed_id == id => archive_kind_for_error(error),
             _ => return,
         };
-        if password_error_kind(kind) {
-            if let Some(pending) = self.ui_state.archive.pending_open.clone() {
-                self.show_archive_password_dialog(pending.archive_path, pending.format, kind);
-            }
-        } else {
+        if let Some(pending) = self.ui_state.archive.pending_open.clone() {
+            self.fail_archive_open(pending.archive_path, pending.format, kind);
+        } else if !is_password_error_kind(kind) {
             self.ui_state.archive.last_error = Some(ArchiveUiError::new(kind));
         }
     }
@@ -441,7 +316,7 @@ impl ViewerShell {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    archive_open_details(
+                    Self::list_archive_for_ui(
                         &port,
                         &path_for_bg,
                         format,
@@ -476,7 +351,7 @@ impl ViewerShell {
                         view.ui_state.archive.active_cancel = None;
                         view.ui_state.archive.solid_progress = None;
                         let kind = archive_kind_for_error(&err);
-                        if password_error_kind(kind) {
+                        if is_password_error_kind(kind) {
                             if let Some(dialog) = view.ui_state.archive.password_modal.as_mut() {
                                 dialog.on_rejected(kind, Instant::now());
                             }

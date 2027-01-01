@@ -153,11 +153,19 @@ impl DocumentList {
         NavOutcome::MovedDocument(self.docs[target_idx].clone())
     }
 
-    /// Jump to the last spread group under `mode` and return its canonical index path.
-    pub fn last_in_mode(&mut self, mode: ReadingMode) -> Option<&Path> {
+    /// Jump to the first spread group under `mode`, returning the moved typed document.
+    pub fn first_in_mode(&mut self, mode: ReadingMode) -> NavOutcome {
+        if self.docs.is_empty() {
+            return NavOutcome::Empty;
+        }
+        self.jump_to_spread_index(0, mode)
+    }
+
+    /// Jump to the last spread group under `mode`, returning the moved typed document.
+    pub fn last_in_mode(&mut self, mode: ReadingMode) -> NavOutcome {
         let len = self.docs.len();
         if len == 0 {
-            return None;
+            return NavOutcome::Empty;
         }
         let cover_separate = matches!(
             mode,
@@ -174,7 +182,25 @@ impl DocumentList {
                 spread_group_start(total_groups - 1, cover_separate)
             }
         };
-        self.jump(target_idx)
+        self.jump_to_spread_index(target_idx, mode)
+    }
+
+    fn jump_to_spread_index(&mut self, index: usize, mode: ReadingMode) -> NavOutcome {
+        if index >= self.docs.len() {
+            return NavOutcome::Empty;
+        }
+        self.current = Some(index);
+        let doc = self.docs[index].clone();
+        if matches!(mode, ReadingMode::Single) {
+            match &doc {
+                DocumentRef::Disk(path) if !self.is_archive_session() => {
+                    NavOutcome::Moved(path.clone())
+                }
+                _ => NavOutcome::MovedDocument(doc),
+            }
+        } else {
+            NavOutcome::MovedDocument(doc)
+        }
     }
 
     /// Jump to the canonical first page of spread group `group_idx` under `mode`.

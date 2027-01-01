@@ -621,6 +621,7 @@ archive-error-choose-extractor = 选择解压器…
 archive-error-retry = 重新打开
 archive-error-parent = 返回上一层
 archive-error-cancel = 取消
+archive-context-nested = 包含的子归档
 archive-settings-extractor-heading = 外部解压器（仅 RAR/CBR）
 archive-settings-extractor-auto = 自动探测
 archive-settings-extractor-current = 当前工具：{ $name }

@@ -389,3 +389,35 @@ fn archive_service_uses_config_sorting_and_reports_missing_password() -> Result<
 
     Ok(())
 }
+
+/// Regression (CUA-03b): `ArchiveService::list_archive_docs` must stamp nested-chain member
+/// documents with the outer host container format, never the inner listing's format.
+#[test]
+fn archive_service_nested_members_keep_outer_container_format() -> Result<(), Box<dyn Error>> {
+    let dir = TempTestDir::new("nested-outer-format")?;
+    let png = minimal_png(2, 2);
+    let inner_zip = build_zip(&[("inner_secret_01.png", &png)])?;
+    let outer = build_zip(&[("inner_locked.zip", &inner_zip)])?;
+    let cbz = dir.path().join("nested_pw.cbz");
+    fs::write(&cbz, &outer)?;
+    let service = ArchiveService::new(ArchiveServiceConfig::default());
+    let cancel = AtomicBool::new(false);
+
+    let outer_listing = service.list_archive_docs(&cbz, ArchiveFormat::Zip, &[], &[], &cancel)?;
+    let inner_id = outer_listing.nested_archives[0].id;
+    let nested_chain = vec![inner_id];
+    let inner_listing =
+        service.list_archive_docs(&cbz, ArchiveFormat::Zip, &nested_chain, &[], &cancel)?;
+    assert_eq!(inner_listing.listing.format, ArchiveFormat::Zip);
+    let doc = &inner_listing.documents[0];
+    let DocumentRef::ArchiveMember { archive_format, .. } = doc else {
+        panic!("nested image must be an archive member");
+    };
+    assert_eq!(*archive_format, ArchiveFormat::Zip);
+
+    // Decoding the inner member through the service must return the inner payload.
+    let decoded = service.decode_archive_member(doc, &[], &cancel)?;
+    assert_eq!((decoded.width, decoded.height), (2, 2));
+
+    Ok(())
+}

@@ -172,11 +172,12 @@ impl ArchiveService {
             &self.limits,
             cancel,
         )?;
-        Ok(self.build_open_outcome(listing, config))
+        Ok(self.build_open_outcome(format, listing, config))
     }
 
     fn build_open_outcome(
         &self,
+        format: ArchiveFormat,
         listing: ArchiveListing,
         config: &AppConfig,
     ) -> ArchiveOpenOutcome {
@@ -190,6 +191,10 @@ impl ArchiveService {
             if entry.format.is_none() {
                 continue;
             }
+            // `archive_path` always names the outermost host container, so store its declared
+            // format. `listing.format` is the last listed layer (inner); a read request seeded
+            // with that would open the outer file with the wrong backend for cross-format
+            // nesting such as ZIP -> 7Z.
             documents.push(DocumentRef::ArchiveMember {
                 archive_path: listing.archive_path.clone(),
                 nested_chain: listing.nested_chain.clone(),
@@ -197,7 +202,7 @@ impl ArchiveService {
                 raw_name: entry.raw_name.clone(),
                 display_name: entry.display_name.clone(),
                 logical_parent: entry.logical_parent.clone(),
-                archive_format: listing.format,
+                archive_format: format,
                 size_hint: entry.size,
                 modified_unix_secs: entry.modified_unix_secs,
                 is_encrypted: entry.is_encrypted,

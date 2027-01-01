@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use rv_core::{
     AppConfig, ArchiveEntryId, ArchiveFormat, ArchiveGroupMode, Command, DocumentList, DocumentRef,
-    Effect, NaturalComparator, NaturalSortMode, NavBoundaryPolicy, NavOutcome, SortOrder,
-    UnicodeNaturalComparator, ViewerSession,
+    Effect, ImageError, NaturalComparator, NaturalSortMode, NavBoundaryPolicy, NavOutcome,
+    SortOrder, UnicodeNaturalComparator, ViewerSession,
 };
 
 fn member(archive: &str, chain: &[u64], id: u64, name: &str, parent: &str) -> DocumentRef {
@@ -425,4 +425,139 @@ fn viewer_session_with_open_list_sorted_uses_injected_comparator() {
         .map(DocumentRef::display_name)
         .collect();
     assert_eq!(names, vec!["page_10.jpg", "page_02.jpg", "page_01.jpg"]);
+}
+
+#[test]
+fn archive_member_nav_first_last_and_sort_reload_typed_documents() {
+    // Five archive members with distinct header sizes so SizeAsc reorders the list.
+    let docs = vec![
+        member_with_meta(
+            "book.cbz",
+            &[],
+            1,
+            "alpha_01.png",
+            "",
+            Some(50),
+            Some(1_000),
+        ),
+        member_with_meta(
+            "book.cbz",
+            &[],
+            2,
+            "alpha_02.png",
+            "",
+            Some(10),
+            Some(2_000),
+        ),
+        member_with_meta("book.cbz", &[], 3, "中文_03.png", "", Some(40), Some(3_000)),
+        member_with_meta(
+            "book.cbz",
+            &[],
+            4,
+            "alpha_04.png",
+            "",
+            Some(20),
+            Some(4_000),
+        ),
+        member_with_meta(
+            "book.cbz",
+            &[],
+            5,
+            "alpha_05.png",
+            "",
+            Some(30),
+            Some(5_000),
+        ),
+    ];
+    let mut session = ViewerSession::with_config(AppConfig::default());
+    let open = session.open_documents(docs, Some(0));
+    let Some(Effect::DecodeArchiveMember { id: first_id, doc }) = open.first() else {
+        panic!("opening archive members must emit a typed decode effect");
+    };
+    assert_eq!(doc.display_name(), "alpha_01.png");
+    let first_id = *first_id;
+
+    // Select the last member ([5/5]).
+    let last_effects = session.dispatch(Command::NavLast);
+    let Some(Effect::DecodeArchiveMember { id: last_id, doc }) = last_effects.first() else {
+        panic!("NavLast on archive members must emit DecodeArchiveMember");
+    };
+    assert_eq!(doc.display_name(), "alpha_05.png");
+    let last_id = *last_id;
+    assert_ne!(last_id, first_id);
+    let snap = session.snapshot();
+    assert_eq!(snap.position, Some((5, 5)));
+    assert_eq!(
+        snap.document.current_doc.map(DocumentRef::display_name),
+        Some("alpha_05.png")
+    );
+
+    // Re-sort by size: alpha_02(10) < alpha_04(20) < alpha_05(30) < 中文_03(40) < alpha_01(50).
+    let sort_effects = session.dispatch(Command::SetSortOrder(SortOrder::SizeAsc));
+    assert!(
+        !sort_effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::DecodeArchiveMember { .. })),
+        "re-sort pinned the same primary archive member; no reload is required"
+    );
+    let snap = session.snapshot();
+    assert_eq!(
+        snap.document.current_doc.map(DocumentRef::display_name),
+        Some("alpha_05.png")
+    );
+    let names: Vec<_> = snap
+        .document
+        .documents
+        .iter()
+        .map(DocumentRef::display_name)
+        .collect();
+    assert_eq!(
+        names,
+        vec![
+            "alpha_02.png",
+            "alpha_04.png",
+            "alpha_05.png",
+            "中文_03.png",
+            "alpha_01.png"
+        ]
+    );
+    assert_eq!(
+        snap.position,
+        Some((3, 5)),
+        "current archive member follows its cache key after re-sort"
+    );
+
+    // NavFirst on archive members must reload the first typed document with a fresh LoadId.
+    let first_effects = session.dispatch(Command::NavFirst);
+    let Some(Effect::DecodeArchiveMember { id: new_id, doc }) = first_effects.first() else {
+        panic!("NavFirst on archive members must emit DecodeArchiveMember");
+    };
+    assert_eq!(doc.display_name(), "alpha_02.png");
+    let new_id = *new_id;
+    assert_ne!(new_id, last_id, "NavFirst must allocate a fresh LoadId");
+    let snap = session.snapshot();
+    assert_eq!(snap.position, Some((1, 5)));
+    assert_eq!(
+        snap.document.current_doc.map(DocumentRef::display_name),
+        Some("alpha_02.png")
+    );
+
+    // A stale decode result for the previous LoadId must be rejected.
+    let stale = session.on_decoded(last_id, Err(ImageError::Cancelled));
+    assert!(!stale, "stale archive decode must be ignored");
+    assert_eq!(
+        session.snapshot().position,
+        Some((1, 5)),
+        "stale decode must not change the document selection"
+    );
+
+    // NavLast must also reload archive members through the typed path: from position 1/5 it
+    // jumps to the last member ([5/5]) and emits a fresh decode for that document.
+    let last_again = session.dispatch(Command::NavLast);
+    let Some(Effect::DecodeArchiveMember { id: end_id, doc }) = last_again.first() else {
+        panic!("NavLast on archive members must emit DecodeArchiveMember");
+    };
+    assert_eq!(doc.display_name(), "alpha_01.png");
+    assert_ne!(*end_id, new_id);
+    assert_eq!(session.snapshot().position, Some((5, 5)));
 }

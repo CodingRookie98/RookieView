@@ -164,6 +164,18 @@ pub(crate) fn open_sevenz<R: Read + Seek>(
 fn detect_encoded_header<R: Read + Seek>(reader: &mut R) -> Result<bool, ImageError> {
     // 7z signature(6), version(2), start-header-crc(4), then next-header-offset(8). The first
     // byte at 32 + next_header_offset is K_ENCODED_HEADER (0x17) for encrypted headers.
+    // Restore the caller's position on every exit so probing is observationally pure.
+    let caller_position = reader.stream_position().map_err(ImageError::Io)?;
+    let result = detect_encoded_header_at(reader);
+    // The restore seek is issued even when the probe failed, so the stream is always rewound
+    // to the caller's position unless the reader itself is unusable.
+    let restore = reader.seek(std::io::SeekFrom::Start(caller_position));
+    let detected = result?;
+    restore.map_err(ImageError::Io)?;
+    Ok(detected)
+}
+
+fn detect_encoded_header_at<R: Read + Seek>(reader: &mut R) -> Result<bool, ImageError> {
     reader
         .seek(std::io::SeekFrom::Start(12))
         .map_err(ImageError::Io)?;
@@ -178,6 +190,18 @@ fn detect_encoded_header<R: Read + Seek>(reader: &mut R) -> Result<bool, ImageEr
     let probe = next_header_offset
         .checked_add(32)
         .ok_or_else(|| archive_err(ArchiveErrorKind::Corrupt, "7z next-header offset overflows"))?;
+    // Ext4 rejects seeks past EOF with EINVAL, while Windows tolerates them and lets the
+    // following read fail. Check the stream length first so both platforms return the same
+    // `Corrupt("7z header marker is truncated")` classification.
+    let stream_len = reader
+        .seek(std::io::SeekFrom::End(0))
+        .map_err(ImageError::Io)?;
+    if probe >= stream_len {
+        return Err(archive_err(
+            ArchiveErrorKind::Corrupt,
+            layer_message(0, "7z header marker is truncated"),
+        ));
+    }
     reader
         .seek(std::io::SeekFrom::Start(probe))
         .map_err(ImageError::Io)?;

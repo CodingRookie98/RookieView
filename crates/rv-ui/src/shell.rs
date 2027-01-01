@@ -10,6 +10,8 @@ mod shell_render;
 mod shell_actions;
 #[path = "shell_archive.rs"]
 mod shell_archive;
+#[path = "shell_archive_modal.rs"]
+mod shell_archive_modal;
 #[path = "shell_capture.rs"]
 mod shell_capture;
 #[path = "shell_daily_ops.rs"]

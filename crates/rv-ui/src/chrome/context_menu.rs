@@ -8,6 +8,7 @@ use rv_core::{Command, OverlayState, SortOrder, ViewSnapshot};
 
 use super::ChromeFrameParams;
 use crate::archive_flow::is_archive_read_only;
+use crate::chrome::archive_status::nested_archive_element_id;
 use crate::i18n::Translator;
 use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
@@ -403,6 +404,7 @@ pub(super) fn render_context_menu(
                 })),
                 cx,
             ))
+            .children(archive_menu_rows(ui, tr, palette, cx))
             .child(menu_sep(palette))
             .child(menu_row(
                 "rv-cm-logs",
@@ -453,6 +455,51 @@ fn menu_sep(palette: &ThemePalette) -> impl IntoElement {
         .my_1()
         .border_t_1()
         .border_color(rgb(palette.surface_border))
+}
+
+/// Context-menu rows for nested archive navigation: "Go Up" when inside a nested archive, then
+/// one row per nested archive entry of the current layer (stable per-entry element ids).
+fn archive_menu_rows(
+    ui: &ShellUiState,
+    tr: &Translator,
+    palette: &ThemePalette,
+    cx: &mut Context<ViewerShell>,
+) -> Vec<AnyElement> {
+    let mut rows: Vec<AnyElement> = Vec::new();
+    if let Some(action) = crate::chrome::archive_status::archive_context_parent_action(ui) {
+        rows.push(
+            menu_row(
+                "rv-cm-ar-up",
+                tr.t("archive-error-parent"),
+                "",
+                palette,
+                action,
+                cx,
+            )
+            .into_any_element(),
+        );
+    }
+    for (entry_id, action) in crate::chrome::archive_status::nested_archive_actions(ui) {
+        let label = ui
+            .archive
+            .nested_archives
+            .iter()
+            .find(|entry| entry.id == entry_id)
+            .map(|entry| entry.display_name.clone())
+            .unwrap_or_default();
+        rows.push(
+            menu_row(
+                nested_archive_element_id(entry_id),
+                label,
+                "",
+                palette,
+                action,
+                cx,
+            )
+            .into_any_element(),
+        );
+    }
+    rows
 }
 
 fn quick_icon(
@@ -519,7 +566,7 @@ fn mini_rot_btn(
 }
 
 fn menu_row(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
     shortcut: &'static str,
     palette: &ThemePalette,
@@ -530,7 +577,7 @@ fn menu_row(
 }
 
 fn menu_row_optional(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
     shortcut: &'static str,
     palette: &ThemePalette,
@@ -538,6 +585,7 @@ fn menu_row_optional(
     cx: &mut Context<ViewerShell>,
 ) -> impl IntoElement {
     let label = label.into();
+    let id: gpui::ElementId = id.into();
     let Some(action) = action else {
         return div()
             .id(id)

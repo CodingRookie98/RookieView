@@ -41,9 +41,9 @@ use rv_app::updater_runtime::{
 use rv_core::cli_overrides::SharedCliOverrides;
 use rv_core::ports::{AnimationOpener, MetadataExtractor};
 use rv_core::{
-    AppConfig, BookmarkEntry, ColorManagementMode, DecodedImage, DocumentList, Effect,
-    ImageDecoder, ImageError, OpenTargetKind, UpdateInfo, ViewerSession, WhatsNewPresentation,
-    classify_open_path, decide_whats_new_presentation,
+    AppConfig, ArchiveFormat, BookmarkEntry, ColorManagementMode, DecodedImage, DocumentList,
+    Effect, ImageDecoder, ImageError, OpenTargetKind, UpdateInfo, ViewerSession,
+    WhatsNewPresentation, classify_open_path, decide_whats_new_presentation,
 };
 use rv_image::{
     DefaultAnimationOpener, DefaultDecoder, ExifDateTakenProvider, ExifMetadataExtractor,
@@ -112,14 +112,23 @@ fn open_document_list(path: &Path) -> Result<DocumentList, ImageError> {
     open_document_list_with_service(path, &config, &service)
 }
 
+/// Resolve a CLI/startup archive target without normalizing the path; the shell lists it
+/// asynchronously so encrypted/corrupt archives reach the guided error panel.
+fn startup_archive_target(path: Option<&Path>) -> Option<(PathBuf, ArchiveFormat)> {
+    let path = path.filter(|candidate| !candidate.is_dir())?;
+    Some((path.to_path_buf(), ArchiveFormat::from_path(path)?))
+}
+
 fn build_session_for_path(
     target_path: Option<&Path>,
     cfg: &AppConfig,
     debug_log: bool,
     cli_profile_overrides: Option<&SharedCliOverrides>,
 ) -> (ViewerSession, Vec<Effect>) {
+    let startup_is_archive = startup_archive_target(target_path).is_some();
     let archive_service = build_archive_service(cfg);
     let (mut session, effects) = match target_path {
+        _ if startup_is_archive => (ViewerSession::with_config(cfg.clone()), Vec::new()),
         None => (ViewerSession::with_config(cfg.clone()), Vec::new()),
         Some(path) => match open_document_list_with_service(path, cfg, &archive_service) {
             Ok(list) => {
@@ -306,6 +315,9 @@ fn open_viewer_window(
             (sess, eff, None)
         }
     };
+    // Startup archive targets are resolved asynchronously by the shell archive runtime so
+    // password prompts and localized error panels use the same path as File -> Open.
+    let archive_target = startup_archive_target(target_path.as_deref());
     session.set_bookmarks(bookmarks.clone());
     let startup_slideshow = startup_slideshow_command(slideshow, &session);
 
@@ -439,6 +451,14 @@ fn open_viewer_window(
                 )
             });
             let view = cx.new(|cx| ViewerShell::new(cfg, sess, eff, window, cx));
+            if let Some((archive_path, archive_format)) = archive_target {
+                let view_for_archive = view.clone();
+                window.defer(cx, move |window, cx| {
+                    view_for_archive.update(cx, |shell, cx| {
+                        shell.open_startup_archive(archive_path, archive_format, window, cx);
+                    });
+                });
+            }
             if let Some(command) = startup_slideshow {
                 let view_for_slideshow = view.clone();
                 window.defer(cx, move |window, cx| {

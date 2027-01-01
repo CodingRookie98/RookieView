@@ -358,14 +358,10 @@ impl ViewerSession {
             Command::NavNext => list.step_spread_with(1, mode, policy),
             Command::NavPrev => list.step_spread_with(-1, mode, policy),
             Command::NavStep(delta) => list.step_spread_with(delta, mode, policy),
-            Command::NavFirst => list
-                .first()
-                .map(|path| NavOutcome::Moved(path.to_path_buf()))
-                .unwrap_or(NavOutcome::Empty),
-            Command::NavLast => list
-                .last_in_mode(mode)
-                .map(|path| NavOutcome::Moved(path.to_path_buf()))
-                .unwrap_or(NavOutcome::Empty),
+            // Typed coverage: `first()`/`last_in_mode()` return `Option<&Path>` and silently
+            // yield `None` for archive members even after mutating `current`.
+            Command::NavFirst => list.first_in_mode(mode),
+            Command::NavLast => list.last_in_mode(mode),
             Command::NavJump(index) => list
                 .jump(index)
                 .map(|path| NavOutcome::Moved(path.to_path_buf()))
@@ -373,13 +369,13 @@ impl ViewerSession {
             _ => return Vec::new(),
         };
         match outcome {
-            NavOutcome::Moved(_) | NavOutcome::MovedDocument(_) => {
-                self.stop_slideshow_silently();
-                self.begin_spread_load()
-            }
             NavOutcome::HitFirst | NavOutcome::DocHitFirst => self.emit_osd(OsdHint::BoundaryFirst),
             NavOutcome::HitLast | NavOutcome::DocHitLast => self.emit_osd(OsdHint::BoundaryLast),
             NavOutcome::Empty => Vec::new(),
+            _ => {
+                self.stop_slideshow_silently();
+                self.begin_spread_load()
+            }
         }
     }
 
@@ -472,8 +468,11 @@ impl ViewerSession {
         self.config.sort_order = order;
         let mut effects = vec![Effect::PersistConfig];
         let prev_spread = self.resolve_spread_paths();
+        let prev_primary = self.primary_doc().cloned();
         self.resort_session_documents();
-        if self.reading_mode != ReadingMode::Single && prev_spread != self.resolve_spread_paths() {
+        if (self.reading_mode != ReadingMode::Single && prev_spread != self.resolve_spread_paths())
+            || prev_primary != self.primary_doc().cloned()
+        {
             effects.extend(self.begin_spread_load());
         }
         effects
