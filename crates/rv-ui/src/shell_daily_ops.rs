@@ -257,6 +257,11 @@ impl ViewerShell {
     }
 
     pub(super) fn open_in_external_editor(&mut self, cx: &mut Context<Self>) {
+        if crate::archive_flow::is_archive_read_only(&self.session.snapshot()) {
+            let msg = self.translator.t("archive-read-only-toast");
+            self.show_ui_toast(msg, cx);
+            return;
+        }
         let Some(path) = self
             .session
             .snapshot()
@@ -308,6 +313,11 @@ impl ViewerShell {
     }
 
     pub(super) fn open_rename_modal(&mut self, cx: &mut Context<Self>) {
+        if crate::archive_flow::is_archive_read_only(&self.session.snapshot()) {
+            let msg = self.translator.t("archive-read-only-toast");
+            self.show_ui_toast(msg, cx);
+            return;
+        }
         let Some(path) = self
             .session
             .snapshot()

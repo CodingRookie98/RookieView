@@ -255,6 +255,11 @@ pub fn visible_geometry(
 
 /// Suggested filename for saving the current visible view; always defaults to PNG.
 pub fn suggest_visible_save_name(snap: &ViewSnapshot<'_>) -> String {
+    if snap.document.is_archive_session
+        && let Some(stem) = crate::archive_flow::archive_friendly_save_stem(snap)
+    {
+        return format!("{stem}-visible.png");
+    }
     let stem = snap
         .document
         .file_name

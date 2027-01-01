@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 //! rv-ui — GPUI adapter layer isolating GPUI 0.3.0 from core domain logic.
 
+pub mod archive_flow;
 pub mod capture;
 mod capture_primary;
 pub mod chrome;

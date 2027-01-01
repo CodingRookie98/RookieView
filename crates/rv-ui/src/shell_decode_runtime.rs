@@ -21,6 +21,13 @@ impl ViewerShell {
         mut window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
+        if !path.is_dir()
+            && let Some(format) = rv_core::ArchiveFormat::from_path(&path)
+        {
+            self.open_archive_path(path, format, Vec::new(), window.as_deref_mut(), cx);
+            return;
+        }
+        self.ui_state.archive.clear_session_secrets();
         let debug_log = self.debug_log;
         let effects = match open_path_in_session(&mut self.session, path.clone()) {
             Ok(effects) => {

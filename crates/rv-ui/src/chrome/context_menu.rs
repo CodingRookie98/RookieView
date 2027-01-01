@@ -7,6 +7,7 @@ use gpui::{AnyElement, Context, MouseButton, SharedString, div, prelude::*, px, 
 use rv_core::{Command, OverlayState, SortOrder, ViewSnapshot};
 
 use super::ChromeFrameParams;
+use crate::archive_flow::is_archive_read_only;
 use crate::i18n::Translator;
 use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
@@ -88,6 +89,19 @@ pub fn quick_bar_items(current_path: Option<&Path>) -> Vec<QuickBarItem> {
     ]
 }
 
+/// Build the quick bar for a snapshot, disabling disk-only actions in archive sessions.
+pub fn quick_bar_items_for_snapshot(snap: &ViewSnapshot<'_>) -> Vec<QuickBarItem> {
+    let mut items = quick_bar_items(snap.document.current_path);
+    if is_archive_read_only(snap) {
+        for item in &mut items {
+            if item.disk_only {
+                item.action = None;
+            }
+        }
+    }
+    items
+}
+
 /// Label for the context menu row toggling window chrome visibility.
 pub fn chrome_toggle_label(hide_chrome: bool) -> &'static str {
     if hide_chrome {
@@ -138,7 +152,8 @@ pub(super) fn render_context_menu(
     );
     let tr = params.translator;
     let palette = params.palette;
-    let has_current_path = snap.document.current_path.is_some();
+    let archive_read_only = is_archive_read_only(snap);
+    let has_current_path = snap.document.current_path.is_some() && !archive_read_only;
 
     let mut quick_row = div()
         .flex()
@@ -148,7 +163,7 @@ pub(super) fn render_context_menu(
         .pb_1()
         .border_b_1()
         .border_color(rgb(palette.surface_border));
-    for item in quick_bar_items(snap.document.current_path) {
+    for item in quick_bar_items_for_snapshot(snap) {
         quick_row = quick_row.child(quick_icon(item.id, item.glyph, palette, item.action, cx));
     }
 

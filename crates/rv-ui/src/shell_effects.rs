@@ -57,8 +57,9 @@ pub(crate) fn open_path_in_session(
             };
             Ok(effects)
         }
-        OpenTargetKind::ArchiveFile(_) => Err(ImageError::Unsupported(
-            "archive open support is pending the rv-archive adapter (Wave 3A)".to_owned(),
+        OpenTargetKind::ArchiveFile(format) => Err(ImageError::Archive(
+            rv_core::ArchiveErrorKind::UnsupportedCompression,
+            format!("archive open requires the archive service port ({format:?})"),
         )),
         OpenTargetKind::Unsupported => Err(ImageError::Unsupported(format!(
             "unsupported open target: {}",
@@ -122,7 +123,7 @@ pub(crate) fn format_image_error_for_log(err: &ImageError, debug_log: bool) -> S
         ImageError::Decode(msg) => format!("decode error: {msg}"),
         ImageError::TooLarge(msg) => format!("image too large: {msg}"),
         ImageError::Cancelled => "decode cancelled".to_owned(),
-        ImageError::Archive(kind, detail) => format!("archive error ({kind:?}): {detail}"),
+        ImageError::Archive(kind, _) => format!("archive error ({kind:?})"),
     }
 }
 

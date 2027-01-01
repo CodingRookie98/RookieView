@@ -2,7 +2,8 @@
 //! Main window visual chrome (custom titlebar, responsive menubar, 130px hover bottom bar,
 //! EXIF overlay, context menu, OSD, error state, and update notice).
 
-mod context_menu;
+pub mod archive_status;
+pub mod context_menu;
 mod exif_overlay;
 mod hover_bar;
 mod menubar;
@@ -85,10 +86,7 @@ pub fn render_chrome_layers(
     let top_visible = ui.is_top_bar_visible(snap, params.is_fullscreen);
     let tr = params.translator;
     let palette = params.palette;
-
-    if let Some(err_layer) = osd_and_status::render_error_state(snap, tr, palette) {
-        layers.push(err_layer);
-    }
+    layers.extend(archive_status::render_status_layers(snap, ui, params, cx));
     if let Some(exif_layer) = exif_overlay::render_exif_overlay(snap, ui, params, cx) {
         layers.push(exif_layer);
     }
@@ -538,9 +536,10 @@ pub(crate) fn handle_shell_key_down(
         event.keystroke.modifiers.alt,
         event.keystroke.modifiers.shift,
     );
-    if shell.ui_state.active_modal == UiModalKind::Rename {
-        shell.handle_rename_key_down(event, cx);
-        return;
+    match shell.ui_state.active_modal {
+        UiModalKind::Rename => return shell.handle_rename_key_down(event, cx),
+        UiModalKind::ArchivePassword => return shell.handle_archive_password_key_down(event, cx),
+        _ => {}
     }
     let overlay = shell.session.snapshot().chrome.overlay;
     match route_modal_or_overlay_key(&shell.ui_state, overlay, key, !ctrl && !alt && !shift) {

@@ -15,6 +15,12 @@ pub fn format_image_error(err: &ImageError, tr: &Translator) -> String {
     )
 }
 
+/// Format one [`rv_core::ArchiveErrorKind`] using the shared localized error catalog.
+pub fn format_archive_error_kind(kind: rv_core::ArchiveErrorKind, tr: &Translator) -> String {
+    let image_kind = ImageError::Archive(kind, String::new()).kind();
+    format_image_error_kind(image_kind, tr)
+}
+
 /// Format one [`ImageErrorKind`] into a localized natural-language reason.
 pub fn format_image_error_kind(kind: ImageErrorKind, tr: &Translator) -> String {
     let key = match kind {
