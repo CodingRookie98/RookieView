@@ -2,11 +2,11 @@
 
 ## 当前与排队计划
 
-- [2026-12-30 RookieView v0.6.0 实施计划（RELEASE-READY / 合入发布中 — `feat/v0.6.0-archives` @ `07222a2`，压缩包直看与高级排序；合入 `main` 并打 tag 后更新为已发布）](./2026-12-30-v0.6.0-plan.md)
-- 后续排期按 2026-12-27 方案 A 的 [roadmap.md](../roadmap.md)（`v0.6.0` 合入发布中，下一功能阶段 `v0.7.0`）；以下为已发布/历史归档
+- 当前无待执行的实施计划；下一功能阶段 **`v0.7.0`**（Webtoon 漫画模式与 Minimap / `BL-029` ① / `BL-084` / `BL-085`）待开工，排期按 2026-12-27 方案 A 的 [roadmap.md](../roadmap.md)（最新已发布 `v0.6.0`）
 
 ## 已发布 / 历史归档（只读）
 
+- [2026-12-30 RookieView v0.6.0 实施计划（RELEASED — v0.6.0 已正式发布 2027-01-02，`main` @ `9a9b4a7` / annotated tag `v0.6.0`；CI `53264003149` 与 Release Run `53266823559` 全绿，GitHub Release 与 `update-manifest` 已核验；`real-RAR5-sample UNVERIFIED`、`R2` `T-03` `1295.2ms > 1000ms`（`BL-058`/`BL-005`）、物理 `>200 nits` 色度 `PARTIAL`、`0.3.2 -> 0.6.0` 原地升级未演练、`BL-087` 仍 Open）](./2026-12-30-v0.6.0-plan.md)
 - [2026-12-29 RookieView v0.5.0 实施计划（RELEASED — v0.5.0 已正式发布，`main` @ `577889a` / annotated tag `v0.5.0`；Release Run `52687771979` 全绿，GitHub Release 与 `update-manifest` 已核验；`BL-082` 已由 `cf44235` 合入并恢复 CI `52697488566` 全绿；`cbc5272` 跨屏峰值刷新修复已发布，真机 `AUO20ED ↔ XMI300C` CUA 复测仍未验证，排入 `v0.6.0` Tier 3 前补验）](./2026-12-29-v0.5.0-plan.md)
 - [2026-12-27 RookieView v0.4.0 实施计划（RELEASED — v0.4.0 已正式发布，`main` @ `4af29c1` / annotated tag `v0.4.0`：T-1..T-8、Windows CUA Pass 1 + 3/3 定向复测、WSL2 `ubuntu_dev` K1/K2/K3 核心与 release-prep；Release run `52146602561` 全绿）](./2026-12-27-v0.4.0-plan.md)
 

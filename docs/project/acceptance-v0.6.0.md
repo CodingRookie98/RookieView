@@ -1,6 +1,6 @@
-# RookieView v0.6.0 验收记录（Release-Ready）
+# RookieView v0.6.0 验收记录（`RELEASED` / 已发布）
 
-> **状态**：**RELEASE-READY（准备合入 `main` 并打 tag `v0.6.0`；CI/Release Run ID 与 GitHub 正式发布哈希待推送后回填）**。代码与 Wave 0–4C 已落在 `feat/v0.6.0-archives`（`07222a2`，**尚未合并 `main`、未推送、未打 tag `v0.6.0`**）。Wave 4C 最终门禁证据已记录（见 §2.5）；仍有明确边界：`real-RAR5-sample UNVERIFIED`、`R2` `T-03` `1295.2ms > 1000ms`（`BL-058`/`BL-005`）、物理 `>200 nits` 色度实测 `PARTIAL`、真实 `0.3.2 -> 0.6.0` 原地升级未演练。`release-notes/v0.6.0.json` 的 `published_at` 已更新为 `2027-01-02T00:00:00Z`，正文内容保持已验证内容不变；`README.md` / `README.zh-CN.md` 已重构为精简平台状态表 + `v0.6.0` 新亮点 + 6 大领域功能矩阵 + 精简 Roadmap。发布合并 / 推送 / 打 tag 由用户 go-ahead 驱动。
+> **状态**：**`RELEASED` / 已发布（2027-01-02）**。`main` merge commit `598c774` / CI 修复 `9a9b4a7`，annotated tag `v0.6.0`（tag object `104bb3a11211fcb80ba61400ba7a9734866c6f81` → commit `9a9b4a7501e88979eda883cc564f67574bb41cb1`）；GitHub Release <https://github.com/CodingRookie98/RookieView/releases/tag/v0.6.0>（`publishedAt: 2027-01-02T07:50:24Z`，`isDraft: false`，`isPrerelease: false`）与滚动 `update-manifest` 已核验发布（见 §4）。最终 CI Run [`53264003149`](https://github.com/CodingRookie98/RookieView/actions/runs/53264003149) 与最终 Release Run [`53266823559`](https://github.com/CodingRookie98/RookieView/actions/runs/53266823559) **全绿**；初始 CI Run `53261340642` 与 Release Run `53261339880` 因 `wave2c_rar_mock_cli.rs:814` 的宿主机 7-Zip 假定失败，已由 `9a9b4a7` 修复。Wave 4C 最终门禁证据已记录（见 §2.5、§4）；仍有明确边界：`real-RAR5-sample UNVERIFIED`、`R2` `T-03` `1295.2ms > 1000ms`（`BL-058`/`BL-005`）、物理 `>200 nits` 色度实测 `PARTIAL`、真实 `0.3.2 -> 0.6.0` 原地升级未演练、`BL-087` 仍 Open。`release-notes/v0.6.0.json` 的 `published_at` 为 `2027-01-02T00:00:00Z`，正文内容保持已验证内容不变；`README.md` / `README.zh-CN.md` 已重构为精简平台状态表 + `v0.6.0` 新亮点 + 6 大领域功能矩阵 + 精简 Roadmap。已合并的 6 个本地分支（`feat/v0.2.3`、`feat/v0.3.0`、`feat/v0.4.0`、`feat/v0.5.0-hdr-color`、`feat/v0.6.0-archives`、`fix/v0.4.1`）已删除。下一功能阶段为 **`v0.7.0`**（Webtoon 漫画模式 / Minimap / `BL-029` ① / `BL-084` / `BL-085`，见 [roadmap.md](./roadmap.md)）。
 > **版本类型**：MINOR（独立功能阶段，严格对齐 [ADR-0001](./decisions/0001-version-numbering.md)、[ADR-0014](./decisions/0014-v0.6.0-archive-viewing-rv-archive-and-sort.md) 与 [roadmap.md](./roadmap.md) 方案 A）。
 > **基线与分支**：基于 `main @ cf44235`（`v0.5.0` 已发布 @ `577889a`，`BL-082` 恢复 CI `52697488566` 全绿）切出 `feat/v0.6.0-archives`。
 
@@ -21,7 +21,7 @@
 | `80cf1c7` | **Wave 3B** `rv-ui` 界面闭环 | 独立密码模态、固实进度与错误引导、高级排序 UI 与归档只读护栏；Zero-Trust 核查修复 6 处问题 | **PASS** |
 | `fd39bc1` | **Wave 4** 依赖安全公告修复 | 升级 `zgvariant 2.1.0`、`zbus 5.19.3`/`6.12.0` 修复 `RUSTSEC-2026-0751`/`0752`，`cargo deny --locked check` 零豁免全绿 | **PASS** |
 | `9eba438` | **Wave 4** 红队 H1–H3 / M1 / M3 与加固 | 注入 `PlatformNaturalComparator` 至会话与 `with_open_list_sorted`；外部 RAR/CBR stdout 接入 `read_bounded` 与压缩比限额并保留 `None` size；新增 `open_seq` 防过期回调、双页 decode cancel 分离、保留 `open_stack` 与外层格式、消除双重 `list_archive`、归档禁用磁盘 animation probe、动态注册表缓冲与 `RandomState` 缓存标签；修正 `wave2c` 超时测试计时位置 | **PASS** |
-| *本轮 Wave 4A/4B 提交* | 版本与文档预备 | `Cargo.toml` / `Cargo.lock`（7 个 workspace crate）、`rookieview.iss`、`release-notes/v0.6.0.json`、`host_adapters.rs`、`test_generate_latest_json.py`、`CHANGELOG.md`、`README*.md`、`docs/**`（含登记 `BL-086`） | **PASS**（Win+WSL2 K1–K2 全绿；未 merge/tag） |
+| *本轮 Wave 4A/4B 提交* | 版本与文档预备 | `Cargo.toml` / `Cargo.lock`（7 个 workspace crate）、`rookieview.iss`、`release-notes/v0.6.0.json`、`host_adapters.rs`、`test_generate_latest_json.py`、`CHANGELOG.md`、`README*.md`、`docs/**`（含登记 `BL-086`） | **PASS**（Win+WSL2 K1–K2 全绿；后经 `598c774` 合入 `main` 并打 tag `v0.6.0`） |
 
 ---
 
@@ -62,7 +62,7 @@
 
 ### 2.4 Wave 4C Tier 3 CUA 与修复复验
 
-> 说明：`qa-cua/runs/**` 已被 `.gitignore` 忽略，以下运行报告用行内代码路径记录，不作相对 Markdown 链接；所有完成度严格与取证范围同宽。**状态为 `RELEASE-READY`（准备合入 `main` 并打 tag；Run ID 与正式发布哈希待推送后回填）**。
+> 说明：`qa-cua/runs/**` 已被 `.gitignore` 忽略，以下运行报告用行内代码路径记录，不作相对 Markdown 链接；所有完成度严格与取证范围同宽。**状态为 `RELEASED` / 已发布（2027-01-02）**，Run ID、正式发布资产哈希与边界口径见 §4。
 
 - **Round 1 Tier 3 CUA（`qa-cua/runs/2027-01-01-v060/report.md`，HEAD `aaa5491`）**：发现 `CUA-01`、`CUA-02`、`CUA-03`、`CUA-05`、`CUA-04`。
 - **`R2` `scripts/qa/v010-smoke.ps1 -Runs 3`**：
@@ -74,14 +74,14 @@
 - **复测 CUA（`qa-cua/runs/2027-01-01-v060-retest/report.md`）**：`CUA-01`、`CUA-02`/`02b`、`CUA-03` 普通路径、`too_deep_4_layers`、`CUA-04`（`Sort` + Settings scroll）、`CUA-05`（`zh-CN` `sample.cbr`）、日志脱敏（5 个密码 0 明文命中）、夹具不可变性、清理（`PORTABLE_RESIDUAL=0`）全部 **PASS**。`CUA-03b` 已在单测/集成层修复并验证（Windows `rv-archive` `58/58` + `rv-ui` + `rv-app`；WSL2 `wave2b_builtin_backends` `19/19`），但**实时 GUI 重截图 `BLOCKED / UNVERIFIED`（`APP_ACCESS_TIMED_OUT`）**。
 - **WSL2 `ubuntu_dev`**：`K1–K2` 在 `CUA-03b` 修复前 **103 组 / 933 passed**；`K3` WSLg Wayland（`basic_album.cbz`、`enc_zip_aes.cbz`、`sample.cbr`）**`exit=124`（0 panics）**；修复后 `wave2b_builtin_backends` **19/19 PASS**。
 - **最终重建 `target\release\rookieview.exe`**：`40,865,280` bytes，SHA-256 `F708E380F61384853AFACEC8758CE197B7B3654A9A8D5749DA80F629D8E029C1`（注：`rv-codec-host.exe` 仍为 `2026-12-28` 产物，待打包阶段重编）。
-- **剩余用户门控项（未验证，`RELEASE-READY` 发布前保留）**：
+- **剩余用户门控项（正式发布前已闭环或保留为边界，`RELEASED` 后按诚实边界保留）**：
   - `R1` `cbc5272` HDR Pre-Flight Gate（`XMI300C` 当前 `sdrWhiteNits=80`，需 `180–220 nits`）
   - `S4-03` 真实 RAR5 CLI（`MOCK-VERIFIED / real-CLI UNVERIFIED`）
   - `S5` `BL-035` 真实 `HKCU` 安装/卸载（既有 `%LOCALAPPDATA%\Programs\RookieView\` 安装未触碰）
   - `CUA-03b` 实时 GUI 重截图（等待 CUA 应用审批）
 - **非阻断打磨项**：已登记 [`BL-087`](./backlog.md)（`Open`，`v0.7.0+`）。
 
-### 2.5 Wave 4C 最终门禁结果（2027-01-02，HEAD `3c54db1` + 本提交；`RELEASE-READY`）
+### 2.5 Wave 4C 最终门禁结果（2027-01-02，HEAD `3c54db1` + 本提交；`RELEASED`）
 
 > 说明：`qa-cua/runs/**` 已被 `.gitignore` 忽略，以下运行产物用行内代码路径记录，不作相对 Markdown 链接；`PASS` 与 `UNVERIFIED` 同行并列，完成度与取证范围同宽。
 
@@ -93,7 +93,7 @@
   - `dist/RookieView-v0.6.0-win-x64-setup.exe`：`13,839,806` 字节，SHA-256 `957B8D9C0B2046E69B7E572BC5B0CD45B243EFB00E008FE20F3FABB38F7DA51F`
   - `dist/RookieView-v0.6.0-win-x64.zip`：`17,561,171` 字节，SHA-256 `7A11602FF0C62DE1DAE66BFC256F04CADFD0A5C1F4FF14FBD54C48380775EBB1`
   - `dist/SHA256SUMS.txt`：`198` 字节，SHA-256 `BABAF9389ABC2EBFC3DABF685AF91D15A191C9B45943929814EDE48095CD6EA3`
-- **仍保留的诚实边界**：`real-RAR5-sample UNVERIFIED`；`R2` `T-03` `1295.2ms > 1000ms`（`BL-058`/`BL-005`）；物理 `>200 nits` 色度实测 `PARTIAL`；真实 `0.3.2 -> 0.6.0` 原地升级未演练；发布合并 / 推送 / 打 tag 等待用户 go-ahead。
+- **仍保留的诚实边界**：`real-RAR5-sample UNVERIFIED`；`R2` `T-03` `1295.2ms > 1000ms`（`BL-058`/`BL-005`）；物理 `>200 nits` 色度实测 `PARTIAL`；真实 `0.3.2 -> 0.6.0` 原地升级未演练；`BL-087` 仍 Open。发布动作（合并 / 推送 / 打 tag / GitHub Release）已按用户 go-ahead 完成，正式产物与 Run ID 见 §4。
 
 ---
 
@@ -101,7 +101,32 @@
 
 - **RAR5 真实 CLI 端到端**：真实 `7-Zip 26.07` CLI 协议与自动发现已在 §2.5 验证（**`real-7z-CLI VERIFIED`**）；但本机无真实 `.rar5` 样本、无 WinRAR，故真实 RAR5 样本端到端仍为 **`real-RAR5-sample UNVERIFIED`**。含字面双引号密码的 CLI 解析限制见 `BL-087`；WSL2 `ubuntu_dev` 仍未安装 `7zz`。
 - **`cbc5272` 跨屏峰值刷新真机复测**：**LIVE PASS**（见 §2.5，预检 `wideColorEnforced=False (0x3)`、`sdrWhiteRaw=2500`、`XMI300C` HDR↔`AUO20ED` SDR 往返恢复 `scRGB Linear (Rgba16F)`）；物理 `>200 nits` 色度实测仍只标 **`PARTIAL`**。
-- **`BL-035` 安装器/卸载系统级实测**：**22/22 PASS**（见 §2.5，含 48 个 `.reg` 备份、`UserChoice` 哈希未变、`0.3.2` 既有安装完全恢复）；真实 `0.3.2 -> 0.6.0` 原地升级尚未演练。
+- **`BL-035` 安装器/卸载系统级实测**：**22/22 PASS**（见 §2.5，含 48 个 `.reg` 备份、`UserChoice` 哈希未变、`0.3.2` 既有安装完全恢复）；真实 `0.3.2 -> 0.6.0` 原地升级仍未演练（见 §4）。
 - **Tier 3 CUA 剧本（`v060-archives` S1–S6）与 `v010-smoke.ps1`**：`CUA-03b` 及 `R1`/`S4-03`/`S5` 已闭环（§2.5）；`R2` `T-03` 首帧 `1295.2ms > 1000ms` 仍记 `BL-058`/`BL-005`。
-- **Ultra HDR 完整合成（`BL-084`）与归档原始字节导出（`BL-085`）**：均已确认顺延至 `v0.7.0+`。
-- **发布操作边界**：本轮**不会**自动 merge 到 `main`、push、打 tag `v0.6.0` 或触发 GitHub Release。
+- **Ultra HDR 完整合成（`BL-084`）与归档原始字节导出（`BL-085`）**：均已确认顺延至 `v0.7.0+`（下一功能阶段 `v0.7.0`，见 [roadmap.md](./roadmap.md)）。
+- **`BL-087`**：仍为 `Open`（非阻断打磨项，`v0.7.0+`）。
+- **发布操作边界**：发布已按用户 go-ahead 完成——合并 `main`（`598c774`）、CI 修复（`9a9b4a7`）、annotated tag `v0.6.0`、GitHub Release 与滚动 `update-manifest` 均已核验（见 §4）；上述诚实边界不因发布而改变。
+
+---
+
+## 4. CI / Release 运行与发布产物哈希（2027-01-02 `RELEASED`）
+
+- **Merge Commit / Tag**：`main` merge commit `598c774`（`--no-ff` 集成 `v0.6.0` 压缩包直看、外部 RAR/CBR 管道与高级排序）/ CI 修复 `9a9b4a7`（`test(rv-archive): handle preinstalled host 7-Zip in discovery test`，HEAD `9a9b4a7501e88979eda883cc564f67574bb41cb1`）；annotated tag `v0.6.0` object `104bb3a11211fcb80ba61400ba7a9734866c6f81` → commit `9a9b4a7501e88979eda883cc564f67574bb41cb1`。
+- **GitHub Release**：<https://github.com/CodingRookie98/RookieView/releases/tag/v0.6.0>（`publishedAt: 2027-01-02T07:50:24Z`，`isDraft: false`，`isPrerelease: false`）
+- **CI Run（最终，`9a9b4a7` 之后）**：[`53264003149`](https://github.com/CodingRookie98/RookieView/actions/runs/53264003149) — **ALL GREEN**：`Windows x64`、`Linux x64`、`License & Advisory Gate` 全绿（零 advisory 忽略）。
+- **Release Run（最终，tag `v0.6.0` @ `9a9b4a7`）**：[`53266823559`](https://github.com/CodingRookie98/RookieView/actions/runs/53266823559) — **ALL GREEN**：`Linux x64 release tarball`（12m01s）、`Windows x64 release artifacts`（16m07s）、`Publish GitHub release and rolling update manifest`（18s）全部 `success`。
+- **初始失败记录**：初始 CI Run `53261340642` 与初始 Release Run `53261339880` 均因 `wave2c_rar_mock_cli.rs:814` 的宿主机 7-Zip 假定失败（Release 的 publish 跳过）；由 `9a9b4a7` 修复上述测试后重新触发，最终 CI/Release 均全绿。
+- **Rolling `update-manifest`**：`channels.json`（`10,436` bytes，SHA-256 `27cf1a338abaca23c2f61dce24dd6b262c78a39ff2f7940e33ee49abc510807b`，`schema_version: 2`，`generated_at: "2027-01-02T07:50:25Z"`，`stable.version: "0.6.0"`，三个 stable 资产 SHA-256 与大小与 `SHA256SUMS.txt` 完全一致）与 `channels.json.sig`（`89` bytes，SHA-256 `fd2a31e84ec3b300fb4cd51c94414bafb2be30bb873acd444a660239fc46d6d7`）已签名发布。
+- **发布资产**（大小与 SHA-256 均对照 `SHA256SUMS.txt` + GitHub digests 核验）：
+
+| 发布产物 | 大小 (Bytes) | SHA-256 |
+| :--- | ---: | :--- |
+| `RookieView-v0.6.0-win-x64-setup.exe` | 13,835,421 | `6040251f58ffccea447e7df2e13f2ea91f1d7723ee6a6a46e695f52d09bfc5c3` |
+| `RookieView-v0.6.0-win-x64.zip` | 18,179,944 | `6179e5a38a293319705bc08e6651bec317a1e7736d0785fe22e5e7390eb8e9ab` |
+| `RookieView-v0.6.0-linux-x64.tar.gz` | 22,526,794 | `b475cd542f9a73b219a645384c55b3b860a952a6454e4a244fbbff826036a0fb` |
+| `LibRaw-0.22.3.tar.gz` | 612,705 | `7edf96c5b70cff88980a02ab0fc8af125cb6a4a377985573c654439d9d02355c` |
+| `SHA256SUMS.txt` | 386 | `33642b02a7f9be23d7c1f517f331e763c020a79a8ba4bad97eb3db5d2f43cc57` |
+
+- **已合并的本地分支清理（6 个）**：`feat/v0.2.3`、`feat/v0.3.0`、`feat/v0.4.0`、`feat/v0.5.0-hdr-color`、`feat/v0.6.0-archives`、`fix/v0.4.1` 已合并并删除。
+- **发布后仍保留的诚实边界**：`real-RAR5-sample UNVERIFIED`；`R2` `T-03` `1295.2ms > 1000ms`（`BL-058`/`BL-005`）；物理 `>200 nits` 色度实测 `PARTIAL`；真实 `0.3.2 -> 0.6.0` 原地升级未演练；`BL-087` 仍 `Open`。
+- **下一里程碑**：**`v0.7.0`**（Webtoon 漫画模式 / Minimap / `BL-029` ① / `BL-084` / `BL-085`，见 [roadmap.md](./roadmap.md)）。

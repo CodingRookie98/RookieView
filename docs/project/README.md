@@ -1,11 +1,11 @@
 # RookieView 项目计划区
 
-当前状态：最新已发布 **`v0.5.0`**（tag `v0.5.0` @ `577889a`，见 [验收记录](acceptance-v0.5.0.md)）；**`v0.6.0`** 待发布 / 发布中（`feat/v0.6.0-archives` @ `07222a2`，见 [v0.6.0 验收记录](acceptance-v0.6.0.md)；合入 `main`、打 tag 与 GitHub Release 后更新为已发布）。按 2026-12-27 方案 A（[ADR-0001 修订](decisions/0001-version-numbering.md)），后续为 `v0.7.0`–`v0.10.0` 独立功能 MINOR 与 `v1.0.0` GA；完整排期见 [Roadmap](roadmap.md)。
+当前状态：最新已发布 **`v0.6.0`**（`RELEASED` / 已发布 2027-01-02，`main` @ `9a9b4a7`，annotated tag `v0.6.0`，GitHub Release 与滚动 `update-manifest` 已核验发布，见 [v0.6.0 验收记录](acceptance-v0.6.0.md)）；上一已发布 **`v0.5.0`**（tag `v0.5.0` @ `577889a`，见 [验收记录](acceptance-v0.5.0.md)）。按 2026-12-27 方案 A（[ADR-0001 修订](decisions/0001-version-numbering.md)），下一功能阶段为 `v0.7.0`（Webtoon 漫画模式与 Minimap / `BL-029` ① / `BL-084` / `BL-085`），后续为 `v0.7.0`–`v0.10.0` 独立功能 MINOR 与 `v1.0.0` GA；完整排期见 [Roadmap](roadmap.md)。
 
 ## 当前计划与待办
 
-- [v0.6.0 实施计划](plans/2026-12-30-v0.6.0-plan.md) · [v0.6.0 验收记录（RELEASE-READY / 合入发布中）](acceptance-v0.6.0.md) · [v0.5.0 实施计划](plans/2026-12-29-v0.5.0-plan.md) · [v0.5.0 验收记录（已发布）](acceptance-v0.5.0.md) · [v0.4.1 验收记录（已发布）](acceptance-v0.4.1.md) · [v0.4.0 验收记录（已发布）](acceptance-v0.4.0.md)
-- [Roadmap](roadmap.md)（唯一排期真相源：最新已发布 `v0.5.0`，`v0.6.0` 发布中；`v0.7.0`–`v0.10.0` 为独立功能 MINOR，`v1.0.0` 为等价稳定版 GA）
+- [v0.6.0 实施计划（RELEASED / 已发布，2027-01-02，`main` @ `9a9b4a7`，tag `v0.6.0`）](plans/2026-12-30-v0.6.0-plan.md) · [v0.6.0 验收记录（RELEASED / 已发布）](acceptance-v0.6.0.md) · [v0.5.0 实施计划](plans/2026-12-29-v0.5.0-plan.md) · [v0.5.0 验收记录（已发布）](acceptance-v0.5.0.md) · [v0.4.1 验收记录（已发布）](acceptance-v0.4.1.md) · [v0.4.0 验收记录（已发布）](acceptance-v0.4.0.md)
+- [Roadmap](roadmap.md)（唯一排期真相源：最新已发布 `v0.6.0`，下一功能阶段 `v0.7.0`；`v0.7.0`–`v0.10.0` 为独立功能 MINOR，`v1.0.0` 为等价稳定版 GA）
 - [分级验收规范（Tier 0–3）](verification-policy.md)
 - [长期需求与待办台账（Backlog，唯一登记表）](backlog.md)
 
@@ -22,6 +22,8 @@
 ## 历史归档（原位只读快照，防破坏历史 ADR 链接；非当前状态）
 
 - [计划总索引](plans/index.md)
+- [v0.6.0 实施计划（RELEASED，tag `v0.6.0` @ `9a9b4a7`）](plans/2026-12-30-v0.6.0-plan.md) · [v0.6.0 验收记录](acceptance-v0.6.0.md)
+- [v0.5.0 实施计划（RELEASED，tag `v0.5.0` @ `577889a`）](plans/2026-12-29-v0.5.0-plan.md) · [v0.5.0 验收记录](acceptance-v0.5.0.md)
 - [v0.3.2 验收记录（RELEASED，tag `v0.3.2` @ `5a3b8cc`）](acceptance-v0.3.2.md)
 - [v0.3.1 验收记录（RELEASED，tag `v0.3.1` @ `ca94ec3`）](acceptance-v0.3.1.md)
 - [v0.3.0 实施计划（RELEASED，tag `v0.3.0` @ `a354477`）](plans/2026-12-25-v0.3.0-plan.md) · [v0.3.0 验收记录](acceptance-v0.3.0.md)
