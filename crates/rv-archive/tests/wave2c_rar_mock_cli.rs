@@ -801,6 +801,7 @@ fn version_gate_and_discovery_reject_old_or_missing_tools() {
         ("oldunrar", ArchiveErrorKind::ExternalToolTooOld),
         ("7zr", ArchiveErrorKind::ExternalToolTooOld),
         ("norar7z", ArchiveErrorKind::ExternalToolTooOld),
+        ("unrar_no_rar", ArchiveErrorKind::ExternalToolTooOld),
     ] {
         let candidate = env.mode_exe(mode);
         let err = discover_external_tools(Some(&candidate), &[]).expect_err(mode);
@@ -811,8 +812,31 @@ fn version_gate_and_discovery_reject_old_or_missing_tools() {
     let err = discover_external_tools(Some(&missing), &[]).expect_err("missing explicit tool");
     assert_kind(&err, ArchiveErrorKind::ExternalToolMissing);
 
-    let err = discover_external_tools(None, &[]).expect_err("no candidate tool installed");
-    assert_kind(&err, ArchiveErrorKind::ExternalToolMissing);
+    // Discovery with no injected candidates may legitimately find a host-installed extractor
+    // (CI runners ship 7-Zip 26.x). Whatever it returns must still satisfy the version gate and
+    // never be `7zr`; on hosts without one the error must be `Missing`.
+    match discover_external_tools(None, &[]) {
+        Ok(tools) => {
+            assert!(
+                !tools.is_empty(),
+                "discovery must not report an empty tool list"
+            );
+            for tool in &tools {
+                assert!(
+                    tool.version >= tool.flavor.minimum_version(),
+                    "discovered tool below minimum version: {tool:?}"
+                );
+                let name = tool
+                    .path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                assert_ne!(name, "7zr", "7zr must never be discovered: {tool:?}");
+            }
+        }
+        Err(err) => assert_kind(&err, ArchiveErrorKind::ExternalToolMissing),
+    }
 
     // Explicit bad path must never silently fall back to another candidate.
     let err = discover_external_tools(Some(&missing), std::slice::from_ref(&valid))
