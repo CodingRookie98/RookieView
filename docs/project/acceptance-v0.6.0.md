@@ -1,6 +1,6 @@
 # RookieView v0.6.0 验收记录（Pre-Release Candidate）
 
-> **状态**：**CANDIDATE / PRE-RELEASE**（代码与 Wave 4A/4B 预备已落在 `feat/v0.6.0-archives`，**尚未合并 `main`、未推送、未打 tag `v0.6.0`**）。等待用户确认后推进 Wave 4C Tier 3 CUA（含可选 `7-Zip 26.x` / `7zz` 真机 RAR5 E2E、`HDR Pre-Flight Gate` 下补验 `cbc5272`、`HKCU` 备份下真实安装/卸载验证）与发布合并。
+> **状态**：**CANDIDATE / PRE-RELEASE**（代码与 Wave 0–4C 已落在 `feat/v0.6.0-archives`，**尚未合并 `main`、未推送、未打 tag `v0.6.0`**）。Wave 4C 最终门禁证据已记录（见 §2.5）；仍有明确边界：`real-RAR5-sample UNVERIFIED`、`R2` `T-03` `1295.2ms > 1000ms`（`BL-058`/`BL-005`）、物理 `>200 nits` 色度实测 `PARTIAL`、真实 `0.3.2 -> 0.6.0` 原地升级未演练。发布合并 / 推送 / 打 tag 等待用户 go-ahead。
 > **版本类型**：MINOR（独立功能阶段，严格对齐 [ADR-0001](./decisions/0001-version-numbering.md)、[ADR-0014](./decisions/0014-v0.6.0-archive-viewing-rv-archive-and-sort.md) 与 [roadmap.md](./roadmap.md) 方案 A）。
 > **基线与分支**：基于 `main @ cf44235`（`v0.5.0` 已发布 @ `577889a`，`BL-082` 恢复 CI `52697488566` 全绿）切出 `feat/v0.6.0-archives`。
 
@@ -81,13 +81,27 @@
   - `CUA-03b` 实时 GUI 重截图（等待 CUA 应用审批）
 - **非阻断打磨项**：已登记 [`BL-087`](./backlog.md)（`Open`，`v0.7.0+`）。
 
+### 2.5 Wave 4C 最终门禁结果（2027-01-02，HEAD `3c54db1` + 本提交；仍为 `CANDIDATE / PRE-RELEASE`）
+
+> 说明：`qa-cua/runs/**` 已被 `.gitignore` 忽略，以下运行产物用行内代码路径记录，不作相对 Markdown 链接；`PASS` 与 `UNVERIFIED` 同行并列，完成度与取证范围同宽。
+
+- **`CUA-03b`（`nested_double_pw.cbz`）实时 GUI：LIVE PASS**，运行于 `rookieview.exe` `F708E380F61384853AFACEC8758CE197B7B3654A9A8D5749DA80F629D8E029C1`（5 张截图 `qa-cua/runs/2027-01-02-v060-gates/shots/cua-03b-*.png`）：外层密码提示 → 红色 `outer_open.png [1/1]` → `inner_locked.cb7` pill → 内层加密头提示 → 蓝色 `inner_secret_01.png [1/1]` → `Go Up` 返回外层红色图；`TOTAL_PW_LEAKS=0`、`PORTABLE_RESIDUAL=0`。
+- **`R1` `cbc5272` HDR 跨屏往返：LIVE PASS**（截图 `qa-cua/runs/2027-01-02-v060-gates/shots/r1-hdr-*.png`）：预检实测 `XMI300C` DP 1.4 `10 bpc RGB 59.997Hz`、`hdrEnabled=True`、`sdrWhiteRaw=2500 (200 nits)`、`wideColorEnforced=False (0x3)`（对比 2026-12-25 的 `0x7`）、`AUO20ED` 扩展屏 SDR `6 bpc 80 nits`；`XMI300C (HDR On)` 显示 `Mi Monitor / HDR Enabled / 450 nits / 200 nits / scRGB Linear (Rgba16F)` → 切到 `AUO20ED` 为 `SDR Only / — / 80 nits / SDR sRGB Fallback` → 返回 `XMI300C` 恢复 **`450 nits / 200 nits / scRGB Linear (Rgba16F)`**；`PORTABLE_RESIDUAL=0`。仍保留边界：物理 `>200 nits` 色度实测仅 `PARTIAL`。
+- **`S4-03` 外部 CLI（`7-Zip 26.07`）**：**`real-7z-CLI VERIFIED / real-RAR5-sample UNVERIFIED`**。经 `winget` 安装 `7-Zip 26.07 (x64)`（SHA-256 `bb01856d2733130c4ab11c24b102963f18c55d8da331cba117e2b46255f6d99f`），位于注册表路径 `D:\workspace\projects\bandiview-craft\.goal-loop\tools\7zip\7z.exe`（`HKLM`/`HKCU\Software\7-Zip`）。已实测：`7z i` 列出 `Rar`/`Rar5`；真实 `-slt`/`-so`/错误密码/空密码协议与 `rar_list_parse.rs`、`external_rar.rs` 一致；实时 `rookieview.exe` 经注册表自动发现 `7z.exe`（`sample.cbr` 由 `ExternalToolMissing` 变为 `Corrupt`）。含字面双引号密码的 CLI 解析限制已记入 `BL-087`。本机无真实 `.rar5` 样本、无 WinRAR，故真实 RAR5 样本端到端仍为 **`UNVERIFIED`**。
+- **`S5` `BL-035` 真实 `HKCU` 安装/卸载：22/22 PASS**（证据 `qa-cua/runs/2027-01-02-v060-gates/v011-shell-registration-patched.json`，48 个 `.reg` 备份位于 `hkcu-backup/`）：校验 53 个 `SupportedTypes` / 23 个 ProgID / 47 个图片 + 6 个归档级联菜单（仅 `Open`，零 `slideshow`）/ 零 `.rar,.cbr,.gz,.heic,.heif,.psb,.clip` / 53 个默认值未动 / 干净卸载 / 便携版零写入；既有 `0.3.2` 安装与 `HKCU` 键完全恢复，15 个被跟踪键 `0` 差异、`UserChoice` 哈希未变。注：`scripts/qa/v011-shell-registration.ps1` 第 601 行 PS 5.1 字符串算术缺陷已在本提交修复。
+- **打包产物**（`scripts/release/package-win.ps1 -Version v0.6.0`，exit 0；加固扫描 PASS，ISCC 6.7.1，重编 `rv-codec-host.exe` SHA-256 `94024BC7…099C`）：
+  - `dist/RookieView-v0.6.0-win-x64-setup.exe`：`13,839,806` 字节，SHA-256 `957B8D9C0B2046E69B7E572BC5B0CD45B243EFB00E008FE20F3FABB38F7DA51F`
+  - `dist/RookieView-v0.6.0-win-x64.zip`：`17,561,171` 字节，SHA-256 `7A11602FF0C62DE1DAE66BFC256F04CADFD0A5C1F4FF14FBD54C48380775EBB1`
+  - `dist/SHA256SUMS.txt`：`198` 字节，SHA-256 `BABAF9389ABC2EBFC3DABF685AF91D15A191C9B45943929814EDE48095CD6EA3`
+- **仍保留的诚实边界**：`real-RAR5-sample UNVERIFIED`；`R2` `T-03` `1295.2ms > 1000ms`（`BL-058`/`BL-005`）；物理 `>200 nits` 色度实测 `PARTIAL`；真实 `0.3.2 -> 0.6.0` 原地升级未演练；发布合并 / 推送 / 打 tag 等待用户 go-ahead。
+
 ---
 
-## 3. 未验证边界与 Wave 4C 放行前提醒
+## 3. 未验证边界与 Wave 4C 最终门禁边界
 
-- **RAR5 真实 CLI 端到端**：当前 Windows 与 WSL2 `ubuntu_dev` 均**未安装** `7z.exe` / `UnRAR.exe` / `7zz`，如实标注为 **`MOCK-VERIFIED / real-CLI UNVERIFIED`**。若需真机验收，请在 Wave 4C 前可选安装官方 `7-Zip 26.x`（及可选 WSL2 `7zz`）。
-- **`cbc5272` 跨屏峰值刷新真机复测**：仍为 **`UNVERIFIED`**；进入 Wave 4C Tier 3 前须先通过 [HDR Pre-Flight Gate](./verification-policy.md) 向用户确认双屏 HDR 桌面设置后再执行，未取证不得写成通过。
-- **`BL-035` 安装器/卸载系统级实测**：当前仅有脚本与契约测试；真实安装/卸载验证前须先备份 `HKCU` 并确认不影响既有默认应用。
-- **Tier 3 CUA 剧本（`v060-archives` S1–S6）与 `v010-smoke.ps1`**：尚未执行；待用户确认后推进。
+- **RAR5 真实 CLI 端到端**：真实 `7-Zip 26.07` CLI 协议与自动发现已在 §2.5 验证（**`real-7z-CLI VERIFIED`**）；但本机无真实 `.rar5` 样本、无 WinRAR，故真实 RAR5 样本端到端仍为 **`real-RAR5-sample UNVERIFIED`**。含字面双引号密码的 CLI 解析限制见 `BL-087`；WSL2 `ubuntu_dev` 仍未安装 `7zz`。
+- **`cbc5272` 跨屏峰值刷新真机复测**：**LIVE PASS**（见 §2.5，预检 `wideColorEnforced=False (0x3)`、`sdrWhiteRaw=2500`、`XMI300C` HDR↔`AUO20ED` SDR 往返恢复 `scRGB Linear (Rgba16F)`）；物理 `>200 nits` 色度实测仍只标 **`PARTIAL`**。
+- **`BL-035` 安装器/卸载系统级实测**：**22/22 PASS**（见 §2.5，含 48 个 `.reg` 备份、`UserChoice` 哈希未变、`0.3.2` 既有安装完全恢复）；真实 `0.3.2 -> 0.6.0` 原地升级尚未演练。
+- **Tier 3 CUA 剧本（`v060-archives` S1–S6）与 `v010-smoke.ps1`**：`CUA-03b` 及 `R1`/`S4-03`/`S5` 已闭环（§2.5）；`R2` `T-03` 首帧 `1295.2ms > 1000ms` 仍记 `BL-058`/`BL-005`。
 - **Ultra HDR 完整合成（`BL-084`）与归档原始字节导出（`BL-085`）**：均已确认顺延至 `v0.7.0+`。
 - **发布操作边界**：本轮**不会**自动 merge 到 `main`、push、打 tag `v0.6.0` 或触发 GitHub Release。

@@ -598,7 +598,7 @@ try {
             }
             $ctxCheckedExtensions += $alias.Ext
         }
-        Complete-Check -Id 'ctx.systemfileassociations' -Failures $failures -PassDetail (([string]$ctxCheckedExtensions.Count - 6) + ' image file-extension cascading menus + ' + [string]$archiveExts.Count + ' archive menus with Open only (no slideshow)')
+        Complete-Check -Id 'ctx.systemfileassociations' -Failures $failures -PassDetail (($ctxCheckedExtensions.Count - 6).ToString() + ' image file-extension cascading menus + ' + $archiveExts.Count + ' archive menus with Open only (no slideshow)')
 
         $failures = New-Object System.Collections.Generic.List[string]
         foreach ($archiveExt in $archiveExts) {
