@@ -1,6 +1,6 @@
-# RookieView v0.6.0 验收记录（Pre-Release Candidate）
+# RookieView v0.6.0 验收记录（Release-Ready）
 
-> **状态**：**CANDIDATE / PRE-RELEASE**（代码与 Wave 0–4C 已落在 `feat/v0.6.0-archives`，**尚未合并 `main`、未推送、未打 tag `v0.6.0`**）。Wave 4C 最终门禁证据已记录（见 §2.5）；仍有明确边界：`real-RAR5-sample UNVERIFIED`、`R2` `T-03` `1295.2ms > 1000ms`（`BL-058`/`BL-005`）、物理 `>200 nits` 色度实测 `PARTIAL`、真实 `0.3.2 -> 0.6.0` 原地升级未演练。发布合并 / 推送 / 打 tag 等待用户 go-ahead。
+> **状态**：**RELEASE-READY（准备合入 `main` 并打 tag `v0.6.0`；CI/Release Run ID 与 GitHub 正式发布哈希待推送后回填）**。代码与 Wave 0–4C 已落在 `feat/v0.6.0-archives`（`07222a2`，**尚未合并 `main`、未推送、未打 tag `v0.6.0`**）。Wave 4C 最终门禁证据已记录（见 §2.5）；仍有明确边界：`real-RAR5-sample UNVERIFIED`、`R2` `T-03` `1295.2ms > 1000ms`（`BL-058`/`BL-005`）、物理 `>200 nits` 色度实测 `PARTIAL`、真实 `0.3.2 -> 0.6.0` 原地升级未演练。`release-notes/v0.6.0.json` 的 `published_at` 已更新为 `2027-01-02T00:00:00Z`，正文内容保持已验证内容不变；`README.md` / `README.zh-CN.md` 已重构为精简平台状态表 + `v0.6.0` 新亮点 + 6 大领域功能矩阵 + 精简 Roadmap。发布合并 / 推送 / 打 tag 由用户 go-ahead 驱动。
 > **版本类型**：MINOR（独立功能阶段，严格对齐 [ADR-0001](./decisions/0001-version-numbering.md)、[ADR-0014](./decisions/0014-v0.6.0-archive-viewing-rv-archive-and-sort.md) 与 [roadmap.md](./roadmap.md) 方案 A）。
 > **基线与分支**：基于 `main @ cf44235`（`v0.5.0` 已发布 @ `577889a`，`BL-082` 恢复 CI `52697488566` 全绿）切出 `feat/v0.6.0-archives`。
 
@@ -62,7 +62,7 @@
 
 ### 2.4 Wave 4C Tier 3 CUA 与修复复验
 
-> 说明：`qa-cua/runs/**` 已被 `.gitignore` 忽略，以下运行报告用行内代码路径记录，不作相对 Markdown 链接；所有完成度严格与取证范围同宽。**状态仍为 `CANDIDATE / PRE-RELEASE`**。
+> 说明：`qa-cua/runs/**` 已被 `.gitignore` 忽略，以下运行报告用行内代码路径记录，不作相对 Markdown 链接；所有完成度严格与取证范围同宽。**状态为 `RELEASE-READY`（准备合入 `main` 并打 tag；Run ID 与正式发布哈希待推送后回填）**。
 
 - **Round 1 Tier 3 CUA（`qa-cua/runs/2027-01-01-v060/report.md`，HEAD `aaa5491`）**：发现 `CUA-01`、`CUA-02`、`CUA-03`、`CUA-05`、`CUA-04`。
 - **`R2` `scripts/qa/v010-smoke.ps1 -Runs 3`**：
@@ -74,14 +74,14 @@
 - **复测 CUA（`qa-cua/runs/2027-01-01-v060-retest/report.md`）**：`CUA-01`、`CUA-02`/`02b`、`CUA-03` 普通路径、`too_deep_4_layers`、`CUA-04`（`Sort` + Settings scroll）、`CUA-05`（`zh-CN` `sample.cbr`）、日志脱敏（5 个密码 0 明文命中）、夹具不可变性、清理（`PORTABLE_RESIDUAL=0`）全部 **PASS**。`CUA-03b` 已在单测/集成层修复并验证（Windows `rv-archive` `58/58` + `rv-ui` + `rv-app`；WSL2 `wave2b_builtin_backends` `19/19`），但**实时 GUI 重截图 `BLOCKED / UNVERIFIED`（`APP_ACCESS_TIMED_OUT`）**。
 - **WSL2 `ubuntu_dev`**：`K1–K2` 在 `CUA-03b` 修复前 **103 组 / 933 passed**；`K3` WSLg Wayland（`basic_album.cbz`、`enc_zip_aes.cbz`、`sample.cbr`）**`exit=124`（0 panics）**；修复后 `wave2b_builtin_backends` **19/19 PASS**。
 - **最终重建 `target\release\rookieview.exe`**：`40,865,280` bytes，SHA-256 `F708E380F61384853AFACEC8758CE197B7B3654A9A8D5749DA80F629D8E029C1`（注：`rv-codec-host.exe` 仍为 `2026-12-28` 产物，待打包阶段重编）。
-- **剩余用户门控项（未验证，`CANDIDATE / PRE-RELEASE`）**：
+- **剩余用户门控项（未验证，`RELEASE-READY` 发布前保留）**：
   - `R1` `cbc5272` HDR Pre-Flight Gate（`XMI300C` 当前 `sdrWhiteNits=80`，需 `180–220 nits`）
   - `S4-03` 真实 RAR5 CLI（`MOCK-VERIFIED / real-CLI UNVERIFIED`）
   - `S5` `BL-035` 真实 `HKCU` 安装/卸载（既有 `%LOCALAPPDATA%\Programs\RookieView\` 安装未触碰）
   - `CUA-03b` 实时 GUI 重截图（等待 CUA 应用审批）
 - **非阻断打磨项**：已登记 [`BL-087`](./backlog.md)（`Open`，`v0.7.0+`）。
 
-### 2.5 Wave 4C 最终门禁结果（2027-01-02，HEAD `3c54db1` + 本提交；仍为 `CANDIDATE / PRE-RELEASE`）
+### 2.5 Wave 4C 最终门禁结果（2027-01-02，HEAD `3c54db1` + 本提交；`RELEASE-READY`）
 
 > 说明：`qa-cua/runs/**` 已被 `.gitignore` 忽略，以下运行产物用行内代码路径记录，不作相对 Markdown 链接；`PASS` 与 `UNVERIFIED` 同行并列，完成度与取证范围同宽。
 

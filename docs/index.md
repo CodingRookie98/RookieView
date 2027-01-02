@@ -1,13 +1,13 @@
 # RookieView 文档总入口
 
-> 当前版本：最新已发布 **v0.5.0**（tag `v0.5.0` @ `577889a`；见 [验收记录](project/acceptance-v0.5.0.md)）；**v0.6.0** 预发布候选位于 `feat/v0.6.0-archives`（[v0.6.0 验收记录（Candidate）](project/acceptance-v0.6.0.md)）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
+> 当前版本：最新已发布 **v0.5.0**（tag `v0.5.0` @ `577889a`，见 [验收记录](project/acceptance-v0.5.0.md)）；**v0.6.0** 待发布 / 发布中（`feat/v0.6.0-archives` @ `07222a2`，见 [v0.6.0 验收记录](project/acceptance-v0.6.0.md)；合入 `main`、打 tag 与 GitHub Release 后更新为已发布）。功能复刻基线锁定为 **BandiView v8.06 Professional**（Build 35311，2026-12-09），详见 [ADR-0007](project/decisions/0007-parity-baseline-bandiview-v8.06.md)。
 >
 > **文档许可与适用范围**：本项目原创文档（`docs/guides/`、`docs/project/`、`docs/analysis/` 等）采用 **[CC-BY-4.0](LICENSE-CC-BY-4.0)** 许可；`docs/reference/` 中引用的外部资料、第三方摘要与事实记录保留各自原始权属与许可；`docs/project/evidence/` 中的脚本代码随仓库遵循 `GPL-3.0-only`。
 
 ## 用户与贡献者
 
 - [安装、目录布局与卸载指南](guides/installation-and-data.md)
-- [v0.6.0 验收记录（Candidate）](project/acceptance-v0.6.0.md) · [v0.5.0 验收记录](project/acceptance-v0.5.0.md) · [v0.4.1 验收记录](project/acceptance-v0.4.1.md) · [v0.4.0 验收记录](project/acceptance-v0.4.0.md) · [v0.3.2 验收记录](project/acceptance-v0.3.2.md) · [v0.3.1 验收记录](project/acceptance-v0.3.1.md) · [v0.3.0 验收记录](project/acceptance-v0.3.0.md) · [v0.2.3 验收记录](project/acceptance-v0.2.3.md) · [v0.2.2 验收记录](project/acceptance-v0.2.2.md) · [v0.2.1 验收记录](project/acceptance-v0.2.1.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md)
+- [v0.6.0 验收记录（RELEASE-READY / 合入发布中）](project/acceptance-v0.6.0.md) · [v0.5.0 验收记录](project/acceptance-v0.5.0.md) · [v0.4.1 验收记录](project/acceptance-v0.4.1.md) · [v0.4.0 验收记录](project/acceptance-v0.4.0.md) · [v0.3.2 验收记录](project/acceptance-v0.3.2.md) · [v0.3.1 验收记录](project/acceptance-v0.3.1.md) · [v0.3.0 验收记录](project/acceptance-v0.3.0.md) · [v0.2.3 验收记录](project/acceptance-v0.2.3.md) · [v0.2.2 验收记录](project/acceptance-v0.2.2.md) · [v0.2.1 验收记录](project/acceptance-v0.2.1.md) · [v0.2.0 验收记录](project/acceptance-v0.2.0.md) · [v0.1.3 验收记录](project/acceptance-v0.1.3.md)
 - [更新日志](../CHANGELOG.md) · [贡献与反馈指引](../CONTRIBUTING.md) · [安全问题](../SECURITY.md)
 - [项目 README](../README.md) · [简体中文 README](../README.zh-CN.md)
 
@@ -24,7 +24,7 @@
 
 ## 当前计划与待办
 
-- 当前计划：[v0.6.0 实施计划](project/plans/2026-12-30-v0.6.0-plan.md)（`CANDIDATE / PRE-RELEASE` on `feat/v0.6.0-archives`）与 [v0.6.0 验收记录（Candidate）](project/acceptance-v0.6.0.md)；最新已发布 `v0.5.0`（tag `v0.5.0` @ `577889a`）；方案 A 排期以 [Roadmap](project/roadmap.md) 为唯一真相源。
+- 当前计划：[v0.6.0 实施计划](project/plans/2026-12-30-v0.6.0-plan.md)（`RELEASE-READY / 合入发布中` on `feat/v0.6.0-archives` @ `07222a2`）与 [v0.6.0 验收记录](project/acceptance-v0.6.0.md)；最新已发布 `v0.5.0`（tag `v0.5.0` @ `577889a`）；方案 A 排期以 [Roadmap](project/roadmap.md) 为唯一真相源。
 - [长期需求与待办台账（Backlog）](project/backlog.md)
 
 ## 已发布版本与历史归档（只读快照，非当前活跃状态）

@@ -1,6 +1,6 @@
 {
   "version": "0.6.0",
-  "published_at": "2027-01-01T00:00:00Z",
+  "published_at": "2027-01-02T00:00:00Z",
   "en": {
     "added": [
       "Direct read-only archive browsing via the new rv-archive crate and typed DocumentRef identity (ADR-0014): built-in pure-Rust support for ZIP/CBZ, 7Z/CB7, and TAR/.tar.gz (zero C bindings, zero tokio, regular-file whitelist, Unicode/Shift-JIS/GB18030 filename decoding, path-traversal blocking, and bounded bomb/quota limits: 64 MiB per member, 512 MiB per session default, 20,000 entries, max nesting depth 3).",

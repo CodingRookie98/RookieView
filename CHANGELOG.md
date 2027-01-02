@@ -5,9 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.6.0] - 2027-01-01 (pre-release candidate)
+## [0.6.0] - 2027-01-02
 
-Minor feature release candidate delivering direct read-only archive viewing (`rv-archive` + typed `DocumentRef`, `ADR-0014`), optional external read-only RAR/CBR piping (zero bundled non-free `UnRAR`), advanced sorting (`BL-029` ②), read-only archive guards, and `BL-035` native archive association candidates. Candidate status: prepared on `feat/v0.6.0-archives` (not yet merged or tagged; real RAR5 CLI stays `MOCK-VERIFIED / real-CLI UNVERIFIED`, and `cbc5272` real-hardware HDR CUA + Tier 3 CUA + `HKCU`-backed installer smoke remain pending).
+Minor feature release delivering direct read-only archive viewing (`rv-archive` + typed `DocumentRef`, `ADR-0014`), optional external read-only RAR/CBR piping (zero bundled non-free `UnRAR`), advanced sorting (`BL-029` ②), read-only archive guards, and `BL-035` native archive association candidates. Release readiness: verified on `feat/v0.6.0-archives` (`07222a2`), with Wave 4C gates closed — `CUA-03b` live GUI pass, `R1` `cbc5272` HDR cross-monitor round-trip live pass, `S5` `BL-035` real `HKCU` install/uninstall 22/22 pass, and real `7-Zip 26.07` CLI discovery/protocol verified. Honest boundaries: `real-RAR5-sample UNVERIFIED` (no real `.rar5` sample on this machine; no WinRAR), physical `>200 nits` chromaticity only `PARTIAL`, and the `scripts/qa/v011-shell-registration.ps1` line-601 PowerShell 5.1 string-arithmetic defect fixed in the final gate commit. Non-blocking Wave 4C polish items are tracked in `BL-087`. Merge to `main`, tagging and GitHub Release publication are pending.
 
 ### Added
 

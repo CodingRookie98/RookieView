@@ -16,7 +16,7 @@
 
 | When your task involves… | Read this document first |
 | :--- | :--- |
-| Current active tasks, Wave DAG, write whitelists & dispatch templates | [docs/project/acceptance-v0.6.0.md](docs/project/acceptance-v0.6.0.md)（`v0.6.0` **pre-release candidate** on `feat/v0.6.0-archives`；最新已发布 `v0.5.0` @ `577889a`（tag `v0.5.0`）；方案 A 排期以 [docs/project/roadmap.md](docs/project/roadmap.md) 为唯一真相源） |
+| Current active tasks, Wave DAG, write whitelists & dispatch templates | [docs/project/acceptance-v0.6.0.md](docs/project/acceptance-v0.6.0.md)（`v0.6.0` **RELEASE-READY / 合入发布中** on `feat/v0.6.0-archives` @ `07222a2`；最新已发布 `v0.5.0` @ `577889a`（tag `v0.5.0`）；方案 A 排期以 [docs/project/roadmap.md](docs/project/roadmap.md) 为唯一真相源） |
 | Build commands, WSL2 (`ubuntu_dev`) guardrails, GPUI 0.3.0 APIs, 3-Tries breaker | [docs/project/engineering-playbook.md](docs/project/engineering-playbook.md) |
 | Deciding Partial vs Full acceptance (`Tier 0–3`) or Linux trigger timing | [docs/project/verification-policy.md](docs/project/verification-policy.md) |
 | Parallel multi-agent execution & Git worktree isolation | [docs/project/agent-team-playbook.md](docs/project/agent-team-playbook.md) |
