@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use crate::cli_overrides::CliConfigOverrides;
 use crate::command::{Command, Effect};
+use crate::document_ref::{DocumentRef, NaturalComparator, UnicodeNaturalComparator};
 use crate::effects::{ColorChannelView, ImageAdjustments};
 use crate::metadata::ImageMetadata;
 use crate::navigation::NavOutcome;
@@ -64,7 +65,7 @@ struct SessionAux {
 /// Deep state-machine coordinator for an active RookieView viewer window.
 #[derive(Debug, Clone)]
 pub struct ViewerSession {
-    source_files: Option<Vec<PathBuf>>,
+    source_docs: Option<Vec<DocumentRef>>,
     memory_label: Option<String>,
     list: Option<DocumentList>,
     state: LoadState,
@@ -81,6 +82,7 @@ pub struct ViewerSession {
     reading_mode: ReadingMode,
     sort_order: SortOrder,
     date_taken_provider: Option<Arc<dyn DateTakenProvider>>,
+    natural_comparator: Arc<dyn NaturalComparator>,
     slideshow_seed: u64,
     chrome: ChromeFlags,
     aux: SessionAux,
@@ -96,7 +98,7 @@ impl ViewerSession {
     /// Create a legacy-compatible empty session with [`NavBoundaryPolicy::Wrap`] and [`LoadState::Empty`].
     pub fn empty() -> Self {
         Self {
-            source_files: None,
+            source_docs: None,
             memory_label: None,
             list: None,
             state: LoadState::Empty,
@@ -116,6 +118,7 @@ impl ViewerSession {
             reading_mode: ReadingMode::default(),
             sort_order: SortOrder::default(),
             date_taken_provider: None,
+            natural_comparator: Arc::new(UnicodeNaturalComparator),
             slideshow_seed: session_aux::initial_slideshow_seed(),
             chrome: ChromeFlags::default(),
             aux: SessionAux::default(),
@@ -124,8 +127,10 @@ impl ViewerSession {
 
     /// Create an empty session configured with `config` (honoring D-08 defaults).
     pub fn with_config(config: AppConfig) -> Self {
+        let sort_order = config.sort_order;
         Self {
             config,
+            sort_order,
             emit_metadata_on_load: true,
             ..Self::empty()
         }
@@ -139,15 +144,11 @@ impl ViewerSession {
     }
 
     /// Create a session from `list` using `config` defaults and emit initial load effects.
-    pub fn from_document_list_with_config(
-        list: DocumentList,
-        config: AppConfig,
-    ) -> (Self, Vec<Effect>) {
-        let mut session = Self::with_config(config);
+    pub fn from_document_list_with_config(list: DocumentList, c: AppConfig) -> (Self, Vec<Effect>) {
+        let mut session = Self::with_config(c);
         let effects = session.with_open_list(list);
         (session, effects)
     }
-
     /// Create an empty session recording a startup error message.
     pub fn from_startup_error(error: ImageError) -> Self {
         Self {
@@ -155,7 +156,6 @@ impl ViewerSession {
             ..Self::empty()
         }
     }
-
     /// Update the active [`NavBoundaryPolicy`].
     ///
     /// Equivalent to an explicit user choice: it also releases the `nav_boundary` CLI
@@ -167,13 +167,8 @@ impl ViewerSession {
         }
     }
 
-    /// Replace the active [`AppConfig`] and enable v0.1.0 metadata extraction on load.
-    ///
-    /// While a temporary CLI `--profile` override is active, profile fields that are still
-    /// masked keep their current effective (CLI-overridden) values. UI flows that re-apply a
-    /// copy of the live config for unrelated updates (update-check metadata,
-    /// `last_seen_version`, ...) therefore never erase the live override or release its mask;
-    /// only explicit `SetInputProfile` / `SetEscAction` / `SetNavBoundary` choices do.
+    /// Replace the active [`AppConfig`] and enable v0.1.0 metadata extraction on load. Masked CLI
+    /// profile fields keep live values; only explicit profile commands release their mask.
     pub fn apply_config(&mut self, config: AppConfig) {
         let mut next = config;
         if let Some(overrides) = &self.cli_overrides {
@@ -183,9 +178,9 @@ impl ViewerSession {
             || self.config.grouping_preference != next.grouping_preference;
         self.config = next;
         self.emit_metadata_on_load = true;
-        if grouping_changed && self.source_files.is_some() {
-            let anchor = self.current_path();
-            self.project_list_from_source(anchor.as_deref());
+        if grouping_changed && self.source_docs.is_some() {
+            let anchor = self.primary_doc().cloned();
+            self.project_list_from_source(anchor.as_ref());
         }
     }
 
@@ -218,12 +213,14 @@ impl ViewerSession {
     pub fn clear_osd_hint(&mut self) {
         self.aux.osd_hint = None;
     }
-
     /// Install the capture-time provider used by `Taken*` sort orders.
     pub fn set_date_taken_provider(&mut self, provider: Arc<dyn DateTakenProvider>) {
         self.date_taken_provider = Some(provider);
     }
-
+    /// Install the natural string comparator used when sorting session documents.
+    pub fn set_natural_comparator(&mut self, comparator: Arc<dyn NaturalComparator>) {
+        self.natural_comparator = comparator;
+    }
     /// Drain any asynchronous effects queued by callbacks such as [`Self::on_decoded`].
     pub fn drain_effects(&mut self) -> Vec<Effect> {
         std::mem::take(&mut self.aux.pending_effects)
@@ -235,32 +232,21 @@ impl ViewerSession {
         self.stop_slideshow_silently();
         self.stop_animation();
         if self.sort_order != SortOrder::NameAsc {
-            list.sort_by_with_provider(self.sort_order, self.date_taken_provider.as_deref());
+            self.sort_list_with_config(&mut list);
         }
-        let selected = list.current().map(Path::to_path_buf);
-        self.source_files = Some(list.files().to_vec());
-        self.project_list_from_source(selected.as_deref());
-        let has_current = self.list.as_ref().and_then(DocumentList::current).is_some();
-        if has_current {
-            self.begin_spread_load()
-        } else {
-            self.reset_image_context();
-            self.state = LoadState::Empty;
-            self.secondary_state = LoadState::Empty;
-            self.aux.metadata_requested_for = None;
-            Vec::new()
-        }
+        self.open_list_inner(list)
+    }
+
+    /// Replace the current document list with typed documents and start loading the selected entry.
+    pub fn open_documents(&mut self, docs: Vec<DocumentRef>, cur: Option<usize>) -> Vec<Effect> {
+        self.with_open_list(DocumentList::from_documents(docs, cur))
     }
 
     /// Dispatch a [`Command`] into the session and return any side [`Effect`]s to execute.
     pub fn dispatch(&mut self, cmd: Command) -> Vec<Effect> {
         match cmd {
-            Command::OpenPath(path) => {
-                self.with_open_list(DocumentList::from_paths(vec![path], Some(0)))
-            }
-            Command::OpenPaths(paths) => {
-                self.with_open_list(DocumentList::from_paths(paths, Some(0)))
-            }
+            Command::OpenPath(p) => self.with_open_list(DocumentList::from_paths(vec![p], Some(0))),
+            Command::OpenPaths(ps) => self.with_open_list(DocumentList::from_paths(ps, Some(0))),
             Command::RequestOpenFileDialog => vec![Effect::OpenFileDialog],
             Command::NavNext
             | Command::NavPrev
@@ -276,6 +262,9 @@ impl ViewerSession {
                 }]
             }
             Command::SetSortOrder(order) => self.set_sort_order(order),
+            Command::SetNaturalSortMode(_) | Command::SetArchiveGroupMode(_) => {
+                self.set_natural_or_archive_sort_mode(cmd)
+            }
             Command::ViewFit
             | Command::ViewActualSize
             | Command::ViewZoomAt { .. }
@@ -651,8 +640,14 @@ impl ViewerSession {
             document: DocumentSnapshot {
                 file_name: self.document_file_name(list),
                 folder_name: list.and_then(DocumentList::folder_name),
-                current_path: list.and_then(|l| l.primary_path(self.reading_mode)),
+                current_path: list.and_then(|l| l.primary_disk_path(self.reading_mode)),
                 files: list.map_or(&[], DocumentList::files),
+                current_doc: list.and_then(|l| l.primary_doc(self.reading_mode)),
+                documents: list.map_or(&[], DocumentList::docs),
+                is_archive_session: list.is_some_and(DocumentList::is_archive_session),
+                title_path: DocumentSnapshot::title_path_for(
+                    list.and_then(|l| l.primary_doc(self.reading_mode)),
+                ),
                 current_index: list.and_then(|l| l.primary_index(self.reading_mode)),
                 has_list: list.is_some(),
                 reading_mode: self.reading_mode,

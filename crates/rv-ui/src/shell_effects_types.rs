@@ -10,11 +10,11 @@ use std::sync::mpsc::Receiver;
 use gpui::{App, Window};
 use rv_core::ports::{AnimationOpener, MetadataExtractor};
 use rv_core::{
-    ActiveHdrPipeline, AnimatedImageStream, AppConfig, BookmarkEntry, ColorChannelView,
-    ColorEffect, ColorInfo, ColorManagementMode, DecodedImage, DeleteFileError, DeleteMode,
-    FormatKind, HdrOutputMode, ImageDecoder, ImageError, ImageFilterKind, ImageTransform, LoadId,
-    ReadingMode, ResampleFilterKind, ToneMapOperator, TransparencyBgMode, UpdateCheckOutcome,
-    UpdateInfo, UpdateNotes, WhatsNewPresentation,
+    ActiveHdrPipeline, AnimatedImageStream, AppConfig, ArchiveListing, BookmarkEntry,
+    ColorChannelView, ColorEffect, ColorInfo, ColorManagementMode, DecodedImage, DeleteFileError,
+    DeleteMode, DocumentList, FormatKind, HdrOutputMode, ImageDecoder, ImageError, ImageFilterKind,
+    ImageTransform, LoadId, ReadingMode, ResampleFilterKind, ToneMapOperator, TransparencyBgMode,
+    UpdateCheckOutcome, UpdateInfo, UpdateNotes, WhatsNewPresentation,
 };
 
 use super::super::MoveFileFailure;
@@ -227,6 +227,83 @@ impl HostPlatform for NoopHostPlatform {
     }
 }
 
+/// Object-safe archive runtime port implemented by `rv-app` and injected into `rv-ui`.
+///
+/// Wave 3B uses this seam to list archives, decode members asynchronously, update the
+/// configured external extractor path, and probe external tool status for Settings.
+pub trait ArchiveServicePort: Send + Sync {
+    /// List an archive (or nested archive chain) and return the normalized listing.
+    fn list_archive(
+        &self,
+        archive_path: &Path,
+        format: rv_core::ArchiveFormat,
+        nested_chain: &[rv_core::ArchiveEntryId],
+        passwords: &[rv_core::ArchivePassword],
+        cancel: &AtomicBool,
+    ) -> Result<ArchiveListing, ImageError> {
+        let _ = (archive_path, format, nested_chain, passwords, cancel);
+        Err(ImageError::Unsupported(
+            "archive service unavailable".to_owned(),
+        ))
+    }
+
+    /// Decode one archive member fully in memory under full-size decode limits.
+    fn decode_member(
+        &self,
+        doc: &rv_core::DocumentRef,
+        passwords: &[rv_core::ArchivePassword],
+        cancel: &AtomicBool,
+    ) -> Result<DecodedImage, ImageError> {
+        let _ = (doc, passwords, cancel);
+        Err(ImageError::Unsupported(
+            "archive service unavailable".to_owned(),
+        ))
+    }
+
+    /// Update the configured external archive tool executable path.
+    fn update_external_tool_path(&self, path: Option<PathBuf>) {
+        let _ = path;
+    }
+
+    /// Probe the discoverable external extractor (7-Zip / UnRAR) status and version.
+    fn probe_external_tool(&self) -> Result<ExternalToolStatus, ImageError> {
+        Err(ImageError::Unsupported(
+            "archive service unavailable".to_owned(),
+        ))
+    }
+
+    /// Build a document list for a recognized archive target.
+    fn open_archive_list(
+        &self,
+        archive_path: &Path,
+        format: rv_core::ArchiveFormat,
+        nested_chain: &[rv_core::ArchiveEntryId],
+        passwords: &[rv_core::ArchivePassword],
+        config: &AppConfig,
+        cancel: &AtomicBool,
+    ) -> Result<DocumentList, ImageError> {
+        let _ = (
+            archive_path,
+            format,
+            nested_chain,
+            passwords,
+            config,
+            cancel,
+        );
+        Err(ImageError::Unsupported(
+            "archive service unavailable".to_owned(),
+        ))
+    }
+}
+
+/// Serializable-friendly external archive tool status displayed by Settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalToolStatus {
+    pub flavor: String,
+    pub version: String,
+    pub path: PathBuf,
+}
+
 /// Media decoding/rendering dependency bundle injected by `rv-app`.
 pub struct MediaPipelinePorts {
     pub decoder: Arc<dyn ImageDecoder>,
@@ -235,6 +312,14 @@ pub struct MediaPipelinePorts {
     pub thumbnail_pool: Option<Arc<dyn ThumbnailProvider>>,
     pub metadata_extractor: Option<Arc<dyn MetadataExtractor>>,
     pub animation_opener: Option<Arc<dyn AnimationOpener>>,
+    pub archive: Option<Arc<dyn ArchiveServicePort>>,
+}
+
+impl MediaPipelinePorts {
+    pub fn with_archive_service(mut self, archive: Arc<dyn ArchiveServicePort>) -> Self {
+        self.archive = Some(archive);
+        self
+    }
 }
 
 /// Neighbor image prefetcher port injected by `rv-app`.
@@ -373,6 +458,7 @@ impl ShellConfig {
                 thumbnail_pool: None,
                 metadata_extractor: None,
                 animation_opener: None,
+                archive: None,
             },
             host: Arc::new(NoopHostPlatform),
             update_service: None,

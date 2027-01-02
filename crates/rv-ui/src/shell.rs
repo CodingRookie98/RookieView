@@ -8,6 +8,10 @@ mod shell_render;
 
 #[path = "shell_actions.rs"]
 mod shell_actions;
+#[path = "shell_archive.rs"]
+mod shell_archive;
+#[path = "shell_archive_modal.rs"]
+mod shell_archive_modal;
 #[path = "shell_capture.rs"]
 mod shell_capture;
 #[path = "shell_daily_ops.rs"]
@@ -64,10 +68,11 @@ use shell_effects::{
     format_image_error_for_log, open_path_in_session, rotate_180, rv_timing_enabled,
 };
 pub use shell_effects::{
-    HostPlatform, MediaPipelinePorts, NeighborPrefetcher, NoopHostPlatform, NoopTelemetry,
-    PixelTransformFn, PrefetchedDecode, ShellConfig, ShellTelemetry, SurfaceProviderInit,
-    SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider,
-    UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig, redact_path_for_log,
+    ArchiveServicePort, ExternalToolStatus, HostPlatform, MediaPipelinePorts, NeighborPrefetcher,
+    NoopHostPlatform, NoopTelemetry, PixelTransformFn, PrefetchedDecode, ShellConfig,
+    ShellTelemetry, SurfaceProviderInit, SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome,
+    ThumbnailProvider, UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig,
+    redact_path_for_log,
 };
 use shell_thumbnails::{PrefetchCacheScope, ThumbnailIdleTracker};
 pub use shell_update_runtime::apply_update_check_persistence;
@@ -466,7 +471,7 @@ impl ViewerShell {
 
         let cmd_for_anim = cmd.clone();
         let is_language_change = matches!(cmd, Command::SetLanguage(_));
-        let is_sort_change = matches!(cmd, Command::SetSortOrder(_));
+        let is_sort_change = Self::is_sort_command(&cmd);
         let is_grouping_change = matches!(
             cmd,
             Command::SetGroupPairedFiles(_) | Command::SetGroupingPreference(_)
@@ -563,6 +568,7 @@ impl ViewerShell {
         for effect in effects {
             match effect {
                 Effect::Decode { id, path } => self.handle_decode_effect(id, path, cx),
+                Effect::DecodeArchiveMember { id, doc } => self.handle_decode_member(id, doc, cx),
                 Effect::OpenFileDialog => self.open_file_dialog(cx),
                 Effect::ToggleFullscreen => {
                     if let Some(win) = window.as_deref_mut() {
@@ -661,18 +667,11 @@ impl ViewerShell {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let vp = window.viewport_size();
+        let (vw, vh) = (vp.width.as_f32(), vp.height.as_f32());
         let palette = ThemePalette::from_preference(snap.config.theme, self.os_is_dark);
         let params = ChromeFrameParams {
-            view_w: if vp.width.as_f32() > 0.0 {
-                vp.width.as_f32()
-            } else {
-                1200.0
-            },
-            view_h: if vp.height.as_f32() > 0.0 {
-                vp.height.as_f32()
-            } else {
-                800.0
-            },
+            view_w: if vw > 0.0 { vw } else { 1200.0 },
+            view_h: if vh > 0.0 { vh } else { 800.0 },
             is_fullscreen: window.is_fullscreen(),
             is_maximized: window.is_maximized(),
             version: self.version,

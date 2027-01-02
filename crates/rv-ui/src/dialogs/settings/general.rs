@@ -115,6 +115,12 @@ pub(super) fn render_general_section<C: DialogActionHost>(
             actions,
         ),
     ];
+    let archive_tool_label = snap
+        .config
+        .external_archive_tool_path
+        .as_ref()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| tr.t("archive-settings-extractor-auto"));
     div()
         .flex()
         .flex_col()
@@ -144,6 +150,56 @@ pub(super) fn render_general_section<C: DialogActionHost>(
                 .text_xs()
                 .text_color(rgb(palette.text_muted))
                 .child(tr.t("settings-external-editor-hint")),
+        )
+        .child(heading(tr.t("archive-settings-extractor-heading"), palette))
+        .child(
+            div()
+                .w_full()
+                .min_w_0()
+                .px_2()
+                .py_1()
+                .rounded_sm()
+                .bg(rgb(palette.row_alt_bg))
+                .text_xs()
+                .text_color(rgb(palette.text_primary))
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(archive_tool_label),
+        )
+        .child(button_row(vec![
+            text_button(
+                "rv-settings-archive-choose",
+                tr.t("archive-settings-extractor-choose"),
+                ButtonVariant::Active,
+                ButtonLayout::Compact,
+                palette,
+                UiAction::PickExternalArchiveTool,
+                actions,
+            ),
+            text_button(
+                "rv-settings-archive-clear",
+                tr.t("archive-settings-extractor-clear"),
+                ButtonVariant::Default,
+                ButtonLayout::Compact,
+                palette,
+                UiAction::ClearExternalArchiveTool,
+                actions,
+            ),
+            text_button(
+                "rv-settings-archive-refresh",
+                tr.t("archive-settings-extractor-refresh"),
+                ButtonVariant::Default,
+                ButtonLayout::Compact,
+                palette,
+                UiAction::RefreshExternalArchiveToolStatus,
+                actions,
+            ),
+        ]))
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(palette.text_muted))
+                .child(tr.t("archive-settings-extractor-hint")),
         )
         .child(
             div()

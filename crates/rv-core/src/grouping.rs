@@ -13,6 +13,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf, is_separator};
 
+use crate::DocumentRef;
+
 /// Non-destructive settings contract for paired-file grouping.
 ///
 /// `group_paired_files` defaults to `false` and is persisted through [`crate::AppConfig`].
@@ -185,6 +187,90 @@ fn file_names_of(files: &[PathBuf]) -> Vec<String> {
         .filter_map(|path| path.file_name())
         .map(|name| name.to_string_lossy().into_owned())
         .collect()
+}
+
+/// Group typed disk documents into paired groups, never pairing archive members.
+pub fn group_documents(docs: &[DocumentRef]) -> Vec<PairedGroup> {
+    let paths: Vec<PathBuf> = docs
+        .iter()
+        .filter_map(|doc| doc.as_disk_path().map(Path::to_path_buf))
+        .collect();
+    group_paired_files(&paths)
+}
+
+/// Collapse paired RAW+JPEG companions for typed documents, preserving archive members verbatim.
+pub fn collapse_paired_documents(
+    docs: &[DocumentRef],
+    selected: Option<&DocumentRef>,
+    preference: GroupingPreference,
+) -> (Vec<DocumentRef>, Option<usize>) {
+    if docs.is_empty() {
+        return (Vec::new(), None);
+    }
+    let disk_paths: Vec<PathBuf> = docs
+        .iter()
+        .filter_map(|doc| doc.as_disk_path().map(Path::to_path_buf))
+        .collect();
+    let selected_path = selected.and_then(DocumentRef::as_disk_path);
+    let fixed_disk_paths = selected_path.map(|path| {
+        hidden_to_primary_path_map(&disk_paths, preference)
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| path.to_path_buf())
+    });
+    let (_, _) = collapse_paired_files(&disk_paths, fixed_disk_paths.as_deref(), preference);
+    let (collapsed_disk_paths, _) =
+        collapse_paired_files(&disk_paths, fixed_disk_paths.as_deref(), preference);
+    let mut output = Vec::with_capacity(docs.len());
+    for doc in docs {
+        match doc.as_disk_path() {
+            Some(path) => {
+                if collapsed_disk_paths
+                    .iter()
+                    .any(|candidate| candidate.as_path() == path)
+                {
+                    output.push(doc.clone());
+                }
+            }
+            None => output.push(doc.clone()),
+        }
+    }
+    let fixed_selected_key = fixed_disk_paths
+        .as_ref()
+        .and_then(|path| {
+            docs.iter()
+                .find(|doc| doc.as_disk_path() == Some(path.as_path()))
+        })
+        .map(DocumentRef::cache_key);
+    let index = fixed_selected_key
+        .and_then(|key| {
+            output
+                .iter()
+                .position(|candidate| candidate.cache_key() == key)
+        })
+        .or_else(|| (!output.is_empty()).then_some(0));
+    (output, index)
+}
+
+fn hidden_to_primary_path_map(
+    paths: &[PathBuf],
+    preference: GroupingPreference,
+) -> HashMap<PathBuf, PathBuf> {
+    let mut map = HashMap::new();
+    for group in group_paired_files(paths) {
+        if group.kind != PairedGroupKind::RawAndJpeg {
+            continue;
+        }
+        let Some(primary) = group.primary_path(preference) else {
+            continue;
+        };
+        for member in &group.files {
+            if member.as_path() != primary {
+                map.insert(member.clone(), primary.to_path_buf());
+            }
+        }
+    }
+    map
 }
 
 #[derive(Default)]

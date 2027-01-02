@@ -5,12 +5,18 @@
 //! paths plus the current position.
 
 use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
+use crate::document_ref::{
+    ArchiveGroupMode, DocumentRef, NaturalComparator, NaturalSortMode, SortKeyMeta,
+    compare_sort_meta,
+};
 use crate::ports::DateTakenProvider;
-use crate::reading::{SortEntry, SortOrder, compare_sort_entries};
+use crate::reading::SortOrder;
 use crate::settings::NavBoundaryPolicy;
 use crate::{FormatKind, ImageError};
 
@@ -21,12 +27,37 @@ pub use crate::natural_sort::natural_cmp;
 pub enum NavOutcome {
     /// Successfully moved to the returned image path.
     Moved(PathBuf),
+    /// Successfully moved to an archive or disk document without fabricating a path.
+    MovedDocument(DocumentRef),
     /// Hit the beginning of the list under [`NavBoundaryPolicy::StopWithHint`].
     HitFirst,
+    /// Alias of [`NavOutcome::HitFirst`] for document-oriented callers.
+    DocHitFirst,
     /// Hit the end of the list under [`NavBoundaryPolicy::StopWithHint`].
     HitLast,
+    /// Alias of [`NavOutcome::HitLast`] for document-oriented callers.
+    DocHitLast,
     /// The document list is empty.
     Empty,
+}
+
+impl NavOutcome {
+    /// Return the moved path for legacy disk callers.
+    pub fn moved_path(&self) -> Option<&Path> {
+        match self {
+            Self::Moved(path) => Some(path),
+            Self::MovedDocument(doc) => doc.as_disk_path(),
+            _ => None,
+        }
+    }
+
+    /// Return the moved typed document for both disk and archive members.
+    pub fn moved_document(&self) -> Option<&DocumentRef> {
+        match self {
+            Self::MovedDocument(doc) => Some(doc),
+            _ => None,
+        }
+    }
 }
 
 /// Collect supported image files directly inside `dir`.
@@ -74,6 +105,7 @@ pub fn collect_images(dir: &Path) -> Result<Vec<PathBuf>, ImageError> {
 /// current file, and all navigation methods return `None`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentList {
+    pub(crate) docs: Vec<DocumentRef>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) current: Option<usize>,
 }
@@ -84,12 +116,65 @@ impl DocumentList {
     /// When `files` is empty, `current` is `None`. Otherwise, an out-of-range or `None`
     /// selection falls back to `Some(0)`.
     pub fn from_paths(files: Vec<PathBuf>, current: Option<usize>) -> Self {
-        let current = if files.is_empty() {
+        let docs = files
+            .iter()
+            .cloned()
+            .map(DocumentRef::Disk)
+            .collect::<Vec<_>>();
+        let current = if docs.is_empty() {
             None
         } else {
-            Some(current.filter(|&index| index < files.len()).unwrap_or(0))
+            Some(current.filter(|&index| index < docs.len()).unwrap_or(0))
         };
-        Self { files, current }
+        Self {
+            docs,
+            files,
+            current,
+        }
+    }
+
+    /// Build a list directly from typed documents (disk files and/or archive members).
+    pub fn from_documents(docs: Vec<DocumentRef>, current: Option<usize>) -> Self {
+        let current = if docs.is_empty() {
+            None
+        } else {
+            Some(current.filter(|&index| index < docs.len()).unwrap_or(0))
+        };
+        let files = docs
+            .iter()
+            .filter_map(|doc| doc.as_disk_path().map(Path::to_path_buf))
+            .collect();
+        Self {
+            docs,
+            files,
+            current,
+        }
+    }
+
+    /// Return all documents (disk and archive) in display order.
+    pub fn docs(&self) -> &[DocumentRef] {
+        &self.docs
+    }
+
+    /// Return the current typed document, or `None` for an empty list.
+    pub fn current_doc(&self) -> Option<&DocumentRef> {
+        let index = self.current?;
+        self.docs.get(index)
+    }
+
+    /// Return the typed document at `index`.
+    pub fn doc_at(&self, index: usize) -> Option<&DocumentRef> {
+        self.docs.get(index)
+    }
+
+    /// Return `true` when the list contains any archive member.
+    pub fn is_archive_session(&self) -> bool {
+        self.docs.iter().any(DocumentRef::is_archive_member)
+    }
+
+    /// Return the current document as a disk path only for [`DocumentRef::Disk`].
+    pub fn current_path(&self) -> Option<&Path> {
+        self.current_doc().and_then(DocumentRef::as_disk_path)
     }
 
     /// Build a list from the parent directory of `path` and select `path`.
@@ -147,19 +232,19 @@ impl DocumentList {
         Ok(Self::from_paths(files, None))
     }
 
-    /// Return all collected image paths in natural order.
+    /// Return all collected image paths in natural order (disk documents only).
     pub fn files(&self) -> &[PathBuf] {
         &self.files
     }
 
-    /// Return the number of images in the list.
+    /// Return the number of documents in the list (disk and archive members).
     pub fn len(&self) -> usize {
-        self.files.len()
+        self.docs.len()
     }
 
-    /// Return `true` when the list contains no images.
+    /// Return `true` when the list contains no documents.
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty()
+        self.docs.is_empty()
     }
 
     /// Return the zero-based index of the current image, or `None` for an empty list.
@@ -167,10 +252,74 @@ impl DocumentList {
         self.current
     }
 
-    /// Return the current image path, or `None` for an empty list.
+    /// Return the current image path, or `None` for an empty list or archive member.
     pub fn current(&self) -> Option<&Path> {
-        let index = self.current?;
-        self.files.get(index).map(PathBuf::as_path)
+        self.current_path()
+    }
+
+    /// Move to the next typed document, wrapping from the last document to the first.
+    pub fn next_doc(&mut self) -> Option<&DocumentRef> {
+        self.step_doc(1)
+    }
+
+    /// Move to the previous typed document, wrapping from the first document to the last.
+    pub fn prev_doc(&mut self) -> Option<&DocumentRef> {
+        self.step_doc(-1)
+    }
+
+    /// Select the first typed document.
+    pub fn first_doc(&mut self) -> Option<&DocumentRef> {
+        self.jump_doc(0)
+    }
+
+    /// Select the last typed document.
+    pub fn last_doc(&mut self) -> Option<&DocumentRef> {
+        let index = self.docs.len().checked_sub(1)?;
+        self.jump_doc(index)
+    }
+
+    /// Move by `delta` documents with modulo wrapping.
+    pub fn step_doc(&mut self, delta: isize) -> Option<&DocumentRef> {
+        let len = self.docs.len();
+        if len == 0 {
+            return None;
+        }
+        let index =
+            (self.current.unwrap_or(0) as i128 + delta as i128).rem_euclid(len as i128) as usize;
+        self.current = Some(index);
+        self.current_doc()
+    }
+
+    /// Select the typed document at `index`.
+    pub fn jump_doc(&mut self, index: usize) -> Option<&DocumentRef> {
+        if index >= self.docs.len() {
+            return None;
+        }
+        self.current = Some(index);
+        self.current_doc()
+    }
+
+    /// Return typed neighbors ordered by `+1, -1, +2, -2, ...` priority.
+    pub fn neighbor_docs(&self, radius: usize) -> Vec<DocumentRef> {
+        let Some(cur) = self.current else {
+            return Vec::new();
+        };
+        let len = self.docs.len();
+        if len == 0 || radius == 0 {
+            return Vec::new();
+        }
+        let mut neighbors = Vec::with_capacity(radius.saturating_mul(2));
+        for offset in 1..=radius {
+            if let Some(next_idx) = cur.checked_add(offset)
+                && next_idx < len
+            {
+                neighbors.push(self.docs[next_idx].clone());
+            }
+            if let Some(prev_idx) = cur.checked_sub(offset) {
+                neighbors.push(self.docs[prev_idx].clone());
+            }
+        }
+        neighbors
     }
 
     /// Move to the next image, wrapping from the last image to the first.
@@ -198,7 +347,7 @@ impl DocumentList {
 
     /// Select the last image and return it, or `None` if the list is empty.
     pub fn last(&mut self) -> Option<&Path> {
-        let index = self.files.len().checked_sub(1)?;
+        let index = self.docs.len().checked_sub(1)?;
         self.jump(index)
     }
 
@@ -208,15 +357,8 @@ impl DocumentList {
     /// backward; values larger than the list length wrap. Returns the new current path, or
     /// `None` if the list is empty.
     pub fn step(&mut self, delta: isize) -> Option<&Path> {
-        let len = self.files.len();
-        if len == 0 {
-            return None;
-        }
-        let len = len as i128;
-        let current = self.current.unwrap_or(0) as i128;
-        let index = (current + delta as i128).rem_euclid(len) as usize;
-        self.current = Some(index);
-        self.current()
+        self.step_doc(delta);
+        self.current_path()
     }
 
     /// Select the image at `index`.
@@ -224,34 +366,48 @@ impl DocumentList {
     /// An out-of-range index returns `None` and leaves the current selection unchanged.
     /// Returns the selected path on success; an empty list always returns `None`.
     pub fn jump(&mut self, index: usize) -> Option<&Path> {
-        if index >= self.files.len() {
-            return None;
-        }
-        self.current = Some(index);
-        self.current()
+        self.jump_doc(index)?;
+        self.current_path()
     }
 
     /// Return the current image's file name without formatting decorations.
     pub fn file_name(&self) -> Option<Cow<'_, str>> {
-        let path = self.current()?;
-        Some(path.file_name()?.to_string_lossy())
+        let doc = self.current_doc()?;
+        Some(Cow::Owned(doc.display_name().to_owned()))
     }
 
     /// Return the parent folder name of the current image, if available.
     pub fn folder_name(&self) -> Option<Cow<'_, str>> {
-        let path = self.current()?;
-        let parent = path.parent()?;
-        let name = parent.file_name()?;
-        Some(name.to_string_lossy())
+        let doc = self.current_doc()?;
+        match doc {
+            DocumentRef::Disk(path) => {
+                let parent = path.parent()?;
+                let name = parent.file_name()?;
+                Some(Cow::Owned(name.to_string_lossy().into_owned()))
+            }
+            DocumentRef::ArchiveMember {
+                archive_path,
+                logical_parent,
+                ..
+            } => {
+                if logical_parent.is_empty() {
+                    archive_path
+                        .file_name()
+                        .map(|name| Cow::Owned(name.to_string_lossy().into_owned()))
+                } else {
+                    Some(Cow::Owned(logical_parent.clone()))
+                }
+            }
+        }
     }
 
     /// Return the 1-based `(index, total)` position in the list, or `None` if empty.
     pub fn position(&self) -> Option<(usize, usize)> {
         let index = self.current?;
-        if self.files.is_empty() {
+        if self.docs.is_empty() {
             return None;
         }
-        Some((index + 1, self.files.len()))
+        Some((index + 1, self.docs.len()))
     }
 
     /// Move to the next image according to `policy`.
@@ -266,10 +422,25 @@ impl DocumentList {
 
     /// Move by `delta` images according to `policy`.
     pub fn step_with(&mut self, delta: isize, policy: NavBoundaryPolicy) -> NavOutcome {
+        self.step_with_result(delta, policy)
+    }
+
+    /// Map a typed moved document back to legacy `Moved(path)` for disk documents.
+    fn moved_outcome(&self, doc: DocumentRef) -> NavOutcome {
+        match &doc {
+            DocumentRef::Disk(path) if !self.is_archive_session() => {
+                NavOutcome::Moved(path.clone())
+            }
+            _ => NavOutcome::MovedDocument(doc),
+        }
+    }
+
+    /// Move by `delta` documents according to `policy`.
+    fn step_with_result(&mut self, delta: isize, policy: NavBoundaryPolicy) -> NavOutcome {
         let Some(current) = self.current else {
             return NavOutcome::Empty;
         };
-        let len = self.files.len();
+        let len = self.docs.len();
         if len == 0 {
             return NavOutcome::Empty;
         }
@@ -277,7 +448,7 @@ impl DocumentList {
             NavBoundaryPolicy::Wrap => {
                 let index = (current as i128 + delta as i128).rem_euclid(len as i128) as usize;
                 self.current = Some(index);
-                NavOutcome::Moved(self.files[index].clone())
+                self.moved_outcome(self.docs[index].clone())
             }
             NavBoundaryPolicy::StopWithHint => {
                 let target = current as i128 + delta as i128;
@@ -286,7 +457,7 @@ impl DocumentList {
                         return NavOutcome::HitFirst;
                     }
                     self.current = Some(0);
-                    return NavOutcome::Moved(self.files[0].clone());
+                    return self.moved_outcome(self.docs[0].clone());
                 }
                 if target >= len as i128 {
                     let last = len - 1;
@@ -294,11 +465,11 @@ impl DocumentList {
                         return NavOutcome::HitLast;
                     }
                     self.current = Some(last);
-                    return NavOutcome::Moved(self.files[last].clone());
+                    return self.moved_outcome(self.docs[last].clone());
                 }
                 let index = target as usize;
                 self.current = Some(index);
-                NavOutcome::Moved(self.files[index].clone())
+                self.moved_outcome(self.docs[index].clone())
             }
         }
     }
@@ -314,45 +485,206 @@ impl DocumentList {
         order: SortOrder,
         provider: Option<&dyn DateTakenProvider>,
     ) {
-        if self.files.len() <= 1 {
+        self.sort_documents_with_meta(
+            order,
+            NaturalSortMode::ExplorerLogical,
+            ArchiveGroupMode::Mixed,
+            &crate::UnicodeNaturalComparator,
+            provider,
+        );
+    }
+
+    /// Re-sort typed documents with explicit natural-collation and archive/folder grouping policy.
+    ///
+    /// Disk documents read host metadata only when needed by `order`; archive members use only
+    /// their header-provided `size_hint` / `modified_unix_secs` and never call `fs::metadata`.
+    /// The current selection follows the original [`DocumentRef::cache_key`].
+    pub fn sort_documents_with_meta(
+        &mut self,
+        order: SortOrder,
+        natural_mode: NaturalSortMode,
+        group_mode: ArchiveGroupMode,
+        comparator: &dyn NaturalComparator,
+        provider: Option<&dyn DateTakenProvider>,
+    ) {
+        if self.docs.len() <= 1 {
             return;
         }
-        let selected_path = self.current.and_then(|idx| self.files.get(idx).cloned());
-
-        let mut entries: Vec<SortEntry> = self
-            .files
+        let selected_key = self.current_doc().map(DocumentRef::cache_key);
+        let mut rows: Vec<SortRow> = self
+            .docs
             .drain(..)
-            .map(|path| SortEntry::load(path, order, provider))
+            .map(|doc| SortRow::load(doc, order, provider))
             .collect();
-
-        entries.sort_by(|left, right| compare_sort_entries(left, right, order));
-        self.files = entries.into_iter().map(|entry| entry.path).collect();
-
-        self.current = selected_path
-            .and_then(|path| self.files.iter().position(|candidate| candidate == &path))
-            .or_else(|| (!self.files.is_empty()).then_some(0));
+        rows.sort_by(|left, right| {
+            compare_sort_row(left, right, order, natural_mode, group_mode, comparator)
+        });
+        self.docs = rows.into_iter().map(|row| row.doc).collect();
+        self.files = self
+            .docs
+            .iter()
+            .filter_map(|doc| doc.as_disk_path().map(Path::to_path_buf))
+            .collect();
+        self.current = selected_key
+            .and_then(|key| self.docs.iter().position(|doc| doc.cache_key() == key))
+            .or_else(|| (!self.docs.is_empty()).then_some(0));
     }
 
     /// Return up to `2 * radius` neighboring paths ordered by `+1, -1, +2, -2, ...` priority.
     pub fn neighbor_paths(&self, radius: usize) -> Vec<PathBuf> {
-        let Some(cur) = self.current else {
-            return Vec::new();
-        };
-        let len = self.files.len();
-        if len == 0 || radius == 0 {
-            return Vec::new();
-        }
-        let mut neighbors = Vec::with_capacity(radius.saturating_mul(2));
-        for offset in 1..=radius {
-            if let Some(next_idx) = cur.checked_add(offset)
-                && next_idx < len
-            {
-                neighbors.push(self.files[next_idx].clone());
-            }
-            if let Some(prev_idx) = cur.checked_sub(offset) {
-                neighbors.push(self.files[prev_idx].clone());
-            }
-        }
-        neighbors
+        self.neighbor_docs(radius)
+            .into_iter()
+            .filter_map(|doc| doc.as_disk_path().map(Path::to_path_buf))
+            .collect()
     }
+}
+
+struct SortRow {
+    doc: DocumentRef,
+    meta: SortKeyMeta,
+    parent_key: String,
+}
+
+impl SortRow {
+    fn load(doc: DocumentRef, order: SortOrder, provider: Option<&dyn DateTakenProvider>) -> Self {
+        let meta = match &doc {
+            DocumentRef::Disk(path) => load_disk_sort_meta(path, order, provider),
+            DocumentRef::ArchiveMember {
+                size_hint,
+                modified_unix_secs,
+                ..
+            } => SortKeyMeta {
+                size: *size_hint,
+                modified_unix_secs: *modified_unix_secs,
+                created_unix_secs: None,
+                taken_unix_secs: None,
+                is_archive_member: true,
+            },
+        };
+        let parent_key = doc_parent_key(&doc);
+        Self {
+            doc,
+            meta,
+            parent_key,
+        }
+    }
+}
+
+fn load_disk_sort_meta(
+    path: &Path,
+    order: SortOrder,
+    provider: Option<&dyn DateTakenProvider>,
+) -> SortKeyMeta {
+    let needs_fs = matches!(
+        order,
+        SortOrder::ModifiedAsc
+            | SortOrder::ModifiedDesc
+            | SortOrder::SizeAsc
+            | SortOrder::SizeDesc
+            | SortOrder::CreatedAsc
+            | SortOrder::CreatedDesc
+    );
+    let (size, modified_unix_secs, created_unix_secs) = if needs_fs {
+        match fs::metadata(path) {
+            Ok(meta) => {
+                let modified = meta
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_nanos() as i64);
+                let created = meta
+                    .created()
+                    .or_else(|_| meta.modified())
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map(|duration| duration.as_nanos() as i64);
+                (Some(meta.len()), modified, created)
+            }
+            Err(_) => (None, None, None),
+        }
+    } else {
+        (None, None, None)
+    };
+    let taken_unix_secs = if matches!(order, SortOrder::TakenAsc | SortOrder::TakenDesc) {
+        provider.and_then(|provider| provider.taken_key(path))
+    } else {
+        None
+    };
+    SortKeyMeta {
+        size,
+        modified_unix_secs,
+        created_unix_secs,
+        taken_unix_secs,
+        is_archive_member: false,
+    }
+}
+
+fn doc_parent_key(doc: &DocumentRef) -> String {
+    match doc {
+        DocumentRef::Disk(path) => path
+            .parent()
+            .map(|parent| parent.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        DocumentRef::ArchiveMember {
+            archive_path,
+            nested_chain,
+            logical_parent,
+            ..
+        } => format!(
+            "{}|{:?}|{}",
+            archive_path.to_string_lossy(),
+            nested_chain,
+            logical_parent
+        ),
+    }
+}
+
+fn doc_container_key(doc: &DocumentRef) -> String {
+    match doc {
+        DocumentRef::Disk(_) => String::new(),
+        DocumentRef::ArchiveMember {
+            archive_path,
+            nested_chain,
+            ..
+        } => format!("{}|{:?}", archive_path.to_string_lossy(), nested_chain),
+    }
+}
+
+fn compare_sort_row(
+    left: &SortRow,
+    right: &SortRow,
+    order: SortOrder,
+    natural_mode: NaturalSortMode,
+    group_mode: ArchiveGroupMode,
+    comparator: &dyn NaturalComparator,
+) -> Ordering {
+    let grouped = match group_mode {
+        ArchiveGroupMode::Mixed => Ordering::Equal,
+        ArchiveGroupMode::FoldersAndArchivesFirst => {
+            let left_rank = if left.doc.is_archive_member() { 1 } else { 0 };
+            let right_rank = if right.doc.is_archive_member() { 1 } else { 0 };
+            left_rank
+                .cmp(&right_rank)
+                .then_with(|| left.parent_key.cmp(&right.parent_key))
+        }
+        ArchiveGroupMode::ArchiveGrouping => {
+            let left_rank = if left.doc.is_archive_member() { 0 } else { 1 };
+            let right_rank = if right.doc.is_archive_member() { 0 } else { 1 };
+            left_rank
+                .cmp(&right_rank)
+                .then_with(|| doc_container_key(&left.doc).cmp(&doc_container_key(&right.doc)))
+                .then_with(|| left.parent_key.cmp(&right.parent_key))
+        }
+    };
+    grouped.then_with(|| {
+        compare_sort_meta(
+            &left.meta,
+            &right.meta,
+            order,
+            left.doc.display_name(),
+            right.doc.display_name(),
+            natural_mode,
+            comparator,
+        )
+    })
 }

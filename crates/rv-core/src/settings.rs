@@ -4,8 +4,10 @@
 use std::path::PathBuf;
 
 use crate::color::{ColorManagementMode, HdrOutputMode, ToneMapOperator, canonical_opt_f32_bits};
+use crate::document_ref::{ArchiveGroupMode, NaturalSortMode};
 use crate::effects::{ImageFilterKind, TransparencyBgMode};
 use crate::grouping::GroupingPreference;
+use crate::reading::SortOrder;
 use crate::slideshow::SlideshowTransition;
 use crate::update::{UpdateChannel, UpdateMode};
 
@@ -145,6 +147,14 @@ pub struct AppConfig {
     pub slideshow_transition: SlideshowTransition,
     /// External editor executable used by Ctrl+E; `None` means not configured.
     pub external_editor_path: Option<PathBuf>,
+    /// Current directory sort order persisted across sessions.
+    pub sort_order: SortOrder,
+    /// Natural name collation policy.
+    pub natural_sort_mode: NaturalSortMode,
+    /// Archive/folder grouping in the document list.
+    pub archive_group_mode: ArchiveGroupMode,
+    /// Optional external archive tool executable; `None` means auto-detect only.
+    pub external_archive_tool_path: Option<PathBuf>,
 }
 
 impl PartialEq for AppConfig {
@@ -184,6 +194,10 @@ impl PartialEq for AppConfig {
             slideshow_shuffle,
             slideshow_transition,
             external_editor_path,
+            sort_order,
+            natural_sort_mode,
+            archive_group_mode,
+            external_archive_tool_path,
         } = self;
         *input_profile == other.input_profile
             && *esc_action == other.esc_action
@@ -220,6 +234,10 @@ impl PartialEq for AppConfig {
             && *slideshow_shuffle == other.slideshow_shuffle
             && *slideshow_transition == other.slideshow_transition
             && *external_editor_path == other.external_editor_path
+            && *sort_order == other.sort_order
+            && *natural_sort_mode == other.natural_sort_mode
+            && *archive_group_mode == other.archive_group_mode
+            && *external_archive_tool_path == other.external_archive_tool_path
     }
 }
 
@@ -262,6 +280,10 @@ impl Default for AppConfig {
             slideshow_shuffle: false,
             slideshow_transition: SlideshowTransition::default(),
             external_editor_path: None,
+            sort_order: SortOrder::default(),
+            natural_sort_mode: NaturalSortMode::default(),
+            archive_group_mode: ArchiveGroupMode::default(),
+            external_archive_tool_path: None,
         }
     }
 }

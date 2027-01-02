@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! rv-core — UI-independent domain models, navigation, viewport math, transform state, and ports.
 
+pub mod archive_port;
 pub mod cli_overrides;
 pub mod color;
 pub mod command;
 pub mod delete;
+pub mod document_ref;
 pub mod effects;
 pub mod grouping;
 pub mod metadata;
@@ -22,6 +24,10 @@ pub mod transform;
 pub mod update;
 pub mod viewport;
 
+pub use archive_port::{
+    ArchiveCatalog, ArchiveListing, ArchiveReadRequest, ArchiveSessionBackend, OpenTargetKind,
+    classify_open_path,
+};
 pub use cli_overrides::CliConfigOverrides;
 pub use color::{
     ActiveHdrPipeline, ColorInfo, ColorManagementMode, ColorPrimaries, GainMapInfo,
@@ -34,14 +40,20 @@ pub use command::{Command, Effect};
 pub use delete::{
     DeleteFileError, effective_delete_mode, plan_delete_effect, requires_delete_confirmation,
 };
+pub use document_ref::{
+    ArchiveEntryId, ArchiveEntryRef, ArchiveErrorKind, ArchiveFormat, ArchiveGroupMode,
+    ArchiveLimits, ArchivePassword, DocumentRef, DocumentRefKey, NaturalComparator,
+    NaturalSortMode, PasswordPromptState, PasswordScope, SortKeyMeta, UnicodeNaturalComparator,
+    compare_sort_meta, compare_with_natural_mode,
+};
 pub use effects::{
     ColorChannelView, ColorEffect, ImageAdjustments, ImageFilterKind, TransparencyBgMode,
     ZoomLockState,
 };
 pub use grouping::{
     GroupingPreference, GroupingSettings, LinkedOperationImpact, PairedFormat, PairedGroup,
-    PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, collapse_paired_files,
-    group_paired_files, linked_operation_impact,
+    PairedGroupKind, RAW_EXTENSIONS, classify_paired_format, collapse_paired_documents,
+    collapse_paired_files, group_documents, group_paired_files, linked_operation_impact,
 };
 pub use metadata::{AnimationFrame, ImageMetadata};
 pub use natural_sort::natural_cmp;
@@ -296,6 +308,17 @@ pub enum ImageErrorKind {
     DecodeCorrupt,
     DecodeUnsupportedVariant,
     Cancelled,
+    ArchivePasswordRequired,
+    ArchiveWrongPassword,
+    ArchiveEncryptedHeader,
+    ArchiveNestingLimitExceeded,
+    ArchiveBombOrQuotaExceeded,
+    ArchiveUnsafeEntryPath,
+    ArchiveExternalToolMissing,
+    ArchiveExternalToolTooOld,
+    ArchiveUnsupportedCompression,
+    ArchiveMultiVolumeUnsupported,
+    ArchiveCorrupt,
 }
 
 /// Domain and decoding error taxonomy shared across all RookieView crates.
@@ -311,6 +334,8 @@ pub enum ImageError {
     TooLarge(String),
     /// The decode request was superseded or cancelled before completion.
     Cancelled,
+    /// A structured archive failure with a stable error kind and non-secret detail.
+    Archive(ArchiveErrorKind, String),
 }
 
 impl ImageError {
@@ -347,6 +372,25 @@ impl ImageError {
             Self::Decode(msg) => classify_decode_kind(msg),
             Self::TooLarge(msg) => classify_too_large_kind(msg),
             Self::Cancelled => ImageErrorKind::Cancelled,
+            Self::Archive(kind, _) => match kind {
+                ArchiveErrorKind::PasswordRequired => ImageErrorKind::ArchivePasswordRequired,
+                ArchiveErrorKind::WrongPassword => ImageErrorKind::ArchiveWrongPassword,
+                ArchiveErrorKind::EncryptedHeader => ImageErrorKind::ArchiveEncryptedHeader,
+                ArchiveErrorKind::NestingLimitExceeded => {
+                    ImageErrorKind::ArchiveNestingLimitExceeded
+                }
+                ArchiveErrorKind::BombOrQuotaExceeded => ImageErrorKind::ArchiveBombOrQuotaExceeded,
+                ArchiveErrorKind::UnsafeEntryPath => ImageErrorKind::ArchiveUnsafeEntryPath,
+                ArchiveErrorKind::ExternalToolMissing => ImageErrorKind::ArchiveExternalToolMissing,
+                ArchiveErrorKind::ExternalToolTooOld => ImageErrorKind::ArchiveExternalToolTooOld,
+                ArchiveErrorKind::UnsupportedCompression => {
+                    ImageErrorKind::ArchiveUnsupportedCompression
+                }
+                ArchiveErrorKind::MultiVolumeUnsupported => {
+                    ImageErrorKind::ArchiveMultiVolumeUnsupported
+                }
+                ArchiveErrorKind::Corrupt => ImageErrorKind::ArchiveCorrupt,
+            },
         }
     }
 }
@@ -467,6 +511,13 @@ impl fmt::Display for ImageError {
             Self::Decode(s) => write!(f, "decode error: {s}"),
             Self::TooLarge(s) => write!(f, "image too large: {s}"),
             Self::Cancelled => write!(f, "decode cancelled"),
+            Self::Archive(kind, detail) => {
+                if detail.trim().is_empty() {
+                    write!(f, "archive error: {kind:?}")
+                } else {
+                    write!(f, "archive error ({kind:?}): {detail}")
+                }
+            }
         }
     }
 }

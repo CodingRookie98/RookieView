@@ -7,6 +7,8 @@ use gpui::{AnyElement, Context, MouseButton, SharedString, div, prelude::*, px, 
 use rv_core::{Command, OverlayState, SortOrder, ViewSnapshot};
 
 use super::ChromeFrameParams;
+use crate::archive_flow::is_archive_read_only;
+use crate::chrome::archive_status::nested_archive_element_id;
 use crate::i18n::Translator;
 use crate::icons::{UiIcon, icon};
 use crate::shell::ViewerShell;
@@ -88,6 +90,19 @@ pub fn quick_bar_items(current_path: Option<&Path>) -> Vec<QuickBarItem> {
     ]
 }
 
+/// Build the quick bar for a snapshot, disabling disk-only actions in archive sessions.
+pub fn quick_bar_items_for_snapshot(snap: &ViewSnapshot<'_>) -> Vec<QuickBarItem> {
+    let mut items = quick_bar_items(snap.document.current_path);
+    if is_archive_read_only(snap) {
+        for item in &mut items {
+            if item.disk_only {
+                item.action = None;
+            }
+        }
+    }
+    items
+}
+
 /// Label for the context menu row toggling window chrome visibility.
 pub fn chrome_toggle_label(hide_chrome: bool) -> &'static str {
     if hide_chrome {
@@ -138,7 +153,8 @@ pub(super) fn render_context_menu(
     );
     let tr = params.translator;
     let palette = params.palette;
-    let has_current_path = snap.document.current_path.is_some();
+    let archive_read_only = is_archive_read_only(snap);
+    let has_current_path = snap.document.current_path.is_some() && !archive_read_only;
 
     let mut quick_row = div()
         .flex()
@@ -148,7 +164,7 @@ pub(super) fn render_context_menu(
         .pb_1()
         .border_b_1()
         .border_color(rgb(palette.surface_border));
-    for item in quick_bar_items(snap.document.current_path) {
+    for item in quick_bar_items_for_snapshot(snap) {
         quick_row = quick_row.child(quick_icon(item.id, item.glyph, palette, item.action, cx));
     }
 
@@ -388,6 +404,7 @@ pub(super) fn render_context_menu(
                 })),
                 cx,
             ))
+            .children(archive_menu_rows(ui, tr, palette, cx))
             .child(menu_sep(palette))
             .child(menu_row(
                 "rv-cm-logs",
@@ -438,6 +455,51 @@ fn menu_sep(palette: &ThemePalette) -> impl IntoElement {
         .my_1()
         .border_t_1()
         .border_color(rgb(palette.surface_border))
+}
+
+/// Context-menu rows for nested archive navigation: "Go Up" when inside a nested archive, then
+/// one row per nested archive entry of the current layer (stable per-entry element ids).
+fn archive_menu_rows(
+    ui: &ShellUiState,
+    tr: &Translator,
+    palette: &ThemePalette,
+    cx: &mut Context<ViewerShell>,
+) -> Vec<AnyElement> {
+    let mut rows: Vec<AnyElement> = Vec::new();
+    if let Some(action) = crate::chrome::archive_status::archive_context_parent_action(ui) {
+        rows.push(
+            menu_row(
+                "rv-cm-ar-up",
+                tr.t("archive-error-parent"),
+                "",
+                palette,
+                action,
+                cx,
+            )
+            .into_any_element(),
+        );
+    }
+    for (entry_id, action) in crate::chrome::archive_status::nested_archive_actions(ui) {
+        let label = ui
+            .archive
+            .nested_archives
+            .iter()
+            .find(|entry| entry.id == entry_id)
+            .map(|entry| entry.display_name.clone())
+            .unwrap_or_default();
+        rows.push(
+            menu_row(
+                nested_archive_element_id(entry_id),
+                label,
+                "",
+                palette,
+                action,
+                cx,
+            )
+            .into_any_element(),
+        );
+    }
+    rows
 }
 
 fn quick_icon(
@@ -504,7 +566,7 @@ fn mini_rot_btn(
 }
 
 fn menu_row(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
     shortcut: &'static str,
     palette: &ThemePalette,
@@ -515,7 +577,7 @@ fn menu_row(
 }
 
 fn menu_row_optional(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
     shortcut: &'static str,
     palette: &ThemePalette,
@@ -523,6 +585,7 @@ fn menu_row_optional(
     cx: &mut Context<ViewerShell>,
 ) -> impl IntoElement {
     let label = label.into();
+    let id: gpui::ElementId = id.into();
     let Some(action) = action else {
         return div()
             .id(id)

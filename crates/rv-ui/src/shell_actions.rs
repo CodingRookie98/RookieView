@@ -10,6 +10,7 @@ use gpui::{AsyncApp, ClipboardItem, Context, PathPromptOptions, WeakEntity, Wind
 use rv_core::{Command, ImageMetadata, LoadState, OverlayState, ViewSnapshot, ViewerSession};
 
 use super::{HostPlatform, ViewerShell, persist_config_for_session};
+use crate::archive_flow::is_archive_read_only;
 use crate::chrome::{
     hidden_hover_bar_items, hidden_menu_items, spawn_hover_bar_grace, visible_hover_bar_items,
 };
@@ -118,7 +119,9 @@ impl ViewerShell {
                 cx.notify();
             }
             UiAction::CloseModal => {
-                if self.ui_state.active_modal == UiModalKind::Rename {
+                if self.ui_state.active_modal == UiModalKind::ArchivePassword {
+                    self.cancel_archive_password(cx);
+                } else if self.ui_state.active_modal == UiModalKind::Rename {
                     self.cancel_rename(cx);
                 } else if self.ui_state.active_modal == UiModalKind::DeleteConfirm {
                     self.cancel_delete_ui(cx);
@@ -206,7 +209,11 @@ impl ViewerShell {
                 }
             }
             UiAction::CopyImagePathToClipboard => {
-                if let Some(path) = self.session.snapshot().document.current_path {
+                let snap = self.session.snapshot();
+                if is_archive_read_only(&snap) {
+                    let msg = self.translator.t("archive-read-only-toast");
+                    self.show_ui_toast(msg, cx);
+                } else if let Some(path) = snap.document.current_path {
                     cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
                     let msg = self.translator.t("ctx-path-copied-toast");
                     self.show_ui_toast(msg, cx);
@@ -221,13 +228,11 @@ impl ViewerShell {
             UiAction::ConfirmRename => self.confirm_rename(cx),
             UiAction::PickExternalEditor => self.pick_external_editor(cx),
             UiAction::RevealInExplorer => {
-                if let Some(path) = self
-                    .session
-                    .snapshot()
-                    .document
-                    .current_path
-                    .map(Path::to_path_buf)
-                {
+                let snap = self.session.snapshot();
+                if is_archive_read_only(&snap) {
+                    let msg = self.translator.t("archive-read-only-toast");
+                    self.show_ui_toast(msg, cx);
+                } else if let Some(path) = snap.document.current_path.map(Path::to_path_buf) {
                     self.host.reveal_in_file_manager(&path);
                 }
             }
@@ -262,6 +267,18 @@ impl ViewerShell {
             }
             UiAction::OpenDirectory(path) => {
                 self.host.open_directory(&path);
+            }
+            UiAction::SubmitArchivePassword => self.submit_archive_password(cx),
+            UiAction::CancelArchivePassword => self.cancel_archive_password(cx),
+            UiAction::CancelArchiveOperation => self.cancel_archive_operation(cx),
+            UiAction::RetryArchiveOpen => self.retry_archive_open(cx),
+            UiAction::NavigateArchiveParent => self.navigate_archive_parent(None, cx),
+            UiAction::DismissArchiveError => self.dismiss_archive_error(cx),
+            UiAction::OpenNestedArchive(entry_id) => self.open_nested_archive(entry_id, None, cx),
+            UiAction::PickExternalArchiveTool => self.pick_external_archive_tool(window, cx),
+            UiAction::ClearExternalArchiveTool => self.clear_external_archive_tool(window, cx),
+            UiAction::RefreshExternalArchiveToolStatus => {
+                self.refresh_external_archive_tool_status(window, cx);
             }
         }
     }

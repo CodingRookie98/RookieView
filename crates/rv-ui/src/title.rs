@@ -21,10 +21,25 @@ pub fn format_window_title_localized(
         return tr.t_args("error-window-title", &[("error", FluentValue::from(error))]);
     }
 
-    if snapshot.document.current_path.is_none()
-        && let Some(name) = snapshot.document.file_name.as_deref()
-    {
-        return format!("{name} — RookieView {version}");
+    if snapshot.document.current_path.is_none() {
+        if snapshot.document.is_archive_session {
+            let path = snapshot
+                .document
+                .title_path
+                .as_deref()
+                .or(snapshot.document.file_name.as_deref())
+                .unwrap_or_default();
+            if let Some((index, total)) = snapshot.position {
+                if !path.is_empty() {
+                    return format!("{path} [{index}/{total}] — RookieView {version}");
+                }
+            } else if !path.is_empty() {
+                return format!("{path} — RookieView {version}");
+            }
+        }
+        if let Some(name) = snapshot.document.file_name.as_deref() {
+            return format!("{name} — RookieView {version}");
+        }
     }
 
     let pos = match snapshot.document.reading_mode {

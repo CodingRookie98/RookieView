@@ -326,6 +326,7 @@ fn shell_config_minimal_uses_noop_host_platform_and_clean_defaults() {
         thumbnail_pool: None,
         metadata_extractor: None::<Arc<dyn MetadataExtractor>>,
         animation_opener: None::<Arc<dyn AnimationOpener>>,
+        archive: None,
     };
     let host: Arc<dyn HostPlatform> = Arc::new(NoopHostPlatform);
     assert!(ports.prefetch_pool.is_none());

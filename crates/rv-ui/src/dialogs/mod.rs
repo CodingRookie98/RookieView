@@ -3,6 +3,7 @@
 //! and top-bar utility panels (`Bookmarks`, `CopyToFolder`).
 
 mod about;
+pub mod archive_password;
 mod bookmarks;
 mod delete_confirm;
 mod file_navigator;
@@ -30,6 +31,9 @@ use crate::ui_actions::{ShellUiState, UiModalKind};
 
 pub use about::{
     format_about_author_localized, format_about_version, format_about_version_localized,
+};
+pub use archive_password::{
+    archive_password_title_key, format_archive_password_title, render_archive_password_modal,
 };
 pub use bookmarks::{bookmark_display_name, render_bookmarks_panel};
 pub use file_navigator::{
@@ -122,5 +126,8 @@ pub fn render_active_modal(
         UiModalKind::Rename => {
             rename::render_rename_modal(snap, ui, view_w, view_h, tr, palette, cx)
         }
+        UiModalKind::ArchivePassword => archive_password::render_archive_password_modal(
+            snap, ui, view_w, view_h, tr, palette, cx,
+        ),
     }
 }

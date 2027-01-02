@@ -129,7 +129,8 @@ pub(crate) fn render_settings_view<C: DialogActionHost>(
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .overflow_hidden()
+                        .overflow_y_scroll()
+                        .pb_2()
                         .child(
                             div()
                                 .text_sm()

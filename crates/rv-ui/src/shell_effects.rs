@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use gpui::{AsyncApp, Context, PathPromptOptions, WeakEntity, Window};
 use rv_core::{
-    Command, DocumentList, Effect, FormatKind, ImageError, LoadId, LoadState, SlideshowTransition,
-    ViewerSession,
+    Command, DocumentList, Effect, FormatKind, ImageError, LoadId, LoadState, OpenTargetKind,
+    SlideshowTransition, ViewerSession, classify_open_path,
 };
 
 use super::ViewerShell;
@@ -19,10 +19,10 @@ use crate::error_format::{format_diagnostics_export_error_toast, format_diagnost
 mod shell_effects_types;
 pub(crate) use shell_effects_types::{ActiveAnimation, SurfaceRenderKey};
 pub use shell_effects_types::{
-    HostPlatform, MediaPipelinePorts, NeighborPrefetcher, NoopHostPlatform, NoopTelemetry,
-    PixelTransformFn, PrefetchedDecode, ShellConfig, ShellTelemetry, SurfaceProviderInit,
-    SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome, ThumbnailProvider,
-    UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig,
+    ArchiveServicePort, ExternalToolStatus, HostPlatform, MediaPipelinePorts, NeighborPrefetcher,
+    NoopHostPlatform, NoopTelemetry, PixelTransformFn, PrefetchedDecode, ShellConfig,
+    ShellTelemetry, SurfaceProviderInit, SurfaceProviderPoller, ThumbnailFrame, ThumbnailOutcome,
+    ThumbnailProvider, UpdateDownloadEvent, UpdateDownloadHandle, UpdateService, WhatsNewConfig,
 };
 
 #[cfg(test)]
@@ -44,15 +44,27 @@ pub(crate) fn open_path_in_session(
     session: &mut ViewerSession,
     path: PathBuf,
 ) -> Result<Vec<Effect>, ImageError> {
-    if path.is_dir() {
-        let list = DocumentList::from_dir(&path)?;
-        Ok(session.with_open_list(list))
-    } else {
-        let effects = match DocumentList::from_file(&path) {
-            Ok(list) => session.with_open_list(list),
-            Err(_) => session.dispatch(Command::OpenPath(path)),
-        };
-        Ok(effects)
+    let is_dir = path.is_dir();
+    match classify_open_path(&path, is_dir) {
+        OpenTargetKind::Directory => {
+            let list = DocumentList::from_dir(&path)?;
+            Ok(session.with_open_list_sorted(list))
+        }
+        OpenTargetKind::ImageFile(_) => {
+            let effects = match DocumentList::from_file(&path) {
+                Ok(list) => session.with_open_list_sorted(list),
+                Err(_) => session.dispatch(Command::OpenPath(path)),
+            };
+            Ok(effects)
+        }
+        OpenTargetKind::ArchiveFile(format) => Err(ImageError::Archive(
+            rv_core::ArchiveErrorKind::UnsupportedCompression,
+            format!("archive open requires the archive service port ({format:?})"),
+        )),
+        OpenTargetKind::Unsupported => Err(ImageError::Unsupported(format!(
+            "unsupported open target: {}",
+            path.display()
+        ))),
     }
 }
 
@@ -111,6 +123,7 @@ pub(crate) fn format_image_error_for_log(err: &ImageError, debug_log: bool) -> S
         ImageError::Decode(msg) => format!("decode error: {msg}"),
         ImageError::TooLarge(msg) => format!("image too large: {msg}"),
         ImageError::Cancelled => "decode cancelled".to_owned(),
+        ImageError::Archive(kind, _) => format!("archive error ({kind:?})"),
     }
 }
 

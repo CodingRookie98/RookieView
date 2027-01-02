@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::color::{ColorManagementMode, HdrOutputMode, ToneMapOperator};
+use crate::document_ref::{ArchiveGroupMode, DocumentRef, NaturalSortMode};
 use crate::effects::{ColorChannelView, ImageAdjustments, ImageFilterKind, TransparencyBgMode};
 use crate::grouping::GroupingPreference;
 use crate::reading::{FitPolicy, OsdHint, ReadingMode, SortOrder};
@@ -43,6 +44,10 @@ pub enum Command {
     NavPrevFolder,
     /// Change directory sort order and re-sort the current list.
     SetSortOrder(SortOrder),
+    /// Set and persist the natural name collation policy.
+    SetNaturalSortMode(NaturalSortMode),
+    /// Set and persist archive/folder grouping.
+    SetArchiveGroupMode(ArchiveGroupMode),
     /// Fit the current image to the viewport.
     ViewFit,
     /// Switch to 1:1 actual pixel zoom centered in the viewport.
@@ -243,6 +248,8 @@ pub enum Command {
 pub enum Effect {
     /// Decode the image at `path` under generation token `id`.
     Decode { id: LoadId, path: PathBuf },
+    /// Decode an archive member without fabricating a host filesystem path.
+    DecodeArchiveMember { id: LoadId, doc: DocumentRef },
     /// Prompt the user to choose an image file.
     OpenFileDialog,
     /// Toggle fullscreen window mode.

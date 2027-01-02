@@ -1,0 +1,40 @@
+{
+  "version": "0.6.0",
+  "published_at": "2027-01-02T00:00:00Z",
+  "en": {
+    "added": [
+      "Direct read-only archive browsing via the new rv-archive crate and typed DocumentRef identity (ADR-0014): built-in pure-Rust support for ZIP/CBZ, 7Z/CB7, and TAR/.tar.gz (zero C bindings, zero tokio, regular-file whitelist, Unicode/Shift-JIS/GB18030 filename decoding, path-traversal blocking, and bounded bomb/quota limits: 64 MiB per member, 512 MiB per session default, 20,000 entries, max nesting depth 3).",
+      "Encrypted archives, limited nesting, and double passwords: distinct header-only vs. member-level password errors, a dedicated bilingual password modal with per-layer input and single-flight backoff, non-blocking solid 7Z scan progress with a bounded process-wide solid-block cache, and read-only parent/child nested container navigation.",
+      "Optional external read-only RAR/CBR pipe (zero bundled non-free UnRAR library): discovers user-installed 7-Zip/UnRAR (Windows registry + PATH, never WinRAR.exe GUI or 7zr) with a Settings path override, argv-only execution terminated by --, concurrent bounded stdout/stderr drains under Job Object and timeout/cancel guards, version gating, and password redaction in logs/errors.",
+      "Advanced sorting (BL-029 part 2): persisted natural-sort mode (Windows StrCmpLogicalW Explorer order with aligned non-Windows Unicode collation), archive/folder grouping modes (Mixed, Folders/Archives First, Archive Grouping), and header-metadata sorting (never falling back to host fs::metadata 0/UNIX_EPOCH).",
+      "Read-only archive guards and native installer associations (BL-035 increment): archive sessions disable destructive in-place actions (delete, rename, move, reveal, external editor) while keeping pixel-level Ctrl+C and Ctrl+Alt+S with sanitized default save names; the Windows installer registers only the 6 built-in formats (.zip, .cbz, .7z, .cb7, .tar, .tgz) with Open only (no slideshow, no RAR/CBR/generic .gz, no default-app hijack, portable remains zero-registry)."
+    ],
+    "changed": [
+      "Expanded ImageErrorKind with structured archive error variants mapped cleanly across Fluent en and zh-CN bundles (password required, wrong password, encrypted header, nesting limit, bomb/quota exceeded, unsafe path, external tool missing/too old, unsupported algorithm, multi-volume unsupported).",
+      "Bumped workspace, Windows installer, embedded What's New notes, and release-manifest consistency checks from 0.5.0 to 0.6.0; updated indirect Linux D-Bus dependencies (zbus 5.19.3/6.12.0, zvariant 5.15.2, zgvariant 2.1.0) so cargo deny passes with zero advisory ignores."
+    ],
+    "fixed": [
+      "Wired the platform natural-sort comparator (StrCmpLogicalW on Windows) into live ViewerSession opening and resorting instead of always falling back to UnicodeNaturalComparator.",
+      "Bounded external RAR/CBR stdout by compression-ratio and member/session limits via read_bounded, and preserved missing archive entry sizes as None instead of fabricating 0.",
+      "Hardened the async archive open/password state machine with monotonic open_seq cancellation fencing, independent primary/secondary dual-page decode cancel tokens, safe parent-stack preservation with outer host format retention, single-pass archive listing, archive-safe animation probing, dynamic Windows registry buffer sizing, and randomized solid-cache password tags."
+    ]
+  },
+  "zh-CN": {
+    "added": [
+      "新增 rv-archive crate 与类型化 DocumentRef 身份，支持压缩包只读直看（ADR-0014）：内置纯 Rust 支持 ZIP/CBZ、7Z/CB7 与 TAR/.tar.gz（零 C 绑定、零 tokio、普通文件白名单、Unicode/Shift-JIS/GB18030 安全解码、路径穿越拦截及炸弹/配额护栏：单成员默认 64 MiB、单会话默认 512 MiB、20,000 条目、最大嵌套 3 层）。",
+      "加密归档、有限嵌套与双密码支持：区分加密头与成员密码错误，新增独立双语密码弹窗（按层输入、单飞退避）、固实 7Z 非阻塞扫描进度与有界进程级固实块缓存，以及只读父子嵌套容器导航。",
+      "可选外部只读 RAR/CBR 管道（绝不随包分发非自由 UnRAR 库）：自动探测用户本机已安装的 7-Zip/UnRAR（Windows 注册表与 PATH，绝不选用 WinRAR.exe GUI 或 7zr）并支持设置页手动指定路径；纯 argv 调用与 -- 终止符、Job Object 守护、超时/取消与并发有界 stdout/stderr 排空、最低版本门禁及日志/错误密码脱敏。",
+      "高级排序（BL-029 ②）：持久化自然排序模式（Windows 原生 StrCmpLogicalW 资源管理器顺序与跨平台规则对齐的 Unicode 自然序）、压缩包/文件夹分组模式（混合、文件夹与压缩包优先、按压缩包分组），以及基于归档头元数据的排序（绝不退化为宿主 fs::metadata 的 0/UNIX_EPOCH）。",
+      "归档只读护栏与安装器原生格式增量关联（BL-035）：归档内禁用直接删除/重命名/移动/定位/外部编辑器等就地破坏性操作，保留像素级 Ctrl+C 与 Ctrl+Alt+S（另存默认名自动清洗）；Windows 安装器仅注册 6 个原生内置格式（.zip/.cbz/.7z/.cb7/.tar/.tgz）且右键仅 Open（无幻灯片、不注册 RAR/CBR/通用 .gz、不抢默认应用、便携版零写注册表）。"
+    ],
+    "changed": [
+      "扩展 ImageErrorKind 归档结构化错误类别并同步补齐中英双语 Fluent 词条（需密码、密码错误、加密头、嵌套超限、压缩炸弹/配额超限、非法路径、外部工具缺失/版本过低、不支持的算法、不支持多卷）。",
+      "工作区、Windows 安装器、内嵌「更新说明」与发布清单一致性校验由 0.5.0 升至 0.6.0；升级 Linux 间接 D-Bus 依赖（zbus 5.19.3/6.12.0、zvariant 5.15.2、zgvariant 2.1.0），恢复零豁免 cargo deny 全绿。"
+    ],
+    "fixed": [
+      "将平台自然排序比较器（Windows StrCmpLogicalW）真正接入活动 ViewerSession 的打开与重排路径，修复先前固定回退至 UnicodeNaturalComparator 的问题。",
+      "为外部 RAR/CBR stdout 补齐基于压缩比与单成员/会话限额的 read_bounded 校验，并将缺失的归档条目大小保留为 None 而非伪造 0。",
+      "加固异步归档打开与密码状态机：新增单调 open_seq 防过期回调、双页主/副槽独立取消令牌、失败保留导航栈并保持外层宿主容器格式、消除双重 list_archive、归档会话跳过磁盘 animation probe、Windows 注册表缓冲按 ERROR_MORE_DATA 动态扩容及固实块缓存 RandomState 哈希标签。"
+    ]
+  }
+}

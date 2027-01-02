@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 //! rv-ui — GPUI adapter layer isolating GPUI 0.3.0 from core domain logic.
 
+pub mod archive_flow;
 pub mod capture;
 mod capture_primary;
 pub mod chrome;
@@ -38,9 +39,9 @@ pub use presenter::{
 };
 pub use rv_core::{ImageTransform, MAX_ZOOM, MIN_ZOOM, ViewMode, ViewportState, WHEEL_ZOOM_STEP};
 pub use shell::{
-    HostPlatform, MediaPipelinePorts, MoveFileFailure, NoopHostPlatform, NoopTelemetry,
-    PixelTransformFn, PrefetchedDecode, ShellConfig, ShellTelemetry, UpdateService, ViewerShell,
-    WhatsNewConfig, open_map_url,
+    ArchiveServicePort, ExternalToolStatus, HostPlatform, MediaPipelinePorts, MoveFileFailure,
+    NoopHostPlatform, NoopTelemetry, PixelTransformFn, PrefetchedDecode, ShellConfig,
+    ShellTelemetry, UpdateService, ViewerShell, WhatsNewConfig, open_map_url,
 };
 pub use title::{format_window_title, format_window_title_localized};
 pub use ui_actions::{FileNavViewMode, ShellUiState, TopPanelKind, UiAction, UiModalKind};

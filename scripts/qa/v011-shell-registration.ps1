@@ -52,8 +52,11 @@ $Formats = @(
     [pscustomobject]@{ Fmt = 'pcx';  ProgId = 'RookieView.Image.pcx';  Description = 'RookieView PCX image';  Extensions = @('.pcx') }
     [pscustomobject]@{ Fmt = 'avif'; ProgId = 'RookieView.Image.avif'; Description = 'RookieView AVIF image'; Extensions = @('.avif', '.avifs') }
     [pscustomobject]@{ Fmt = 'raw';  ProgId = 'RookieView.Image.raw';  Description = 'RookieView Camera RAW image'; Extensions = @('.dng', '.cr2', '.cr3', '.nef', '.nrw', '.arw', '.srf', '.sr2', '.orf', '.rw2', '.raf', '.pef', '.srw', '.3fr', '.erf', '.kdc', '.dcr', '.mrw', '.x3f') }
+    [pscustomobject]@{ Fmt = 'zip';  ProgId = 'RookieView.Archive.zip'; Description = 'RookieView ZIP archive'; Extensions = @('.zip', '.cbz') }
+    [pscustomobject]@{ Fmt = '7z';   ProgId = 'RookieView.Archive.7z';  Description = 'RookieView 7Z archive';  Extensions = @('.7z', '.cb7') }
+    [pscustomobject]@{ Fmt = 'tar';  ProgId = 'RookieView.Archive.tar'; Description = 'RookieView TAR archive'; Extensions = @('.tar', '.tgz') }
 )
-$ExcludedExtensions = @('.heic', '.heif', '.psb', '.clip')
+$ExcludedExtensions = @('.heic', '.heif', '.psb', '.clip', '.rar', '.cbr', '.gz')
 $Aliases = New-Object System.Collections.Generic.List[object]
 foreach ($fmt in $Formats) {
     foreach ($ext in $fmt.Extensions) {
@@ -555,6 +558,15 @@ try {
         Complete-Check -Id 'assoc.excluded_extensions' -Failures $failures -PassDetail ('excluded extensions unregistered: ' + ($ExcludedExtensions -join ', '))
 
         $failures = New-Object System.Collections.Generic.List[string]
+        $excludedArchiveExts = @('.rar', '.cbr', '.gz')
+        foreach ($alias in $Aliases) {
+            if ($excludedArchiveExts -contains $alias.Ext) {
+                Add-Failure -Failures $failures -Message ('excluded archive extension leaked into Aliases: ' + $alias.Ext)
+            }
+        }
+        Complete-Check -Id 'assoc.excluded_archive_aliases' -Failures $failures -PassDetail ('excluded archive extensions absent from Aliases/SupportedTypes/OpenWithProgids/FileAssociations/SystemFileAssociations: ' + ($excludedArchiveExts -join ', '))
+
+        $failures = New-Object System.Collections.Generic.List[string]
         foreach ($alias in $Aliases) {
             $afterCr = Get-DefaultValueSnapshot -Root $script:Hkcr -SubKey $alias.Ext
             if (-not (Test-DefaultValueEqual -Before $HkcrBefore[$alias.Ext] -After $afterCr)) {
@@ -568,6 +580,8 @@ try {
         Complete-Check -Id 'assoc.no_default_overwrite' -Failures $failures -PassDetail ([string]$Aliases.Count + ' extension defaults unchanged after install (HKCR + HKCU\Software\Classes)')
 
         $failures = New-Object System.Collections.Generic.List[string]
+        $archiveExts = @('.zip', '.cbz', '.7z', '.cb7', '.tar', '.tgz')
+        $ctxCheckedExtensions = @()
         foreach ($alias in $Aliases) {
             $ctxKey = 'Software\Classes\SystemFileAssociations\' + $alias.Ext + '\shell\RookieView'
             Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey $ctxKey -ValueName 'MUIVerb' -ExpectedAny @('RookieView') -Label ('Context MUIVerb ' + $alias.Ext)
@@ -575,10 +589,24 @@ try {
             Test-EmptyStringValue -Failures $failures -Root $script:Hkcu -SubKey $ctxKey -ValueName 'SubCommands' -Label ('Context SubCommands ' + $alias.Ext)
             Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\open') -ValueName '' -ExpectedAny @($OpenLabelEnglish, $OpenLabelChinese) -Label ('Context Open label ' + $alias.Ext)
             Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\open\command') -ValueName '' -ExpectedAny @($ExpectedCommand) -Label ('Context Open command ' + $alias.Ext) -CaseInsensitive
-            Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\slideshow') -ValueName '' -ExpectedAny @($SlideshowLabelEnglish, $SlideshowLabelChinese) -Label ('Context Slideshow label ' + $alias.Ext)
-            Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\slideshow\command') -ValueName '' -ExpectedAny @($ExpectedSlideshowCommand) -Label ('Context Slideshow command ' + $alias.Ext) -CaseInsensitive
+            $isArchiveExt = ($archiveExts -contains $alias.Ext)
+            if ($isArchiveExt) {
+                Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\slideshow') -Label ('Context archive must not have slideshow ' + $alias.Ext)
+            } else {
+                Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\slideshow') -ValueName '' -ExpectedAny @($SlideshowLabelEnglish, $SlideshowLabelChinese) -Label ('Context Slideshow label ' + $alias.Ext)
+                Test-StringValue -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\slideshow\command') -ValueName '' -ExpectedAny @($ExpectedSlideshowCommand) -Label ('Context Slideshow command ' + $alias.Ext) -CaseInsensitive
+            }
+            $ctxCheckedExtensions += $alias.Ext
         }
-        Complete-Check -Id 'ctx.systemfileassociations' -Failures $failures -PassDetail ([string]$Aliases.Count + ' file-extension cascading menus RookieView > Open with RookieView + Start slideshow in RookieView')
+        Complete-Check -Id 'ctx.systemfileassociations' -Failures $failures -PassDetail (($ctxCheckedExtensions.Count - 6).ToString() + ' image file-extension cascading menus + ' + $archiveExts.Count + ' archive menus with Open only (no slideshow)')
+
+        $failures = New-Object System.Collections.Generic.List[string]
+        foreach ($archiveExt in $archiveExts) {
+            $ctxKey = 'Software\Classes\SystemFileAssociations\' + $archiveExt + '\shell\RookieView'
+            Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\slideshow') -Label ('Archive context subtree slideshow ' + $archiveExt)
+            Test-KeyAbsent -Failures $failures -Root $script:Hkcu -SubKey ($ctxKey + '\shell\slideshow\command') -Label ('Archive context subtree slideshow command ' + $archiveExt)
+        }
+        Complete-Check -Id 'ctx.archives.negative' -Failures $failures -PassDetail ('archive context menus omit slideshow subkeys: ' + ($archiveExts -join ', '))
 
         $failures = New-Object System.Collections.Generic.List[string]
         $dirKey = 'Software\Classes\Directory\shell\RookieView'

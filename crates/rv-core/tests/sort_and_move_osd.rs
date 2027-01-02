@@ -235,10 +235,9 @@ fn with_open_list_applies_taken_provider_sort_and_preserves_selected_path() {
     let mut session = ViewerSession::with_config(AppConfig::default());
     session.set_date_taken_provider(provider);
 
-    assert!(
-        session
-            .dispatch(Command::SetSortOrder(SortOrder::TakenAsc))
-            .is_empty()
+    assert_eq!(
+        session.dispatch(Command::SetSortOrder(SortOrder::TakenAsc)),
+        vec![Effect::PersistConfig]
     );
     let effects = session.with_open_list(make_list(&["b.png", "a.png", "c.png"], Some(0)));
     let Effect::Decode { path, .. } = &effects[0] else {
@@ -266,10 +265,9 @@ fn set_sort_order_by_taken_keeps_current_selection() {
     session.set_date_taken_provider(provider);
     session.with_open_list(make_list(&["a.png", "b.png", "c.png"], Some(1)));
 
-    assert!(
-        session
-            .dispatch(Command::SetSortOrder(SortOrder::TakenAsc))
-            .is_empty()
+    assert_eq!(
+        session.dispatch(Command::SetSortOrder(SortOrder::TakenAsc)),
+        vec![Effect::PersistConfig]
     );
     let snap = session.snapshot();
     assert_eq!(snap.document.sort_order, SortOrder::TakenAsc);
@@ -280,10 +278,9 @@ fn set_sort_order_by_taken_keeps_current_selection() {
     assert_eq!(snap.document.file_name.as_deref(), Some("b.png"));
     assert_eq!(snap.document.current_index, Some(0));
 
-    assert!(
-        session
-            .dispatch(Command::SetSortOrder(SortOrder::TakenDesc))
-            .is_empty()
+    assert_eq!(
+        session.dispatch(Command::SetSortOrder(SortOrder::TakenDesc)),
+        vec![Effect::PersistConfig]
     );
     let snap = session.snapshot();
     assert_eq!(snap.document.sort_order, SortOrder::TakenDesc);

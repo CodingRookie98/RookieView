@@ -36,6 +36,7 @@ exceptions = [
     # RookieView's own workspace crates are GPL-3.0-only (ADR-0008).
     # Global `allow` stays strictly permissive so external GPL/LGPL/AGPL crates remain rejected.
     { allow = ["GPL-3.0-only"], name = "rv-app" },
+    { allow = ["GPL-3.0-only"], name = "rv-archive" },
     { allow = ["GPL-3.0-only"], name = "rv-codec-host" },
     { allow = ["GPL-3.0-only"], name = "rv-core" },
     { allow = ["GPL-3.0-only"], name = "rv-image" },
@@ -49,6 +50,14 @@ wildcards = "allow"
 highlight = "all"
 deny = [
     { name = "tokio" },
+    # ADR-0014 D-02 exclusions: C-bound compression backends and non-whitelist licenses.
+    { name = "zstd-sys" },
+    { name = "zstd" },
+    { name = "bzip2-sys" },
+    { name = "bzip2" },
+    { name = "libbz2-rs-sys" },
+    { name = "lzma-sys" },
+    { name = "xz2" },
 ]
 
 [sources]

@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::document_ref::DocumentRef;
 use crate::effects::{ColorChannelView, ImageAdjustments, ZoomLockState};
 use crate::metadata::ImageMetadata;
 use crate::reading::{BookmarkEntry, FitPolicy, OsdHint, ReadingMode, SortOrder};
@@ -98,10 +99,18 @@ pub struct DocumentSnapshot<'a> {
     pub file_name: Option<Cow<'a, str>>,
     /// Parent folder name of the current file, if available.
     pub folder_name: Option<Cow<'a, str>>,
-    /// Full path to the current primary image, if any.
+    /// Full path to the current primary image, if any (disk documents only).
     pub current_path: Option<&'a Path>,
-    /// All ordered image paths in the active document list.
+    /// All ordered image paths in the active disk-only projection.
     pub files: &'a [PathBuf],
+    /// Current typed document, including archive members.
+    pub current_doc: Option<&'a DocumentRef>,
+    /// All ordered typed documents, including archive members.
+    pub documents: &'a [DocumentRef],
+    /// Whether the active list contains any archive member.
+    pub is_archive_session: bool,
+    /// Human-readable current title path (`outer.cbz › 001.jpg`).
+    pub title_path: Option<String>,
     /// Zero-based index of the active image within `files`.
     pub current_index: Option<usize>,
     /// Whether a [`crate::DocumentList`] is currently attached (including an empty directory list).
@@ -124,6 +133,13 @@ pub struct DocumentSnapshot<'a> {
     pub metadata: Option<&'a ImageMetadata>,
     /// Extracted metadata for the current secondary image in dual-page mode, if available.
     pub secondary_metadata: Option<&'a ImageMetadata>,
+}
+
+impl<'a> DocumentSnapshot<'a> {
+    /// Build a human-readable title path for `doc`.
+    pub fn title_path_for(doc: Option<&DocumentRef>) -> Option<String> {
+        doc.map(DocumentRef::display_title_path)
+    }
 }
 
 /// Window chrome and overlay visibility flags.

@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rv_core::{
-    AnimatedImageStream, AnimationFrame, AnimationOpener, AppConfig, AppPaths, BookmarkEntry,
-    Command, DEFAULT_UPDATE_MANIFEST_URL, DecodedImage, DocumentList, Effect, EscAction, FitPolicy,
-    FormatKind, GroupingPreference, ImageDecoder, ImageError, ImageErrorKind, ImageMetadata,
-    InputProfile, LanguagePreference, MetadataExtractor, NavBoundaryPolicy, OsdHint,
+    AnimatedImageStream, AnimationFrame, AnimationOpener, AppConfig, AppPaths, ArchiveErrorKind,
+    BookmarkEntry, Command, DEFAULT_UPDATE_MANIFEST_URL, DecodedImage, DocumentList, Effect,
+    EscAction, FitPolicy, FormatKind, GroupingPreference, ImageDecoder, ImageError, ImageErrorKind,
+    ImageMetadata, InputProfile, LanguagePreference, MetadataExtractor, NavBoundaryPolicy, OsdHint,
     RAW_EXTENSIONS, ReadingMode, ResampleFilterKind, SortOrder, ThemePreference, UpdateAsset,
     UpdateChannel, UpdateInfo, UpdateManifest, UpdateMode, UpdateState, ViewerSession,
 };
@@ -629,6 +629,53 @@ fn image_error_kind_classifies_all_variants_accurately() {
             ImageErrorKind::DecodeUnsupportedVariant,
         ),
         (ImageError::Cancelled, ImageErrorKind::Cancelled),
+        (
+            ImageError::Archive(ArchiveErrorKind::PasswordRequired, "needs password".into()),
+            ImageErrorKind::ArchivePasswordRequired,
+        ),
+        (
+            ImageError::Archive(ArchiveErrorKind::WrongPassword, "wrong password".into()),
+            ImageErrorKind::ArchiveWrongPassword,
+        ),
+        (
+            ImageError::Archive(ArchiveErrorKind::EncryptedHeader, "encrypted header".into()),
+            ImageErrorKind::ArchiveEncryptedHeader,
+        ),
+        (
+            ImageError::Archive(ArchiveErrorKind::NestingLimitExceeded, "too deep".into()),
+            ImageErrorKind::ArchiveNestingLimitExceeded,
+        ),
+        (
+            ImageError::Archive(ArchiveErrorKind::BombOrQuotaExceeded, "quota exceeded".into()),
+            ImageErrorKind::ArchiveBombOrQuotaExceeded,
+        ),
+        (
+            ImageError::Archive(ArchiveErrorKind::UnsafeEntryPath, "../escape".into()),
+            ImageErrorKind::ArchiveUnsafeEntryPath,
+        ),
+        (
+            ImageError::Archive(ArchiveErrorKind::ExternalToolMissing, "missing 7z".into()),
+            ImageErrorKind::ArchiveExternalToolMissing,
+        ),
+        (
+            ImageError::Archive(ArchiveErrorKind::ExternalToolTooOld, "old 7z".into()),
+            ImageErrorKind::ArchiveExternalToolTooOld,
+        ),
+        (
+            ImageError::Archive(
+                ArchiveErrorKind::UnsupportedCompression,
+                "bzip2 unsupported".into(),
+            ),
+            ImageErrorKind::ArchiveUnsupportedCompression,
+        ),
+        (
+            ImageError::Archive(ArchiveErrorKind::MultiVolumeUnsupported, "part 2".into()),
+            ImageErrorKind::ArchiveMultiVolumeUnsupported,
+        ),
+        (
+            ImageError::Archive(ArchiveErrorKind::Corrupt, "bad crc".into()),
+            ImageErrorKind::ArchiveCorrupt,
+        ),
     ];
 
     let mut seen = Vec::new();
@@ -641,7 +688,7 @@ fn image_error_kind_classifies_all_variants_accurately() {
     seen.dedup();
     assert_eq!(
         seen.len(),
-        19,
-        "all 19 ImageErrorKind variants must be tested"
+        30,
+        "all 30 ImageErrorKind variants must be tested"
     );
 }

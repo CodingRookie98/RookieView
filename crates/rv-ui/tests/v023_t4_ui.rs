@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rv_core::{
-    AppConfig, Command, DocumentList, Effect, GroupingPreference, ImageError, ImageErrorKind,
-    ViewerSession,
+    AppConfig, ArchiveErrorKind, Command, DocumentList, Effect, GroupingPreference, ImageError,
+    ImageErrorKind, ViewerSession,
 };
 use rv_ui::dialogs::group_labels::{
     PairedIndex, companions_with_fallback_with_preference,
@@ -57,7 +57,7 @@ impl Drop for TempDir {
     }
 }
 
-const ALL_IMAGE_ERROR_KINDS: [ImageErrorKind; 19] = [
+const ALL_IMAGE_ERROR_KINDS: [ImageErrorKind; 30] = [
     ImageErrorKind::IoNotFound,
     ImageErrorKind::IoPermissionDenied,
     ImageErrorKind::IoOther,
@@ -77,6 +77,17 @@ const ALL_IMAGE_ERROR_KINDS: [ImageErrorKind; 19] = [
     ImageErrorKind::DecodeCorrupt,
     ImageErrorKind::DecodeUnsupportedVariant,
     ImageErrorKind::Cancelled,
+    ImageErrorKind::ArchivePasswordRequired,
+    ImageErrorKind::ArchiveWrongPassword,
+    ImageErrorKind::ArchiveEncryptedHeader,
+    ImageErrorKind::ArchiveNestingLimitExceeded,
+    ImageErrorKind::ArchiveBombOrQuotaExceeded,
+    ImageErrorKind::ArchiveUnsafeEntryPath,
+    ImageErrorKind::ArchiveExternalToolMissing,
+    ImageErrorKind::ArchiveExternalToolTooOld,
+    ImageErrorKind::ArchiveUnsupportedCompression,
+    ImageErrorKind::ArchiveMultiVolumeUnsupported,
+    ImageErrorKind::ArchiveCorrupt,
 ];
 
 const FORBIDDEN_ZH_ERROR_SNIPPETS: [&str; 10] = [
@@ -93,7 +104,7 @@ const FORBIDDEN_ZH_ERROR_SNIPPETS: [&str; 10] = [
 ];
 
 #[test]
-fn bl013_all_19_image_error_kinds_localize_naturally_in_en_and_zh_cn() {
+fn bl013_all_30_image_error_kinds_localize_naturally_in_en_and_zh_cn() {
     let en = Translator::new("en");
     let zh = Translator::new("zh-CN");
 
@@ -161,6 +172,35 @@ fn bl013_format_image_error_maps_concrete_errors_without_leaking_english_into_zh
         ImageError::Decode("corrupt bitstream".to_owned()),
         ImageError::Unsupported("unsupported PSD color mode".to_owned()),
         ImageError::Cancelled,
+        ImageError::Archive(
+            ArchiveErrorKind::PasswordRequired,
+            "password needed".to_owned(),
+        ),
+        ImageError::Archive(ArchiveErrorKind::WrongPassword, "wrong password".to_owned()),
+        ImageError::Archive(
+            ArchiveErrorKind::EncryptedHeader,
+            "encrypted header".to_owned(),
+        ),
+        ImageError::Archive(
+            ArchiveErrorKind::NestingLimitExceeded,
+            "too deep".to_owned(),
+        ),
+        ImageError::Archive(
+            ArchiveErrorKind::BombOrQuotaExceeded,
+            "quota exceeded".to_owned(),
+        ),
+        ImageError::Archive(ArchiveErrorKind::UnsafeEntryPath, "../escape".to_owned()),
+        ImageError::Archive(
+            ArchiveErrorKind::ExternalToolMissing,
+            "missing 7z".to_owned(),
+        ),
+        ImageError::Archive(ArchiveErrorKind::ExternalToolTooOld, "too old".to_owned()),
+        ImageError::Archive(ArchiveErrorKind::UnsupportedCompression, "bzip2".to_owned()),
+        ImageError::Archive(
+            ArchiveErrorKind::MultiVolumeUnsupported,
+            "part 2".to_owned(),
+        ),
+        ImageError::Archive(ArchiveErrorKind::Corrupt, "bad crc".to_owned()),
     ];
 
     for err in &errors {

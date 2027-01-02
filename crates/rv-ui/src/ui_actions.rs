@@ -38,6 +38,7 @@ pub enum UiModalKind {
     DeleteConfirm,
     MetaInformation,
     Rename,
+    ArchivePassword,
 }
 
 /// Categories shown in the left navigation rail of the Settings dialog.
@@ -98,6 +99,8 @@ pub struct ShellUiState {
     pub delete_dialog: Option<DeleteDialog>,
     /// Pending F2 rename modal state while `active_modal == UiModalKind::Rename`.
     pub rename_dialog: Option<RenameDialog>,
+    /// Session-only archive state (secrets never persisted to `AppConfig`).
+    pub archive: crate::archive_flow::ArchiveUiState,
     /// Language-independent paired-file lookup index for the current directories.
     pub paired_index: PairedIndex,
     /// Whether the composition root injected a [`crate::shell::ThumbnailProvider`].
@@ -212,6 +215,26 @@ pub enum UiAction {
     ConfirmDelete,
     /// Toggle the "Don't ask again" checkbox in the Recycle Bin confirmation dialog.
     ToggleDeleteDontAskAgain,
+    /// Submit the typed archive password for the active layer.
+    SubmitArchivePassword,
+    /// Cancel the archive password modal, wiping typed input.
+    CancelArchivePassword,
+    /// Cancel the active archive open/decode operation.
+    CancelArchiveOperation,
+    /// Retry the pending archive open with current session passwords.
+    RetryArchiveOpen,
+    /// Return from a nested archive to the outer archive layer.
+    NavigateArchiveParent,
+    /// Dismiss the quiet archive error panel (back to the previous state).
+    DismissArchiveError,
+    /// Open a nested archive entry id from the current listing.
+    OpenNestedArchive(rv_core::ArchiveEntryId),
+    /// Choose an external extractor executable for RAR/CBR.
+    PickExternalArchiveTool,
+    /// Clear the configured external extractor executable path.
+    ClearExternalArchiveTool,
+    /// Re-probe the external extractor (auto-detection) and refresh Settings status.
+    RefreshExternalArchiveToolStatus,
 }
 
 /// How long a transient OSD hint stays visible before auto-dismiss (matches UI toasts).

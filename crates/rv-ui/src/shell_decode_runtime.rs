@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use gpui::{AsyncApp, Context, WeakEntity, Window};
-use rv_core::{DecodedImage, FormatKind, ImageError, LoadId, LoadState};
+use rv_core::{ArchiveFormat, DecodedImage, FormatKind, ImageError, LoadId, LoadState};
 
 use super::{
     ActiveAnimation, DecodeTargetSlot, ViewerShell, decode_slot_for_id, format_image_error_for_log,
@@ -15,12 +15,31 @@ use super::{
 };
 
 impl ViewerShell {
+    /// Open an archive handed to the process at startup through the same guided runtime as
+    /// File -> Open: async listing, password modal, and localized error panel.
+    pub fn open_startup_archive(
+        &mut self,
+        path: PathBuf,
+        format: ArchiveFormat,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_archive_path(path, format, Vec::new(), Some(window), cx);
+    }
+
     pub(super) fn open_selected_path(
         &mut self,
         path: PathBuf,
         mut window: Option<&mut Window>,
         cx: &mut Context<Self>,
     ) {
+        if !path.is_dir()
+            && let Some(format) = rv_core::ArchiveFormat::from_path(&path)
+        {
+            self.open_archive_path(path, format, Vec::new(), window.as_deref_mut(), cx);
+            return;
+        }
+        self.ui_state.archive.clear_session_secrets();
         let debug_log = self.debug_log;
         let effects = match open_path_in_session(&mut self.session, path.clone()) {
             Ok(effects) => {
@@ -113,7 +132,11 @@ impl ViewerShell {
                             );
                             self.telemetry
                                 .mark_decoded(decode_ms, image.width, image.height);
-                            self.probe_animation_if_applicable(id, path, cx);
+                            if !snap.document.is_archive_session
+                                && snap.document.current_path.is_some()
+                            {
+                                self.probe_animation_if_applicable(id, path, cx);
+                            }
                         }
                         LoadState::Failed { error, .. } => {
                             log::warn!(

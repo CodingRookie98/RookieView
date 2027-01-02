@@ -32,6 +32,12 @@
 | 动画控制条 / 幻灯片（`animation_bar.rs`、`slideshow_badge.rs`、`rv-image/animation`） | `E4` 或 `E5` | 改动画只跑 `E4`，改幻灯片只跑 `E5` |
 | 文件导航器 / 书签 / Copy to / 置顶 / Hide Chrome / 多窗口（`dialogs/*`、`chrome/mod.rs`、`main.rs` Win32 钩子） | `F1` / `F2` / `F3`（按改哪个跑哪个） | 例如修 `Hide Chrome` 恢复仅跑 `F3` + `D3` |
 | OLE 拖放 / 坏图解码恢复（`shell.rs` `on_drop`、`rv-image`） | `F4` | 坏图错误态可命令行直开复测；OLE 拖放需真实桌面环境 |
+| 归档内置容器（`rv-archive` 与 `DocumentRef` 产物、`crates/rv-archive/src/**`、`crates/rv-core/src/**`、`crates/rv-app/src/main.rs`） | `v060-archives` `S1`–`S2` | 内置路径无需外部解压器；安全/预算/错误回退需与核心契约单测联合核对 |
+| 高级排序与归档↔文件夹切换（`SortOrder`、`AppConfig`、`Sort` 面板） | `v060-archives` `S3` | 旧配置默认语义不退化；归档成员用头部元数据，不用宿主 `fs::metadata` |
+| RAR/CBR 外部管道与路径/版本引导（`rv-archive` 进程适配器、Settings） | `v060-archives` `S4` | mock 与真实 CLI 分开；未安装真机 `7-Zip 26.x`（或适用 `UnRAR`/Linux `7zz`）时只能记 `MOCK-VERIFIED / real-CLI UNVERIFIED` |
+| `BL-035` 压缩包关联增量（`installer/windows/rookieview.iss`、候选 ProgID） | `v060-archives` `S5` | 仅在隔离/备份 `HKCU` 下实测；不抢默认，便携零写键，不注册 `.rar`/`.cbr`/通用 `.gz` |
+| 归档与排序的 FTL/窄窗（`locales/{en,zh-CN}`、新弹窗/面板） | `v060-archives` `S6` | 联动 `I1`/`I3`；新密码/状态/排序模块独立，避免碰贴线 `rv-ui` 文件 |
+| HDR 跨屏修复 `cbc5272` / Ultra HDR 完整合成 `BL-084` | `v060-archives` `R1`（`cbc5272`） | `cbc5272` 先按 §3 L `HDR Pre-Flight Gate` 真机复测；`BL-084` 延后 `v0.7.0+`，本轮不声称 HDR 合成交付 |
 
 > **示例（Wave 4.5 定向修复 `V1-13a` + `V1-13b`）**：
 > 本次仅修复 `A3`, `B4`, `D2 (About)`, `E3`, `E4`, `F3`，因此只执行 **Tier 1 局部复测**：`A3`, `B4`, `D2 (About)`, `E1–E3`, `E4`, `F3` + 1 条 `Esc` 退出冒烟（共 ~8 项，耗时 ~3 分钟），**明确跳过** `A1/A2/B1/B2/B3/C1–C3/D1/E5/F1/F2/F4`！
@@ -75,6 +81,7 @@
   - `K3` **WSLg 基础 GUI 冒烟**：在 WSLg 下启动 `rookieview` 打开测试图，验证窗口正常渲染、翻页/缩放不崩溃、`English ↔ 简体中文` 无缺字豆腐块、`xdg-open` 打开日志目录可用（**不以 WSLg 虚拟 GPU 帧率作 T-06 60fps 否决门禁**）。
 
 ### L. HDR 显示与色彩专项前置确认门禁（HDR Pre-Flight Gate — 强制硬停）
+- **`v0.6.0` 触发提醒**：Wave 4C Tier 3 前补验 `cbc5272` 仍触发本门禁，主协调者须先向用户确认 `XMI300C`/HDR 开关/SDR 内容亮度 `25%–35%`（约 `180–220 nits`，严禁 100%）/DP 1.4 10 bpc RGB 4:4:4 链路并记录 `HDREnabled` 与 `SDRWhiteLevel`。纯归档/排序离屏单测不触发；`BL-084` 完整合成延至 `v0.7.0+`，不得把 `v0.5.0` 的探测/历史报告当成本期新证据。
 - **适用范围**：凡即将执行依赖真实显示器呈现/观感的 HDR 测试（如 `v0.3.0` `S-HDR` Spike、HDR10/scRGB 交换链上屏、高光层次核对、双屏 HDR⇄SDR 拖移）的智能体。**纯离屏/无头数值单测（如 `Rgba16Float`/PQ/BT.2020 转换断言）不受本门禁阻塞。**
 - **硬停铁律（HARD STOP）**：开工前**必须先向用户发出下述配置确认清单，明确说明需设置到的目标程度，并等待用户回复确认已设置就绪后，方可启动 HDR 实机测试**；严禁默默沿用未知或不当的系统 HDR 状态直接开测。
 - **给用户的标准确认清单（派发/执行前逐条提醒）**：
@@ -98,3 +105,19 @@
 3. **宣称与取证同宽**：未实测或因环境受阻的项一律显式标为 `BLOCKED / 未验证`，严禁推断为 `PASS`；任何 `Tier 3` 正式封版前必须清零或经用户显式豁免所有 `BLOCKED` 项。
 4. **大/小版本发布前 README 与展示截图排查**：每次发布新的 MINOR / MAJOR 版本（如 `0.2.0`、`0.10.0`、`1.0.0`），只要界面 UI、图标、主题或主要布局发生可见变化，须在封版前排查并按需重拍 `docs/assets/` 下的展示截图（仅截应用窗口、使用无版权演示图与无个人用户名路径），并同步检查双语 `README.md` 与 `README.zh-CN.md` 的已实现功能/路线图说明。
 5. **HDR 实机测试前置确认**：派发任何涉及真实显示器呈现的 HDR 测试任务卡时，必须引用 §3 L `HDR Pre-Flight Gate`，要求智能体先向用户确认具体 HDR 设置并获回复后再开测。
+
+### M. 洁净室 UI 采集触发提醒（`v0.6.0`–`v0.10.0`，按开工节点触发）
+- **`v0.6.0`**：**无阻塞 `PENDING` 门禁**。[`ui-spec §9`](./ui-spec.md) 已直接洁净室编写为 `READY-CLEAN-ROOM`；如需原版对齐精修，可随时可选补采，不等待采集才开工。ADR-0014 固化归档/排序规格；本轮不做 `BL-084` 完整合成。
+- **`v0.7.0` 开工前**：提醒用户**可选**做 `UI-2` Webtoon/Minimap 复核（当前 `READY`）。可复制提示词（本轮不用执行）：“请在 Windows 实机用 Computer-Use 只做 RookieView v0.7.0 开工前的 UI-2 可选复核：查看基线版本中 Webtoon 纵向阅读与右下悬浮 Minimap 的布局、显隐、滚动衔接、窄窗行为和键鼠入口；仅记录公开行为与差异，不复制品牌/图标/原话，不修改原版安装；回报证据与是否需要精修 §2。”
+- **`v0.8.0` 开工前**：**强制提醒**用户 `UI-3`（`PENDING`）批量转换器 GUI 采集并提供可复制提示词；不阻塞 `rv-conv`/`rv-cli` 纯核心开发。提示词：“请在 Windows 实机用 Computer-Use 采集 UI-3 批量转换器界面：入口、任务队列/添加/移除、格式与质量选项、输出目录、覆盖策略、开始/取消/进度/错误反馈、空/运行/完成态、焦点键盘与 850/680/520/360 px 窄窗；用脱敏样本，只抽象功能与状态，不抄原版文案/图标/商标，回报脱敏观察与规格缺口。”
+- **`v0.10.0` 开工前**：**强制提醒**用户 `UI-4`（`PENDING`）12 页完整设置中心与全量菜单采集并提供可复制提示词；不阻塞 i18n/fuzz/ARM64。提示词：“请在 Windows 实机用 Computer-Use 采集 UI-4 的 12 页设置中心与全量菜单：逐页记录分组、控件与依赖/禁用态、搜索/导航/恢复默认/确认取消与持久化反馈，覆盖四档窄窗、双语、快捷键冲突和菜单溢出；仅抽象公开行为，不复制品牌、图标或原话，回报脱敏截图索引与缺口。”
+- **`v0.6.0` RAR5 与原生关联联动提醒**：Wave 4C 前显式提醒用户可选安装官方 `7-Zip 26.x`（以及可选 WSL2 `7zz`）补齐真机 RAR5；无该环境仅能 `MOCK-VERIFIED / real-CLI UNVERIFIED`。`BL-035` 仅原生内置格式注册，不依赖 RAR CLI；Windows 安装/卸载实测必须先备份 `HKCU` 并确认不抢默认/零 `.rar`、`.cbr`、通用 `.gz`。
+- 时间表在本轮记录的中文提示词由 Lead 在对应开工节点再次贴出，不作为本轮跨版本动作；执行纪律与切片见 [v0.6.0 实施计划](./plans/2026-12-30-v0.6.0-plan.md)。
+
+### N. v0.6.0 归档与排序验证门禁
+
+- **Wave 0 清理与无头纪律**：`clean-dev-cache.ps1 -CleanProfileDev -CompressNtfs` 先于开发构建（实测结果由清理任务回报）；本阶段不引入产品实现证据。Windows `cargo` 必须前置 NASM `2.16.03` 并经 MSVC `vcvars64.bat`，Wave 1–3/4B 的 Windows cargo 在单一 D 盘工作区串行复用 `target/`，不可并行运行多个 Rust worktree。
+- **Wave 2A 依赖与性能门禁**：Win+Linux `cargo tree`、`cargo deny --locked check`、`cargo audit` 及真实固实 7z 冒烟基准/畸形头是合并 `sevenz-rust2=0.30.0` 等锁定依赖的必要实测；若延迟/内存预算或审计不通过，按 [ADR-0014 D-06](./decisions/0014-v0.6.0-archive-viewing-rv-archive-and-sort.md) 路由可选外部 `7-Zip` 或降级带取消/进度的顺序流。不得将 `cargo check` 通过等同门禁通过。
+- **安全与只读边界**：`ArchiveLimits` 初始单成员 ≤64 MiB、单会话累计 ≤512 MiB、≤20,000 条目、嵌套 ≤3；另限制头元数据/文件名、异常压缩比熔断；单飞密码重试退避与取消，日志不得泄密；归档内禁删/改名/原地移动，保留像素级 `Ctrl+C` 与 `Ctrl+Alt+S`；原始字节复制/移动 `BL-085` 延后 `v0.7.0+`。
+- **RAR5 双轨口径**：Wave 2C 以 fake/mock CLI 全量验证协议、并发排空 `stderr`、退出码、超时取消、特殊密码、版本拒绝；Wave 4C 前告知可选安装官方 `7-Zip 26.x`（WSL2 可选 `7zz`）。未实跑真机标 `MOCK-VERIFIED / real-CLI UNVERIFIED`，不可算作真实解压 E2E 通过。
+- **验证入口**：[v060-archives.md](../../qa-cua/suites/v060-archives.md) 的 S1–S6、`cbc5272` HDR 补测和 `v010-smoke.ps1`；归档/排序切片与 §2 路径映射按最小充分 Tier，不可动辄全量运行。Wave 4C 前执行 §3 L HDR 门禁；`BL-084` 完整合成顺延 `v0.7.0+`。

@@ -4,7 +4,10 @@
 
 use fluent_bundle::FluentValue;
 use gpui::{AnyElement, Context, MouseButton, div, prelude::*, px, rgb};
-use rv_core::{Command, OverlayState, SlideshowTransition, SortOrder, ViewSnapshot};
+use rv_core::{
+    ArchiveGroupMode, Command, NaturalSortMode, OverlayState, SlideshowTransition, SortOrder,
+    ViewSnapshot,
+};
 
 pub(super) use super::menubar_overflow::render_menu_overflow_menu;
 pub use super::menubar_overflow::{
@@ -434,7 +437,77 @@ fn render_sort_panel(
             cx,
         ));
     }
-    grid.into_any_element()
+    let mut collation = div().flex().flex_wrap().gap_1();
+    for &(id, key, mode) in &[
+        (
+            "rv-sort-natural-unicode",
+            "panel-sort-collation-unicode",
+            NaturalSortMode::Unicode,
+        ),
+        (
+            "rv-sort-natural-explorer",
+            "panel-sort-collation-explorer",
+            NaturalSortMode::ExplorerLogical,
+        ),
+    ] {
+        collation = collation.child(action_button(
+            id,
+            tr.t(key),
+            snap.config.natural_sort_mode == mode,
+            palette,
+            UiAction::Dispatch(Command::SetNaturalSortMode(mode)),
+            cx,
+        ));
+    }
+    let mut groups = div().flex().flex_wrap().gap_1();
+    for &(id, key, mode) in &[
+        (
+            "rv-sort-group-folders",
+            "panel-sort-group-folders",
+            ArchiveGroupMode::FoldersAndArchivesFirst,
+        ),
+        (
+            "rv-sort-group-archives",
+            "panel-sort-group-archives",
+            ArchiveGroupMode::ArchiveGrouping,
+        ),
+        (
+            "rv-sort-group-mixed",
+            "panel-sort-group-mixed",
+            ArchiveGroupMode::Mixed,
+        ),
+    ] {
+        groups = groups.child(action_button(
+            id,
+            tr.t(key),
+            snap.config.archive_group_mode == mode,
+            palette,
+            UiAction::Dispatch(Command::SetArchiveGroupMode(mode)),
+            cx,
+        ));
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(tr.t("panel-section-sort-collation"))
+                .child(collation),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(tr.t("panel-section-sort-group-scope"))
+                .child(groups),
+        )
+        .child(grid)
+        .into_any_element()
 }
 
 fn render_slideshow_panel(

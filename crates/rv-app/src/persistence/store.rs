@@ -533,4 +533,53 @@ mod tests {
         );
         assert_eq!(*live_config.lock().expect("live config lock"), persisted);
     }
+
+    #[test]
+    fn v060_sort_and_archive_config_defaults_roundtrip_and_keeps_unknown_fields() {
+        use rv_core::{ArchiveGroupMode, NaturalSortMode, SortOrder};
+        let dir = TempDir::new("v060-config");
+        let paths = dir.app_paths();
+        fs::create_dir_all(&paths.config_dir).expect("create config dir");
+        let config_path = paths.config_dir.join(CONFIG_FILE_NAME);
+
+        // Legacy v0.5.x config lacks all four v0.6.0 fields.
+        fs::write(
+            &config_path,
+            r##"{
+                "update_mode": "check_only",
+                "future_v060_flag": {"keep": true}
+            }"##,
+        )
+        .expect("write legacy config");
+
+        let store = ConfigStore::new(paths.clone());
+        let legacy = store.load_config();
+        assert!(!paths.config_dir.join("config.json.bak").exists());
+        assert_eq!(legacy.sort_order, SortOrder::NameAsc);
+        assert_eq!(legacy.natural_sort_mode, NaturalSortMode::ExplorerLogical);
+        assert_eq!(
+            legacy.archive_group_mode,
+            ArchiveGroupMode::FoldersAndArchivesFirst
+        );
+        assert_eq!(legacy.external_archive_tool_path, None);
+
+        let custom = AppConfig {
+            sort_order: SortOrder::ModifiedDesc,
+            natural_sort_mode: NaturalSortMode::Unicode,
+            archive_group_mode: ArchiveGroupMode::ArchiveGrouping,
+            external_archive_tool_path: Some(PathBuf::from(r"C:\Tools\7-Zip\7z.exe")),
+            ..legacy
+        };
+        store.save_config(&custom).expect("save custom config");
+        assert_eq!(store.load_config(), custom);
+
+        let raw: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&config_path).expect("read saved config"))
+                .expect("parse saved config");
+        assert_eq!(raw["sort_order"], "modified_desc");
+        assert_eq!(raw["natural_sort_mode"], "unicode");
+        assert_eq!(raw["archive_group_mode"], "archive_grouping");
+        assert_eq!(raw["external_archive_tool_path"], r"C:\Tools\7-Zip\7z.exe");
+        assert_eq!(raw["future_v060_flag"]["keep"], serde_json::json!(true));
+    }
 }
